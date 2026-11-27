@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+:root {
+  --background: #060b14;
+  --foreground: #edf2ff;
+  --accent: #9dff14;
+  --panel: #111a2e;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: radial-gradient(1200px 600px at 10% -10%, #132038 0%, #060b14 55%);
+  color: var(--foreground);
+  min-height: 100vh;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+input,
+textarea,
+select,
+button {
+  font: inherit;
+}

@@ -1,0 +1,552 @@
+import { InlineKeyboard } from "grammy";
+import { prisma } from "./prisma";
+import { createTelegramClient } from "./telegram";
+import { createPixCharge, formatBRL, getTransactionStatus, isPaidStatus } from "./amplopay";
+import { deliverPlanAccess, notifySale } from "./delivery";
+import { logMessage } from "./conversations";
+
+function fillPix(template: string, vars: Record<string, string>) {
+  return template
+    .replaceAll("{plan}", vars.plan || "")
+    .replaceAll("{value}", vars.value || "")
+    .replaceAll("{minutes}", vars.minutes || "30")
+    .replaceAll("{pix}", vars.pix || "")
+    .replaceAll("\\n", "\n");
+}
+
+async function getPixSettings() {
+  return prisma.pixSettings.upsert({
+    where: { id: "default" },
+    update: {},
+    create: { id: "default" },
+  });
+}
+
+export async function sendWelcome(botId: string, chatId: number, username?: string) {
+  const bot = await prisma.bot.findUnique({ where: { id: botId } });
+  if (!bot) return;
+  const tg = createTelegramClient(bot.tokenEnc);
+  const kb = new InlineKeyboard();
+  if (bot.ctaEnabled) kb.text(bot.ctaText || "Ver planos", "show_plans");
+  await tg.api.sendMessage(chatId, bot.startMessage, { reply_markup: kb, parse_mode: "HTML" });
+  await logMessage({
+    botId,
+    telegramUserId: String(chatId),
+    telegramUsername: username,
+    direction: "bot",
+    text: bot.startMessage,
+  });
+}
+
+export async function sendPlans(
+  botId: string,
+  chatId: number,
+  opts?: { discountPct?: number; prefix?: string },
+) {
+  const plans = await prisma.plan.findMany({
+    where: { botId, isActive: true },
+    orderBy: { priceCents: "asc" },
+  });
+  const tgBot = await prisma.bot.findUnique({ where: { id: botId } });
+  if (!tgBot) return;
+  const tg = createTelegramClient(tgBot.tokenEnc);
+
+  if (!plans.length) {
+    await tg.api.sendMessage(chatId, "Nenhum plano ativo. Cadastre planos no painel.");
+    return;
+  }
+
+  const kb = new InlineKeyboard();
+  const lines: string[] = [opts?.prefix || "Escolha um plano:"];
+  for (const p of plans) {
+    const price = opts?.discountPct
+      ? Math.round(p.priceCents * (1 - opts.discountPct / 100))
+      : p.priceCents;
+    const label = `${p.name} — ${formatBRL(price)}`;
+    lines.push(`• ${label}`);
+    kb.text(label, `buy:${p.id}:${opts?.discountPct || 0}`).row();
+  }
+
+  await tg.api.sendMessage(chatId, lines.join("\n"), { reply_markup: kb });
+  await logMessage({
+    botId,
+    telegramUserId: String(chatId),
+    direction: "bot",
+    text: lines.join("\n"),
+  });
+}
+
+async function maybeOrderBump(botId: string, chatId: number, planId: string) {
+  const plan = await prisma.plan.findUnique({ where: { id: planId } });
+  if (!plan) return false;
+
+  if (plan.customBumpJson) {
+    try {
+      const bump = JSON.parse(plan.customBumpJson);
+      if (bump?.enabled === false) return false;
+    } catch {
+      // ignore
+    }
+  }
+
+  const bump = await prisma.offer.findFirst({
+    where: { botId, type: "order_bump", stage: "initial", isActive: true },
+  });
+  if (!bump) return false;
+
+  const bot = await prisma.bot.findUnique({ where: { id: botId } });
+  if (!bot) return false;
+  const tg = createTelegramClient(bot.tokenEnc);
+  const kb = new InlineKeyboard()
+    .text("✅ Quero adicionar!", `bump_yes:${planId}`)
+    .row()
+    .text("❌ Não, obrigado", `bump_no:${planId}`);
+
+  const msg =
+    bump.message ||
+    `Oferta especial!${bump.priceCents ? ` + ${formatBRL(bump.priceCents)}` : ""}`;
+  await tg.api.sendMessage(chatId, msg, { reply_markup: kb, parse_mode: "HTML" });
+  await logMessage({ botId, telegramUserId: String(chatId), direction: "bot", text: msg });
+  return true;
+}
+
+export async function createAndSendPix(input: {
+  botId: string;
+  planId: string;
+  chatId: number;
+  username?: string;
+  type?: string;
+  discountPct?: number;
+  extraCents?: number;
+}) {
+  const plan = await prisma.plan.findUnique({ where: { id: input.planId }, include: { bot: true } });
+  if (!plan?.bot) return;
+  let amount = input.discountPct
+    ? Math.round(plan.priceCents * (1 - input.discountPct / 100))
+    : plan.priceCents;
+  if (input.extraCents) amount += input.extraCents;
+
+  const appUrl = process.env.APP_URL || "http://localhost:3000";
+  const charge = await createPixCharge({
+    amountCents: amount,
+    description: `${plan.name} - ${plan.bot.name}`,
+    customerName: input.username || `tg_${input.chatId}`,
+    customerEmail: `tg${input.chatId}@hotops.local`,
+    productId: plan.amplopayExternalId || plan.id,
+    callbackUrl: `${appUrl}/api/webhooks/amplopay`,
+  });
+
+  const order = await prisma.order.create({
+    data: {
+      botId: input.botId,
+      planId: plan.id,
+      telegramUserId: String(input.chatId),
+      telegramUsername: input.username || null,
+      amountCents: amount,
+      type: input.type || "principal",
+      status: "pending",
+      provider: charge.mock ? "mock" : "amplopay",
+      amplopayId: charge.id,
+      amplopayIdentifier: charge.identifier,
+      pixCopyPaste: charge.copyPaste,
+      pixQrBase64: charge.qrBase64,
+      pixQrImageUrl: charge.qrImageUrl,
+      expiresAt: charge.expiresAt,
+    },
+  });
+
+  const { schedulePixCadence } = await import("./followups");
+  await schedulePixCadence({
+    botId: input.botId,
+    orderId: order.id,
+    telegramUserId: String(input.chatId),
+  });
+
+  const pixCfg = await getPixSettings();
+  const tg = createTelegramClient(plan.bot.tokenEnc);
+  const minutes = String(Math.max(1, Math.round((charge.expiresAt.getTime() - Date.now()) / 60000)));
+  const vars = {
+    plan: plan.name,
+    value: formatBRL(amount).replace("R$", "").trim(),
+    minutes,
+    pix: charge.copyPaste,
+  };
+
+  const instruction = fillPix(pixCfg.instructionMessage, vars);
+  await tg.api.sendMessage(input.chatId, instruction, { parse_mode: "Markdown" });
+
+  if (!pixCfg.humanizedMode) {
+    await tg.api.sendMessage(input.chatId, `${pixCfg.copyLabel}\n\n<pre>${charge.copyPaste}</pre>`, {
+      parse_mode: "HTML",
+    });
+  } else {
+    await tg.api.sendMessage(input.chatId, `<pre>${charge.copyPaste}</pre>`, { parse_mode: "HTML" });
+  }
+
+  if (!pixCfg.disableQr && charge.qrImageUrl) {
+    try {
+      await tg.api.sendPhoto(input.chatId, charge.qrImageUrl, { caption: "QR Code PIX" });
+    } catch {
+      // ignore
+    }
+  }
+
+  const kb = new InlineKeyboard()
+    .text(pixCfg.verifyButton, `verify:${order.id}`)
+    .row()
+    .text(pixCfg.copyButton, `copypix:${order.id}`);
+  await tg.api.sendMessage(input.chatId, pixCfg.expireMessage.replace("{minutes}", minutes), {
+    reply_markup: kb,
+  });
+
+  await logMessage({
+    botId: input.botId,
+    telegramUserId: String(input.chatId),
+    telegramUsername: input.username,
+    direction: "bot",
+    text: `PIX ${formatBRL(amount)} gerado (${order.type})`,
+  });
+
+  return order;
+}
+
+async function sendDownsell(botId: string, chatId: number) {
+  const offer = await prisma.offer.findFirst({
+    where: { botId, type: "downsell", isActive: true },
+  });
+  const discount = offer?.discountPct || 5;
+  const prefix =
+    offer?.message || `😉 Que tal Promo ${discount}%? Oferta especial!`;
+  await sendPlans(botId, chatId, { discountPct: discount, prefix });
+}
+
+export async function markOrderPaid(orderId: string) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { plan: true, bot: true },
+  });
+  if (!order || order.status === "paid") return order;
+
+  const updated = await prisma.order.update({
+    where: { id: orderId },
+    data: { status: "paid", paidAt: new Date() },
+  });
+
+  const { cancelOrderFollowUps } = await import("./followups");
+  await cancelOrderFollowUps(orderId);
+
+  await deliverPlanAccess({
+    botId: order.botId,
+    planId: order.planId,
+    telegramUserId: order.telegramUserId,
+    telegramUsername: order.telegramUsername,
+  });
+
+  await notifySale(
+    order.botId,
+    `💰 Venda aprovada\nBot: ${order.bot.name}\nPlano: ${order.plan.name}\nValor: ${formatBRL(order.amountCents)}\nTipo: ${order.type}\nUser: ${order.telegramUsername || order.telegramUserId}`,
+  );
+
+  // upsell after paid
+  const upsell = await prisma.offer.findFirst({
+    where: { botId: order.botId, type: "upsell", isActive: true },
+  });
+  if (upsell) {
+    const tg = createTelegramClient(order.bot.tokenEnc);
+    const kb = new InlineKeyboard().text("Ver oferta", "show_upsell");
+    await tg.api.sendMessage(Number(order.telegramUserId), upsell.message || "Oferta especial pós-compra!", {
+      reply_markup: kb,
+    });
+  }
+
+  return updated;
+}
+
+export async function handleBotUpdate(botId: string, update: any) {
+  const bot = await prisma.bot.findUnique({ where: { id: botId } });
+  if (!bot || !bot.isActive) return;
+
+  const tg = createTelegramClient(bot.tokenEnc);
+
+  // auto-link channel when added as admin
+  async function linkChannelFromChat(c: { id: number | string; title?: string; type: string }) {
+    if (!["channel", "supergroup", "group"].includes(c.type)) return null;
+    const realChatId = String(c.id);
+    const pending = await prisma.channel.findFirst({
+      where: { botId, chatId: { startsWith: "pending:" }, isActive: true },
+      orderBy: { createdAt: "desc" },
+    });
+    const existing = await prisma.channel.findUnique({
+      where: { botId_chatId: { botId, chatId: realChatId } },
+    });
+
+    // já existe com chatId real + tem pending → funde (mantém invite/título do pending)
+    if (pending && existing && pending.id !== existing.id) {
+      await prisma.plan.updateMany({
+        where: { channelId: pending.id },
+        data: { channelId: existing.id },
+      });
+      const merged = await prisma.channel.update({
+        where: { id: existing.id },
+        data: {
+          title: c.title || pending.title || existing.title,
+          type: c.type,
+          isActive: true,
+          inviteLink: pending.inviteLink || existing.inviteLink,
+        },
+      });
+      await prisma.channel.delete({ where: { id: pending.id } });
+      return merged;
+    }
+
+    if (pending && !existing) {
+      return prisma.channel.update({
+        where: { id: pending.id },
+        data: {
+          chatId: realChatId,
+          title: c.title || pending.title,
+          type: c.type,
+          isActive: true,
+        },
+      });
+    }
+
+    return prisma.channel.upsert({
+      where: { botId_chatId: { botId, chatId: realChatId } },
+      update: { title: c.title || String(c.id), type: c.type, isActive: true },
+      create: {
+        botId,
+        chatId: realChatId,
+        title: c.title || String(c.id),
+        type: c.type,
+      },
+    });
+  }
+
+  // quando o bot vira admin do canal, já vincula (e resolve pending)
+  if (update.my_chat_member) {
+    const m = update.my_chat_member;
+    if (
+      (m.new_chat_member?.status === "administrator" || m.new_chat_member?.status === "member") &&
+      ["channel", "supergroup", "group"].includes(m.chat.type)
+    ) {
+      await linkChannelFromChat(m.chat);
+    }
+  }
+
+  // /vincular em grupo vem em message; em canal vem em channel_post
+  const vincularMsg = update.message || update.channel_post;
+  if (vincularMsg?.text?.startsWith("/vincular") && vincularMsg.chat) {
+    const linked = await linkChannelFromChat(vincularMsg.chat);
+    if (linked) {
+      try {
+        await tg.api.sendMessage(
+          vincularMsg.chat.id,
+          `✅ Canal vinculado ao HOT Ops.\nChat ID: ${linked.chatId}`,
+        );
+      } catch {
+        // canal sem permissão de postar: ok, já salvou no banco
+      }
+    }
+  }
+
+  const msg = update.message;
+  if (msg?.chat?.type === "private" && msg.from) {
+    const chatId = msg.chat.id;
+    const username = msg.from.username;
+    await logMessage({
+      botId,
+      telegramUserId: String(chatId),
+      telegramUsername: username,
+      direction: "in",
+      text: msg.text || msg.caption || "[mídia]",
+      mediaType: msg.photo ? "photo" : msg.video ? "video" : undefined,
+    });
+
+    if (msg.text?.startsWith("/start")) {
+      await sendWelcome(botId, chatId, username);
+      return;
+    }
+  }
+
+  const cq = update.callback_query;
+  if (cq?.data && cq.message?.chat) {
+    const chatId = cq.message.chat.id;
+    const username = cq.from?.username;
+    const data = cq.data as string;
+    await tg.api.answerCallbackQuery(cq.id).catch(() => undefined);
+    await logMessage({
+      botId,
+      telegramUserId: String(chatId),
+      telegramUsername: username,
+      direction: "in",
+      text: `[callback] ${data}`,
+    });
+
+    if (data === "show_plans" || data === "show_upsell") {
+      await sendPlans(botId, chatId);
+      return;
+    }
+
+    if (data.startsWith("buy:")) {
+      const [, planId, discountRaw] = data.split(":");
+      const discountPct = Number(discountRaw || 0);
+      const showedBump = discountPct === 0 ? await maybeOrderBump(botId, chatId, planId) : false;
+      if (!showedBump) {
+        try {
+          await createAndSendPix({
+            botId,
+            planId,
+            chatId,
+            username,
+            type: discountPct > 0 ? "downsell" : "principal",
+            discountPct: discountPct || undefined,
+          });
+        } catch (e) {
+          const err = e instanceof Error ? e.message : String(e);
+          const blocked = err.includes("403");
+          await tg.api.sendMessage(
+            chatId,
+            blocked
+              ? "⚠️ Gateway de pagamento temporariamente bloqueado. Tente de novo em 1 minuto."
+              : `⚠️ Não consegui gerar o PIX agora. Tente novamente.\n\n${err.slice(0, 180)}`,
+          );
+        }
+      }
+      return;
+    }
+
+    if (data.startsWith("bump_yes:") || data.startsWith("bump_no:")) {
+      const planId = data.split(":")[1];
+      const type = data.startsWith("bump_yes:") ? "order_bump" : "principal";
+      let extraCents = 0;
+      if (type === "order_bump") {
+        const bump = await prisma.offer.findFirst({
+          where: { botId, type: "order_bump", stage: "initial", isActive: true },
+        });
+        extraCents = bump?.priceCents || 0;
+      }
+      try {
+        await createAndSendPix({ botId, planId, chatId, username, type, extraCents });
+      } catch (e) {
+        const err = e instanceof Error ? e.message : String(e);
+        await tg.api.sendMessage(chatId, `⚠️ Falha ao gerar PIX: ${err.slice(0, 180)}`);
+      }
+      return;
+    }
+
+    if (data.startsWith("verify:")) {
+      const orderId = data.split(":")[1];
+      const order = await prisma.order.findUnique({ where: { id: orderId } });
+      if (!order) return;
+      if (order.status === "paid") {
+        await tg.api.sendMessage(chatId, "Pagamento já confirmado ✅");
+        return;
+      }
+      if (order.provider === "mock") {
+        await tg.api.sendMessage(
+          chatId,
+          "Aguardando pagamento (modo mock). No painel, marque como pago em Transações, ou envie /paguei.",
+        );
+        return;
+      }
+      if (order.amplopayId) {
+        const tx = await getTransactionStatus(order.amplopayId);
+        if (tx && isPaidStatus(tx.status)) {
+          await markOrderPaid(order.id);
+          await tg.api.sendMessage(chatId, "Pagamento confirmado ✅");
+          return;
+        }
+      }
+      await tg.api.sendMessage(chatId, "Ainda não identificamos o pagamento. Tente novamente em instantes.");
+      return;
+    }
+
+    if (data.startsWith("copypix:")) {
+      const orderId = data.split(":")[1];
+      const order = await prisma.order.findUnique({ where: { id: orderId } });
+      if (order?.pixCopyPaste) {
+        await tg.api.sendMessage(chatId, `<pre>${order.pixCopyPaste}</pre>`, { parse_mode: "HTML" });
+      }
+      return;
+    }
+  }
+
+  // join request: aprova se membership ativa
+  if (update.chat_join_request) {
+    const req = update.chat_join_request;
+    const userId = String(req.from?.id || "");
+    const channelChatId = String(req.chat?.id || "");
+    if (userId && channelChatId) {
+      const channel = await prisma.channel.findFirst({
+        where: { botId, chatId: channelChatId },
+      });
+      if (channel) {
+        const membership = await prisma.membership.findFirst({
+          where: {
+            botId,
+            channelId: channel.id,
+            telegramUserId: userId,
+            status: "active",
+            expiresAt: { gt: new Date() },
+          },
+        });
+        if (membership) {
+          try {
+            await tg.api.approveChatJoinRequest(channelChatId, Number(userId));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  }
+
+  // /paguei só libera pedido mock (nunca AmploPay real)
+  if (msg?.text === "/paguei" && msg.chat?.type === "private") {
+    const pending = await prisma.order.findFirst({
+      where: { botId, telegramUserId: String(msg.chat.id), status: "pending", provider: "mock" },
+      orderBy: { createdAt: "desc" },
+    });
+    if (pending) {
+      await markOrderPaid(pending.id);
+      await tg.api.sendMessage(msg.chat.id, "Pagamento confirmado (mock) ✅");
+    } else {
+      await tg.api.sendMessage(
+        msg.chat.id,
+        "Nenhum PIX mock pendente. Em produção, use o botão Verificar ou aguarde o webhook.",
+      );
+    }
+  }
+}
+
+export async function expirePendingOrdersAndDownsell() {
+  let expired = 0;
+  let downsells = 0;
+  // processa em lotes até esvaziar (cap 5 ciclos)
+  for (let cycle = 0; cycle < 5; cycle++) {
+    const due = await prisma.order.findMany({
+      where: { status: "pending", expiresAt: { lte: new Date() } },
+      take: 50,
+    });
+    if (!due.length) break;
+    for (const o of due) {
+      await prisma.order.update({ where: { id: o.id }, data: { status: "expired" } });
+      expired += 1;
+      const { cancelOrderFollowUps } = await import("./followups");
+      await cancelOrderFollowUps(o.id);
+      if (o.downsellSentAt) continue;
+      try {
+        await sendDownsell(o.botId, Number(o.telegramUserId));
+        await prisma.order.update({
+          where: { id: o.id },
+          data: { downsellSentAt: new Date() },
+        });
+        downsells += 1;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return { expired, downsells };
+}

@@ -1,0 +1,368 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String   @default("Admin")
+  phone        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Bot {
+  id                String   @id @default(cuid())
+  name              String
+  tokenEnc          String
+  telegramId        String?
+  username          String?
+  webhookSecret     String
+  isActive          Boolean  @default(true)
+  mode              String   @default("guided") // guided | flow
+  startMessage      String   @default("Olá! Bem-vindo. Use o botão abaixo para obter acesso.")
+  startMediaUrl     String?
+  ctaEnabled        Boolean  @default(true)
+  ctaText           String   @default("Ver planos")
+  notifyChatId      String?
+  externalWebhookUrl String?
+  ignoreRepeatedStart Boolean @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  channels      Channel[]
+  memberships   Membership[]
+  orders        Order[]
+  auditLogs     AuditLog[]
+  plans         Plan[]
+  offers        Offer[]
+  conversations Conversation[]
+  mailings      Mailing[]
+  leads         Lead[]
+  smartLinks    SmartLink[]
+  channelPosts  ChannelPost[]
+  followUps     FollowUp[]
+  flowGraph     String? // JSON do editor visual
+}
+
+model Channel {
+  id         String   @id @default(cuid())
+  botId      String
+  bot        Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  chatId     String
+  title      String
+  type       String   @default("channel")
+  inviteLink String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  memberships Membership[]
+  inviteLinks InviteLink[]
+  plans       Plan[]
+  posts       ChannelPost[]
+
+  @@unique([botId, chatId])
+}
+
+model Plan {
+  id              String   @id @default(cuid())
+  botId           String?
+  bot             Bot?     @relation(fields: [botId], references: [id], onDelete: Cascade)
+  name            String
+  priceCents      Int      @default(0)
+  billingType     String   @default("one_time") // one_time | subscription
+  durationDays    Int      @default(30)
+  billingCycle    String?  // daily weekly monthly...
+  buttonColor     String   @default("default")
+  deliveryType    String   @default("channel") // channel | link | message
+  channelId       String?
+  channel         Channel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  accessMethod    String   @default("auto_add") // auto_add | invite_link
+  deliveryLink    String?
+  deliveryMessage String?
+  customBumpJson  String? // order bump override JSON
+  amplopayExternalId String?
+  amplopayCheckoutUrl String?
+  amplopaySyncedAt DateTime?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  memberships Membership[]
+  orders      Order[]
+  inviteLinks InviteLink[]
+}
+
+model Offer {
+  id           String   @id @default(cuid())
+  botId        String
+  bot          Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  type         String // order_bump | upsell | downsell | renewal
+  stage        String   @default("initial") // initial | upsell | downsell | subscription | mailing
+  name         String
+  message      String   @default("")
+  priceCents   Int?
+  discountPct  Int?
+  planIdsJson  String   @default("[]")
+  isActive     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Membership {
+  id               String    @id @default(cuid())
+  botId            String
+  channelId        String
+  planId           String?
+  telegramUserId   String
+  telegramUsername String?
+  status           String    @default("active")
+  startsAt         DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  bot              Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  channel          Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  plan             Plan?     @relation(fields: [planId], references: [id])
+
+  @@unique([botId, channelId, telegramUserId])
+  @@index([status, expiresAt])
+  @@index([telegramUserId])
+}
+
+model InviteLink {
+  id          String    @id @default(cuid())
+  channelId   String
+  planId      String?
+  inviteUrl   String
+  inviteName  String?
+  memberLimit Int?
+  expireDate  DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  channel     Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  plan        Plan?     @relation(fields: [planId], references: [id])
+}
+
+model Order {
+  id              String    @id @default(cuid())
+  botId           String
+  planId          String
+  telegramUserId  String
+  telegramUsername String?
+  amountCents     Int
+  type            String    @default("principal") // principal | order_bump | upsell | downsell
+  status          String    @default("pending") // pending | paid | expired | refunded
+  provider        String    @default("amplopay")
+  amplopayId      String?
+  amplopayIdentifier String?
+  pixCopyPaste    String?
+  pixQrBase64     String?
+  pixQrImageUrl   String?
+  reminderSentAt  DateTime?
+  downsellSentAt  DateTime?
+  expiresAt       DateTime?
+  paidAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  bot             Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  plan            Plan      @relation(fields: [planId], references: [id])
+  followUps       FollowUp[]
+
+  @@index([status, createdAt])
+  @@index([status, expiresAt])
+  @@index([amplopayId])
+  @@index([amplopayIdentifier])
+  @@index([telegramUserId])
+}
+
+model ChannelPost {
+  id          String    @id @default(cuid())
+  botId       String
+  bot         Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  channelId   String
+  channel     Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  message     String    @default("")
+  mediaUrl    String?
+  mediaType   String    @default("none") // none | photo | video | document
+  status      String    @default("draft") // draft | scheduled | sent | failed
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  error       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, scheduledAt])
+}
+
+model FollowUp {
+  id             String    @id @default(cuid())
+  botId          String
+  bot            Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  orderId        String?
+  order          Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  telegramUserId String
+  type           String // pix_reminder | downsell | cadence
+  runAt          DateTime
+  status         String    @default("pending") // pending | sent | cancelled | failed
+  payloadJson    String    @default("{}")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, runAt])
+}
+
+model Lead {
+  id               String   @id @default(cuid())
+  botId            String
+  bot              Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  telegramUserId   String
+  telegramUsername String?
+  firstName        String?
+  lastName         String?
+  status           String   @default("new") // new | active | blocked | customer
+  source           String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  conversations    Conversation[]
+
+  @@unique([botId, telegramUserId])
+}
+
+model Conversation {
+  id               String   @id @default(cuid())
+  botId            String
+  bot              Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  leadId           String?
+  lead             Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  telegramUserId   String
+  telegramUsername String?
+  lastMessage      String?
+  lastMessageAt    DateTime @default(now())
+  unreadCount      Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  messages         Message[]
+
+  @@unique([botId, telegramUserId])
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  direction      String // in | out | bot
+  text           String?
+  mediaType      String?
+  createdAt      DateTime     @default(now())
+}
+
+model Mailing {
+  id            String    @id @default(cuid())
+  botId         String
+  bot           Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  name          String
+  message       String
+  audience      String    @default("all")
+  status        String    @default("draft") // draft | scheduled | active | sent | paused | failed
+  sendType      String    @default("once") // once | recurring
+  speed         String    @default("normal")
+  scheduleAt    DateTime?
+  everyHours    Int?
+  durationDays  Int?
+  discountPct   Int?
+  bumpEnabled   Boolean   @default(false)
+  planIdsJson   String    @default("[]")
+  sentCount     Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Segment {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  color       String   @default("#9dff14")
+  isActive    Boolean  @default(true)
+  matchMode   String   @default("all") // all | any
+  rulesJson   String   @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model SmartLink {
+  id           String   @id @default(cuid())
+  botId        String?
+  bot          Bot?     @relation(fields: [botId], references: [id], onDelete: SetNull)
+  name         String
+  slug         String   @unique
+  distribution String   @default("priority")
+  source       String   @default("facebook")
+  botIdsJson   String   @default("[]")
+  protectOrigin Boolean @default(false)
+  blockDesktop Boolean  @default(false)
+  clicks       Int      @default(0)
+  botStarts    Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model SalesCode {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String?
+  isActive  Boolean  @default(true)
+  revenueCents Int   @default(0)
+  salesCount Int     @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Shop {
+  id           String   @id @default(cuid())
+  internalName String
+  publicName   String
+  bio          String?
+  location     String?
+  template     String   @default("candy_pink")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model PaymentSettings {
+  id               String  @id @default("default")
+  amplopayPublicKey String?
+  amplopaySecretEnc String?
+  providerOrderJson String  @default("[\"amplopay\"]")
+  mockPayments     Boolean @default(true)
+}
+
+model PixSettings {
+  id                String  @id @default("default")
+  humanizedMode     Boolean @default(false)
+  disableQr         Boolean @default(false)
+  instructionMessage String @default("💳 *PIX - Pagamento*\\n\\n*Plano:* {plan}\\n*Valor:* R$ {value}\\n\\nEscaneie o QR ou use o copia e cola.\\nExpira em {minutes} minutos.")
+  copyLabel         String  @default("📋 *Código PIX (Copia e Cola):*")
+  verifyButton      String  @default("🔎 Verificar Pagamento")
+  copyButton        String  @default("📋 Copiar código PIX")
+  expireMessage     String  @default("⏰ Este código expira em {minutes} minutos")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  botId     String?
+  action    String
+  meta      String?
+  createdAt DateTime @default(now())
+  bot       Bot?     @relation(fields: [botId], references: [id], onDelete: SetNull)
+}

@@ -1,0 +1,72 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { syncPlanToAmploPay } from "@/lib/amplopay";
+
+export async function GET(req: Request) {
+  const botId = new URL(req.url).searchParams.get("botId") || undefined;
+  const plans = await prisma.plan.findMany({
+    where: botId ? { botId } : undefined,
+    include: { channel: true, bot: { select: { id: true, name: true } }, _count: { select: { orders: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  return NextResponse.json(plans);
+}
+
+const schema = z.object({
+  botId: z.string().optional().nullable(),
+  name: z.string().min(1),
+  priceCents: z.number().int().nonnegative(),
+  billingType: z.enum(["one_time", "subscription"]).default("one_time"),
+  durationDays: z.number().int().positive().default(30),
+  billingCycle: z.string().optional().nullable(),
+  buttonColor: z.string().optional(),
+  deliveryType: z.enum(["channel", "link", "message"]).default("channel"),
+  channelId: z.string().optional().nullable(),
+  accessMethod: z.enum(["auto_add", "invite_link"]).default("auto_add"),
+  deliveryLink: z.string().optional().nullable(),
+  deliveryMessage: z.string().optional().nullable(),
+  isActive: z.boolean().optional(),
+  syncAmploPay: z.boolean().optional(),
+});
+
+export async function POST(req: Request) {
+  const parsed = schema.safeParse(await req.json());
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
+  }
+  const { syncAmploPay: shouldSync = true, ...data } = parsed.data;
+  let plan = await prisma.plan.create({
+    data: {
+      ...data,
+      botId: data.botId || null,
+      amplopayExternalId: undefined,
+    },
+  });
+
+  // externalId = plan.id (produto AmploPay via Checkout API)
+  plan = await prisma.plan.update({
+    where: { id: plan.id },
+    data: { amplopayExternalId: plan.id },
+  });
+
+  let sync: Awaited<ReturnType<typeof syncPlanToAmploPay>> | null = null;
+  if (shouldSync) {
+    sync = await syncPlanToAmploPay({
+      planId: plan.id,
+      name: plan.name,
+      priceCents: plan.priceCents,
+    });
+    if (sync.ok) {
+      plan = await prisma.plan.update({
+        where: { id: plan.id },
+        data: {
+          amplopayCheckoutUrl: sync.checkoutUrl || null,
+          amplopaySyncedAt: new Date(),
+        },
+      });
+    }
+  }
+
+  return NextResponse.json({ ...plan, amplopaySync: sync });
+}

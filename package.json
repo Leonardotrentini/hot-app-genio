@@ -1,0 +1,44 @@
+{
+  "name": "ferramenta-hot",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "db:push": "prisma db push",
+    "db:seed": "tsx --env-file=.env scripts/seed.ts",
+    "db:setup": "prisma db push && npm run db:seed",
+    "amplopay:configure": "tsx --env-file=.env scripts/configure-amplopay.ts",
+    "smoke:e2e": "tsx --env-file=.env scripts/smoke-e2e.ts",
+    "smoke:pix": "tsx --env-file=.env scripts/create-pix-once.ts",
+    "telegram:poll": "tsx --env-file=.env scripts/telegram-poll.ts",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "bcryptjs": "^3.0.3",
+    "date-fns": "^4.4.0",
+    "grammy": "^1.48.0",
+    "jose": "^6.2.18",
+    "next": "16.4.6",
+    "prisma": "^6.19.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "dotenv": "^18.0.10",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}

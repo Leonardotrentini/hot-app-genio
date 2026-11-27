@@ -1,0 +1,141 @@
+import { InlineKeyboard } from "grammy";
+import { prisma } from "./prisma";
+import { createTelegramClient } from "./telegram";
+import { formatBRL, getTransactionStatus, isPaidStatus } from "./amplopay";
+
+export async function schedulePixCadence(input: {
+  botId: string;
+  orderId: string;
+  telegramUserId: string;
+}) {
+  const now = Date.now();
+  await prisma.followUp.createMany({
+    data: [
+      {
+        botId: input.botId,
+        orderId: input.orderId,
+        telegramUserId: input.telegramUserId,
+        type: "pix_reminder",
+        runAt: new Date(now + 10 * 60 * 1000),
+        payloadJson: JSON.stringify({ step: 1 }),
+      },
+      {
+        botId: input.botId,
+        orderId: input.orderId,
+        telegramUserId: input.telegramUserId,
+        type: "pix_reminder",
+        runAt: new Date(now + 20 * 60 * 1000),
+        payloadJson: JSON.stringify({ step: 2 }),
+      },
+    ],
+  });
+}
+
+export async function cancelOrderFollowUps(orderId: string) {
+  await prisma.followUp.updateMany({
+    where: { orderId, status: "pending" },
+    data: { status: "cancelled" },
+  });
+}
+
+export async function processDueFollowUps(limit = 40) {
+  const { markOrderPaid, sendPlans } = await import("./funnel");
+  const due = await prisma.followUp.findMany({
+    where: { status: "pending", runAt: { lte: new Date() } },
+    include: {
+      bot: true,
+      order: { include: { plan: true } },
+    },
+    orderBy: { runAt: "asc" },
+    take: limit,
+  });
+
+  let sent = 0;
+  let skipped = 0;
+
+  for (const job of due) {
+    try {
+      if (job.orderId && job.order) {
+        if (job.order.status !== "pending") {
+          await prisma.followUp.update({
+            where: { id: job.id },
+            data: { status: "cancelled" },
+          });
+          skipped += 1;
+          continue;
+        }
+        if (job.order.amplopayId && !job.order.amplopayId.startsWith("mock_")) {
+          const tx = await getTransactionStatus(job.order.amplopayId);
+          if (tx && isPaidStatus(tx.status)) {
+            await markOrderPaid(job.order.id);
+            await prisma.followUp.update({
+              where: { id: job.id },
+              data: { status: "cancelled" },
+            });
+            skipped += 1;
+            continue;
+          }
+        }
+      }
+
+      const tg = createTelegramClient(job.bot.tokenEnc);
+      const chatId = Number(job.telegramUserId);
+
+      if (job.type === "pix_reminder" && job.order) {
+        const step = JSON.parse(job.payloadJson || "{}").step || 1;
+        const kb = new InlineKeyboard()
+          .text("🔎 Verificar pagamento", `verify:${job.order.id}`)
+          .row()
+          .text("📋 Copiar PIX", `copypix:${job.order.id}`);
+        const text =
+          step === 1
+            ? `⏰ Lembrete: seu PIX de ${formatBRL(job.order.amountCents)} ainda está pendente.\n\nPague agora para liberar o acesso.`
+            : `🔥 Última chance! O PIX de ${formatBRL(job.order.amountCents)} expira em breve.\n\nToque em Verificar após pagar.`;
+        await tg.api.sendMessage(chatId, text, { reply_markup: kb });
+        if (job.order.pixCopyPaste) {
+          await tg.api.sendMessage(chatId, `<pre>${job.order.pixCopyPaste}</pre>`, {
+            parse_mode: "HTML",
+          });
+        }
+        await prisma.order.update({
+          where: { id: job.order.id },
+          data: { reminderSentAt: new Date() },
+        });
+      } else if (job.type === "downsell") {
+        const offer = await prisma.offer.findFirst({
+          where: { botId: job.botId, type: "downsell", isActive: true },
+        });
+        const discount = offer?.discountPct || 10;
+        await sendPlans(job.botId, chatId, {
+          discountPct: discount,
+          prefix: offer?.message || `😉 Promo ${discount}% — recupere agora:`,
+        });
+        if (job.orderId) {
+          await prisma.order.update({
+            where: { id: job.orderId },
+            data: { downsellSentAt: new Date() },
+          });
+        }
+      }
+
+      await prisma.followUp.update({
+        where: { id: job.id },
+        data: { status: "sent" },
+      });
+      sent += 1;
+    } catch (e) {
+      await prisma.followUp.update({
+        where: { id: job.id },
+        data: {
+          status: "failed",
+          payloadJson: JSON.stringify({
+            ...(JSON.parse(job.payloadJson || "{}") || {}),
+            error: e instanceof Error ? e.message : String(e),
+          }),
+        },
+      });
+    }
+  }
+
+  return { due: due.length, sent, skipped };
+}
