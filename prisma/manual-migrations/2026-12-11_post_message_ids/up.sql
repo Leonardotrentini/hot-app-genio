@@ -1,0 +1,1 @@
+ALTER TABLE "ChannelPost" ADD COLUMN IF NOT EXISTS "telegramMessageIdsJson" TEXT NOT NULL DEFAULT '[]';

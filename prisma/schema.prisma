@@ -343,6 +343,8 @@ model ChannelPost {
   mediaUrl    String?
   mediaType   String    @default("none") // none | photo | video | document | album
   mediaIdsJson String   @default("[]") // ids da tabela media (1 = mídia única, 2..10 = álbum)
+  /// message_id(s) no canal depois de enviado (para poder apagar no Telegram)
+  telegramMessageIdsJson String @default("[]")
   status      String    @default("draft") // draft | scheduled | sent | failed | cancelled
   scheduledAt DateTime?
   sentAt      DateTime?

@@ -19,6 +19,20 @@ export function hiddenBotLinkHtml(username: string, text: string, startPayload =
   return `<a href="${href}">${label}</a>`;
 }
 
+/**
+ * Coloca o link camuflado no texto do post. Com um trecho selecionado, o próprio trecho vira o link.
+ * Sem seleção, o link vai no FINAL, numa linha própria depois do texto (nunca colado no meio).
+ */
+export function placeHiddenLink(message: string, html: string, sel?: { start: number; end: number }) {
+  if (sel && sel.end > sel.start) {
+    const next = message.slice(0, sel.start) + html + message.slice(sel.end);
+    return { message: next, cursor: sel.start + html.length };
+  }
+  const body = message.replace(/\s+$/, "");
+  const next = body ? `${body}\n\n${html}` : html;
+  return { message: next, cursor: next.length };
+}
+
 const SIMPLE_TAGS = ["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre"];
 
 /**

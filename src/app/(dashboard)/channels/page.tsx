@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 import { ChannelSetupGuide } from "@/components/setup-guide";
 import { PhotoButton } from "@/components/photo-button";
-import { hiddenBotLinkHtml, telegramHtmlPreview } from "@/lib/tg-html";
+import { hiddenBotLinkHtml, placeHiddenLink, telegramHtmlPreview } from "@/lib/tg-html";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 
 type Bot = { id: string; name: string; username: string | null };
@@ -48,6 +48,19 @@ function newCadenceItem(partial?: Partial<CadenceItem>): CadenceItem {
   };
 }
 
+type PostRow = {
+  id: string;
+  message: string;
+  status: string;
+  mediaType: string;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  error?: string | null;
+  channelId: string;
+  channel?: { id: string; title: string };
+  podeApagarNoCanal?: boolean;
+};
+
 export default function ChannelsPage() {
   const [bots, setBots] = useState<Bot[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -67,16 +80,7 @@ export default function ChannelsPage() {
   const [savingEdit, setSavingEdit] = useState(false);
   const cadenceRef = useRef<HTMLDivElement>(null);
   const messageRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
-  const [posts, setPosts] = useState<
-    Array<{
-      id: string;
-      message: string;
-      status: string;
-      mediaType: string;
-      scheduledAt: string | null;
-      channel?: { title: string };
-    }>
-  >([]);
+  const [posts, setPosts] = useState<PostRow[]>([]);
 
   function patchCadenceItem(key: string, patch: Partial<CadenceItem>) {
     setCadenceItems((items) => items.map((it) => (it.key === key ? { ...it, ...patch } : it)));
@@ -89,8 +93,8 @@ export default function ChannelsPage() {
   }
 
   /**
-   * Insere o link camuflado onde está o cursor. Se houver texto selecionado,
-   * ele vira o texto do link (ex.: selecione "Minha Rosinha 🔥" e clique).
+   * Link camuflado: sem seleção, vai no final do texto numa linha própria. Se houver texto
+   * selecionado, ele vira o texto do link (ex.: selecione "Minha Rosinha 🔥" e clique).
    */
   function insertHiddenLink(item: CadenceItem) {
     const username = item.linkBot || defaultLinkBot();
@@ -101,16 +105,15 @@ export default function ChannelsPage() {
     const box = messageRefs.current[item.key];
     const start = box?.selectionStart ?? item.message.length;
     const end = box?.selectionEnd ?? item.message.length;
-    const selected = item.message.slice(start, end);
+    const selected = item.message.slice(start, end).trim();
     const html = hiddenBotLinkHtml(username, selected || item.linkText || "Clique aqui 🔥");
-    const next = item.message.slice(0, start) + html + item.message.slice(end);
-    patchCadenceItem(item.key, { message: next });
+    const placed = placeHiddenLink(item.message, html, selected ? { start, end } : undefined);
+    patchCadenceItem(item.key, { message: placed.message });
     requestAnimationFrame(() => {
       const el = messageRefs.current[item.key];
       if (!el) return;
       el.focus();
-      const pos = start + html.length;
-      el.setSelectionRange(pos, pos);
+      el.setSelectionRange(placed.cursor, placed.cursor);
     });
   }
 
@@ -625,7 +628,7 @@ export default function ChannelsPage() {
                             Inserir link camuflado
                           </button>
                           <span className="text-[11px] text-white/40">
-                            Dica: selecione um trecho do texto e clique — ele vira o link.
+                            O link vai no final, numa linha própria. Ou selecione um trecho do texto e clique — ele vira o link.
                           </span>
                         </div>
                       </div>
@@ -775,25 +778,217 @@ export default function ChannelsPage() {
           </form>
         </Card>
 
-        <div className="space-y-3">
-          <h3 className="text-sm font-medium text-white/70">Fila recente</h3>
-          {posts.slice(0, 12).map((p) => (
-            <Card key={p.id}>
-              <div className="text-sm text-white">{p.channel?.title || "Canal"}</div>
-              <div className="mt-1 text-xs text-white/50">
-                {p.status} · {p.mediaType}
-                {p.scheduledAt ? ` · ${new Date(p.scheduledAt).toLocaleString("pt-BR")}` : ""}
-              </div>
-              <div className="mt-2 text-sm text-white/70 line-clamp-2">{p.message || "(só mídia)"}</div>
-            </Card>
-          ))}
-          {posts.length === 0 ? (
-            <Card>
-              <p className="text-sm text-white/50">Nenhuma prévia ainda.</p>
-            </Card>
-          ) : null}
-        </div>
+        <PostHistory
+          posts={posts}
+          channels={channels.map((c) => ({ id: c.id, title: c.title }))}
+          onChanged={() => void load()}
+        />
       </div>
+    </div>
+  );
+}
+
+const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
+  sent: { label: "Enviado", cls: "bg-[#9dff14]/15 text-[#9dff14]" },
+  scheduled: { label: "Agendado", cls: "bg-sky-400/15 text-sky-300" },
+  processing: { label: "Enviando", cls: "bg-sky-400/15 text-sky-300" },
+  draft: { label: "Rascunho", cls: "bg-white/10 text-white/60" },
+  failed: { label: "Falhou", cls: "bg-red-500/15 text-red-300" },
+  cancelled: { label: "Cancelado", cls: "bg-white/10 text-white/50" },
+};
+const MEDIA_LABEL: Record<string, string> = { none: "texto", photo: "foto", video: "vídeo", document: "arquivo", album: "álbum" };
+const FILTERS = [
+  { v: "todos", label: "Todos" },
+  { v: "sent", label: "Enviados" },
+  { v: "scheduled", label: "Agendados" },
+  { v: "failed", label: "Falhas" },
+  { v: "cancelled", label: "Cancelados" },
+] as const;
+
+function PostHistory({
+  posts,
+  channels,
+  onChanged,
+}: {
+  posts: PostRow[];
+  channels: Array<{ id: string; title: string }>;
+  onChanged: () => void;
+}) {
+  const [channelId, setChannelId] = useState("todos");
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["v"]>("todos");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [limit, setLimit] = useState(30);
+
+  const when = (p: PostRow) => new Date(p.sentAt || p.scheduledAt || 0).getTime();
+  const inChannel = posts.filter((p) => channelId === "todos" || p.channelId === channelId);
+  const list = inChannel
+    .filter((p) => filter === "todos" || p.status === filter)
+    .sort((a, b) => when(b) - when(a));
+  const shown = list.slice(0, limit);
+  const countBy = (st: string) => inChannel.filter((p) => st === "todos" || p.status === st).length;
+  const perChannel = (id: string) => posts.filter((p) => p.channelId === id).length;
+
+  function toggle(id: string) {
+    setSelected((cur) => {
+      const n = new Set(cur);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+
+  async function remove(ids: string[]) {
+    if (!ids.length) return;
+    const sent = posts.filter((p) => ids.includes(p.id) && p.status === "sent").length;
+    const ok = window.confirm(
+      `Apagar ${ids.length} envio(s)?` +
+        (sent
+          ? `\n\n${sent} já foram enviados: o painel tenta apagar a mensagem no canal também (o Telegram só deixa até 48 h depois do envio).`
+          : "\n\nOs agendados não vão mais sair."),
+    );
+    if (!ok) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const res = await fetch("/api/channel-posts", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setNote({ ok: false, text: d.error || "Falha ao apagar" });
+        return;
+      }
+      const avisos = (d.resultados as Array<{ aviso?: string }>).map((r) => r.aviso).filter(Boolean);
+      const uniq = [...new Set(avisos)];
+      setNote({
+        ok: uniq.length === 0,
+        text:
+          `${d.removidos} apagado(s) do histórico` +
+          (d.apagadosNoCanal ? ` · ${d.apagadosNoCanal} apagado(s) também no canal` : "") +
+          (uniq.length ? ` · ${avisos.length} não saíram do canal: ${uniq.join("; ")}` : ""),
+      });
+      setSelected(new Set());
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-white/70">Histórico de envios</h3>
+        {selected.size ? (
+          <Button variant="danger" onClick={() => remove([...selected])} disabled={busy}>
+            {busy ? "Apagando…" : `Apagar selecionados (${selected.size})`}
+          </Button>
+        ) : null}
+      </div>
+      <Select
+        value={channelId}
+        onChange={(e) => {
+          setChannelId(e.target.value);
+          setSelected(new Set());
+          setLimit(30);
+        }}
+      >
+        <option value="todos">Todos os canais ({posts.length})</option>
+        {channels
+          .filter((c) => perChannel(c.id) > 0)
+          .map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title} ({perChannel(c.id)})
+            </option>
+          ))}
+      </Select>
+      <div className="flex flex-wrap gap-1">
+        {FILTERS.map((f) => (
+          <button
+            key={f.v}
+            type="button"
+            onClick={() => {
+              setFilter(f.v);
+              setLimit(30);
+            }}
+            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-[#9dff14] text-[#0b1220]" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
+          >
+            {f.label} ({countBy(f.v)})
+          </button>
+        ))}
+      </div>
+      {shown.length > 0 ? (
+        <label className="flex items-center gap-2 text-xs text-white/50">
+          <input
+            type="checkbox"
+            checked={shown.every((p) => selected.has(p.id))}
+            onChange={(e) =>
+              setSelected(e.target.checked ? new Set(shown.filter((p) => p.status !== "processing").map((p) => p.id)) : new Set())
+            }
+          />
+          Selecionar os {shown.length} da lista
+        </label>
+      ) : null}
+      {note ? <p className={`text-xs ${note.ok ? "text-[#9dff14]" : "text-amber-300"}`}>{note.text}</p> : null}
+      {shown.map((p) => {
+        const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-white/60" };
+        const at = p.sentAt || p.scheduledAt;
+        return (
+          <Card key={p.id}>
+            <div className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={selected.has(p.id)}
+                disabled={p.status === "processing"}
+                onChange={() => toggle(p.id)}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="truncate text-sm text-white">{p.channel?.title || "Canal"}</div>
+                  <button
+                    type="button"
+                    className="shrink-0 text-xs text-red-300 hover:text-red-200 disabled:opacity-40"
+                    disabled={busy || p.status === "processing"}
+                    onClick={() => remove([p.id])}
+                    title={
+                      p.status === "sent"
+                        ? p.podeApagarNoCanal
+                          ? "Apaga no canal (até 48 h) e do histórico"
+                          : "Enviado antes do histórico guardar o id: some só do histórico"
+                        : "Remove e não envia mais"
+                    }
+                  >
+                    Apagar
+                  </button>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-white/50">
+                  <span className={`rounded px-1.5 py-0.5 ${st.cls}`}>{st.label}</span>
+                  <span>{MEDIA_LABEL[p.mediaType] || p.mediaType}</span>
+                  {at ? <span>· {new Date(at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span> : null}
+                </div>
+                <div className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-white/70">
+                  {p.message.replace(/<[^>]+>/g, "") || "(só mídia)"}
+                </div>
+                {p.error ? <div className="mt-1 text-xs text-red-300">{p.error}</div> : null}
+              </div>
+            </div>
+          </Card>
+        );
+      })}
+      {list.length > shown.length ? (
+        <Button variant="secondary" className="w-full" onClick={() => setLimit((n) => n + 30)}>
+          Ver mais ({list.length - shown.length})
+        </Button>
+      ) : null}
+      {list.length === 0 ? (
+        <Card>
+          <p className="text-sm text-white/50">Nenhum envio aqui.</p>
+        </Card>
+      ) : null}
     </div>
   );
 }

@@ -1,22 +1,41 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { publishChannelPost } from "@/lib/channel-posts";
+import { deleteChannelPosts, publishChannelPost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
 import { resolveLibraryMedia, validateAlbum } from "@/lib/media/library";
 
 export async function GET(req: Request) {
-  const channelId = new URL(req.url).searchParams.get("channelId") || undefined;
+  const q = new URL(req.url).searchParams;
+  const channelId = q.get("channelId") || undefined;
+  const take = Math.min(Math.max(Number(q.get("limit")) || 300, 1), 1000);
   const posts = await prisma.channelPost.findMany({
     where: channelId ? { channelId } : undefined,
     include: {
       channel: { select: { id: true, title: true } },
       bot: { select: { id: true, name: true, username: true } },
     },
-    orderBy: [{ scheduledAt: "asc" }, { createdAt: "desc" }],
-    take: 100,
+    orderBy: [{ scheduledAt: "desc" }, { createdAt: "desc" }],
+    take,
   });
-  return NextResponse.json(posts);
+  return NextResponse.json(
+    posts.map(({ telegramMessageIdsJson, ...p }) => ({
+      ...p,
+      podeApagarNoCanal: p.status === "sent" && telegramMessageIdsJson !== "[]",
+    })),
+  );
+}
+
+/** Apaga posts (histórico + mensagem no canal, quando possível). Body: { ids: string[] } */
+export async function DELETE(req: Request) {
+  const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }).safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Informe ids" }, { status: 400 });
+  const resultados = await deleteChannelPosts(parsed.data.ids);
+  return NextResponse.json({
+    removidos: resultados.filter((r) => r.removido).length,
+    apagadosNoCanal: resultados.filter((r) => r.apagadoNoCanal).length,
+    resultados,
+  });
 }
 
 const postItemSchema = z.object({

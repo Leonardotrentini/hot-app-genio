@@ -48,38 +48,35 @@ export async function publishChannelPost(postId: string) {
   const caption = message || undefined;
 
   try {
+    const messageIds: number[] = [];
+    const keep = (m: { message_id?: number } | undefined) => {
+      if (typeof m?.message_id === "number") messageIds.push(m.message_id);
+    };
     const libraryIds = JSON.parse(post.mediaIdsJson || "[]") as string[];
     if (libraryIds.length) {
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(post.botId, libraryIds);
-      await sendLibraryMedia(tg.api, chatId, items, { text: message });
+      await sendLibraryMedia(tg.api, chatId, items, { text: message, messageIds });
     } else if (post.mediaType === "photo" && post.mediaUrl) {
-      await tg.api.sendPhoto(chatId, post.mediaUrl, {
-        caption,
-        parse_mode: "HTML",
-      });
+      keep(await tg.api.sendPhoto(chatId, post.mediaUrl, { caption, parse_mode: "HTML" }));
     } else if (post.mediaType === "video" && post.mediaUrl) {
-      await tg.api.sendVideo(chatId, post.mediaUrl, {
-        caption,
-        parse_mode: "HTML",
-      });
+      keep(await tg.api.sendVideo(chatId, post.mediaUrl, { caption, parse_mode: "HTML" }));
     } else if (post.mediaType === "document" && post.mediaUrl) {
-      await tg.api.sendDocument(chatId, post.mediaUrl, {
-        caption,
-        parse_mode: "HTML",
-      });
+      keep(await tg.api.sendDocument(chatId, post.mediaUrl, { caption, parse_mode: "HTML" }));
     } else {
       if (!message) throw new Error("Mensagem vazia");
-      await tg.api.sendMessage(chatId, message, {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: false },
-      });
+      keep(
+        await tg.api.sendMessage(chatId, message, {
+          parse_mode: "HTML",
+          link_preview_options: { is_disabled: false },
+        }),
+      );
     }
 
     return prisma.channelPost.update({
       where: { id: postId },
-      data: { status: "sent", sentAt: new Date(), error: null },
+      data: { status: "sent", sentAt: new Date(), error: null, telegramMessageIdsJson: JSON.stringify(messageIds) },
     });
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -113,4 +110,66 @@ export async function processDueChannelPosts(limit = 20) {
     }
   }
   return { due: due.length, sent, failed };
+}
+
+type DeleteResult = {
+  id: string;
+  /** removido do histórico do painel */
+  removido: boolean;
+  /** apagado também no canal do Telegram (só posts enviados) */
+  apagadoNoCanal: boolean | null;
+  aviso?: string;
+};
+
+/**
+ * Apaga posts de canal. Agendados/falhos/cancelados: só somem do histórico (e não saem mais).
+ * Enviados: tenta apagar a(s) mensagem(ns) no canal (o Telegram só deixa até 48 h depois do envio) e
+ * remove do histórico. Posts em processamento não são mexidos.
+ */
+export async function deleteChannelPosts(ids: string[]): Promise<DeleteResult[]> {
+  const posts = await prisma.channelPost.findMany({
+    where: { id: { in: ids } },
+    include: { bot: { select: { tokenEnc: true } }, channel: { select: { chatId: true } } },
+  });
+  const out: DeleteResult[] = [];
+  for (const id of ids) {
+    const p = posts.find((x) => x.id === id);
+    if (!p) {
+      out.push({ id, removido: false, apagadoNoCanal: null, aviso: "Não encontrado" });
+      continue;
+    }
+    if (p.status === "processing") {
+      out.push({ id, removido: false, apagadoNoCanal: null, aviso: "Está sendo enviado agora; tente de novo em instantes" });
+      continue;
+    }
+    let apagadoNoCanal: boolean | null = null;
+    let aviso: string | undefined;
+    if (p.status === "sent") {
+      let msgIds: number[] = [];
+      try {
+        msgIds = (JSON.parse(p.telegramMessageIdsJson || "[]") as unknown[]).filter((x): x is number => typeof x === "number");
+      } catch {
+        msgIds = [];
+      }
+      if (!msgIds.length) {
+        apagadoNoCanal = false;
+        aviso = "Enviado antes do histórico guardar o id da mensagem: apague à mão no canal";
+      } else {
+        try {
+          const tg = createTelegramClient(p.bot.tokenEnc);
+          await tg.api.deleteMessages(p.channel.chatId, msgIds);
+          apagadoNoCanal = true;
+        } catch (e) {
+          apagadoNoCanal = false;
+          const msg = e instanceof Error ? e.message : String(e);
+          aviso = /can't be deleted|message to delete not found|MESSAGE_DELETE_FORBIDDEN/i.test(msg)
+            ? "O Telegram não deixou apagar (mais de 48 h, já apagada ou bot sem permissão de apagar): apague à mão no canal"
+            : `Falha ao apagar no canal: ${msg.slice(0, 160)}`;
+        }
+      }
+    }
+    await prisma.channelPost.delete({ where: { id } });
+    out.push({ id, removido: true, apagadoNoCanal, ...(aviso ? { aviso } : {}) });
+  }
+  return out;
 }
