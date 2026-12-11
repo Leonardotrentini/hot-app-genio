@@ -1,0 +1,38 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { createSteps, listFlowForEditor } from "@/lib/flow-steps";
+import { listMedia } from "@/lib/media/library";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** Editor de Cadência: etapas (flow_steps, com rascunho aplicado), planos e mídias prontas da Biblioteca. */
+export async function GET(_req: Request, ctx: Ctx) {
+  const { id } = await ctx.params;
+  const bot = await prisma.bot.findUnique({
+    where: { id },
+    select: { id: true, name: true, username: true, startMessage: true, isActive: true },
+  });
+  if (!bot) return NextResponse.json({ error: "Bot não encontrado" }, { status: 404 });
+  const [flow, plans, midias] = await Promise.all([
+    listFlowForEditor(id),
+    prisma.plan.findMany({
+      where: { botId: id },
+      orderBy: { priceCents: "asc" },
+      select: { id: true, name: true, priceCents: true, isActive: true },
+    }),
+    listMedia({ botId: id, status: "ready", limite: 2000 }),
+  ]);
+  return NextResponse.json({ bot, ...flow, plans, midias });
+}
+
+/** Nova etapa criada pelo painel: entra como rascunho (vale depois de Publicar). */
+export async function POST(req: Request, ctx: Ctx) {
+  const { id } = await ctx.params;
+  const body = await req.json().catch(() => ({}));
+  try {
+    const [step] = await createSteps(id, [body], { publicar: false });
+    return NextResponse.json(step);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Erro" }, { status: 400 });
+  }
+}

@@ -16,7 +16,17 @@ import {
 } from "@/lib/media/library";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
-import { GATILHOS, botaoSchema, listFlow, stepView, testFlow } from "@/lib/flow-steps";
+import {
+  GATILHOS,
+  createSteps,
+  deleteBotFlow,
+  listFlow,
+  publishFlow,
+  stepInputSchema,
+  stepPatchSchema,
+  testFlow,
+  updateStep,
+} from "@/lib/flow-steps";
 import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
 
 import * as statsRoute from "@/app/api/stats/route";
@@ -795,70 +805,61 @@ export const tools: McpTool[] = [
     run: ({ postId }) => cancelChannelPost(postId),
   }),
 
-  // ───────────── Fluxos do bot ─────────────
+  // ───────────── Fluxos do bot (mesma tabela do editor de Cadência do painel) ─────────────
   tool({
     name: "criar_etapa_fluxo",
     description:
-      "Cria uma etapa do fluxo do bot. gatilho: start (no /start; atraso 0 substitui as boas-vindas), apos_start, sem_compra " +
-      "(cancelada se comprar), apos_compra, vencendo (X min ANTES do acesso acabar), vencido (X min depois). Texto em HTML. " +
-      'Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?}.',
+      "Cria uma etapa do fluxo do bot (a mesma que aparece no editor de Cadência do painel). gatilho: start (no /start; atraso 0 " +
+      "substitui as boas-vindas), apos_start, sem_compra (cancelada se comprar), apos_compra, vencendo (X min ANTES do acesso " +
+      "acabar), vencido (X min depois). Texto em HTML. midiaId = item pronto da Biblioteca do bot. planos = planIds mostrados " +
+      'logo depois da mensagem. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?}. ' +
+      "Entra PUBLICADA (já vale para os próximos leads); publicar:false cria como rascunho (só vale depois de publicar_fluxo).",
+    input: stepInputSchema.extend({ botId: id, publicar: z.boolean().default(true) }),
+    run: async ({ botId, publicar, ...step }) => (await createSteps(botId, [step], { publicar }))[0],
+  }),
+
+  tool({
+    name: "criar_etapas_fluxo_lote",
+    description:
+      "Cria até 200 etapas de uma vez (mesma validação de criar_etapa_fluxo), numa transação única: se uma for inválida, " +
+      "nenhuma é criada e o erro diz qual. publicar:false cria todas como rascunho.",
     input: z.object({
       botId: id,
-      gatilho: z.enum(GATILHOS),
-      atrasoMinutos: z.number().int().min(0).default(0),
-      texto: z.string().default(""),
-      midiaId: z.string().optional(),
-      botoes: z.array(botaoSchema).max(8).default([]),
-      ordem: z.number().int().min(0).default(0),
-      ativo: z.boolean().default(true),
+      etapas: z.array(stepInputSchema).min(1).max(200),
+      publicar: z.boolean().default(true),
     }),
-    run: async ({ botId, midiaId, botoes, ...rest }) => {
-      if (!rest.texto && !midiaId) throw new Error("A etapa precisa de texto ou mídia");
-      if (midiaId) await resolveLibraryMedia(botId, [midiaId]);
-      const step = await prisma.flowStep.create({
-        data: { botId, ...rest, midiaId: midiaId ?? null, botoesJson: JSON.stringify(botoes) },
-      });
-      return stepView(step);
+    run: async ({ botId, etapas, publicar }) => {
+      const criadas = await createSteps(botId, etapas, { publicar });
+      return { criadas: criadas.length, publicadas: publicar, etapas: criadas.map((e) => ({ id: e.id, gatilho: e.gatilho, atrasoMinutos: e.atrasoMinutos })) };
     },
   }),
 
   tool({
     name: "atualizar_etapa_fluxo",
-    description: "Altera uma etapa do fluxo (gatilho, atraso, texto, mídia, botões, ordem, ativo). Vale para os próximos agendamentos.",
-    input: z.object({
-      stepId: id,
-      gatilho: z.enum(GATILHOS).optional(),
-      atrasoMinutos: z.number().int().min(0).optional(),
-      texto: z.string().optional(),
-      midiaId: z.string().nullable().optional(),
-      botoes: z.array(botaoSchema).max(8).optional(),
-      ordem: z.number().int().min(0).optional(),
-      ativo: z.boolean().optional(),
-    }),
+    description:
+      "Altera uma etapa do fluxo (gatilho, atraso, texto, mídia, botões, planos, ordem, ativo). Vale na hora para os próximos " +
+      "agendamentos (inclusive se a etapa for publicada).",
+    input: stepPatchSchema.omit({ audioUrl: true }).extend({ stepId: id }),
     annotations: { idempotentHint: true },
-    run: async ({ stepId, midiaId, botoes, ...rest }) => {
-      const cur = await prisma.flowStep.findUnique({ where: { id: stepId } });
-      if (!cur) throw new Error("Etapa não encontrada");
-      if (midiaId) await resolveLibraryMedia(cur.botId, [midiaId]);
-      const data = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
-      const step = await prisma.flowStep.update({
-        where: { id: stepId },
-        data: {
-          ...data,
-          ...(midiaId !== undefined ? { midiaId } : {}),
-          ...(botoes !== undefined ? { botoesJson: JSON.stringify(botoes) } : {}),
-        },
-      });
-      return stepView(step);
-    },
+    run: ({ stepId, ...patch }) => updateStep(stepId, patch),
   }),
 
   tool({
     name: "listar_fluxo",
-    description: "Lista as etapas do fluxo de um bot, na ordem dos gatilhos.",
+    description:
+      "Lista as etapas do fluxo de um bot, na ordem dos gatilhos (inclui publicado/rascunho, temAudio e planos).",
     input: z.object({ botId: id }),
     annotations: { readOnlyHint: true },
     run: ({ botId }) => listFlow(botId),
+  }),
+
+  tool({
+    name: "publicar_fluxo",
+    description:
+      "Publica o rascunho do fluxo do bot: etapas em rascunho passam a valer, alterações pendentes feitas no editor são " +
+      "aplicadas e as etapas marcadas para excluir são removidas (cancelando os envios agendados delas).",
+    input: z.object({ botId: id }),
+    run: ({ botId }) => publishFlow(botId),
   }),
 
   tool({
@@ -879,10 +880,20 @@ export const tools: McpTool[] = [
   }),
 
   tool({
+    name: "excluir_fluxo_bot",
+    description:
+      "Remove TODAS as etapas do fluxo do bot (ou só as de um gatilho) e cancela os envios pendentes delas. " +
+      "Sem confirmar:true devolve só quantas seriam apagadas.",
+    input: z.object({ botId: id, gatilho: z.enum(GATILHOS).optional(), confirmar: z.boolean().default(false) }),
+    annotations: { destructiveHint: true },
+    run: (input) => deleteBotFlow(input),
+  }),
+
+  tool({
     name: "testar_fluxo",
     description:
-      "Envia as etapas ativas do fluxo (todas ou de um gatilho) AGORA para um usuário do Telegram, ignorando os atrasos. " +
-      "Sem confirmar=true devolve só a prévia. O usuário precisa ter dado /start no bot.",
+      "Testa o fluxo publicado (todas as etapas ou de um gatilho) num usuário do Telegram, ignorando os atrasos: a 1ª sai " +
+      "agora e as outras 1 por minuto. Sem confirmar=true devolve só a prévia. O usuário precisa ter dado /start no bot.",
     input: z.object({
       botId: id,
       telegramUserId: z.string().min(1),

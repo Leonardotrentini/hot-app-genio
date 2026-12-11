@@ -85,6 +85,15 @@ export async function processDueFollowUps(limit = 40) {
       if (job.type === "flow_v2") {
         const { runFlowJob } = await import("./flow-steps");
         const r = await runFlowJob(job);
+        if (r === "deferred") {
+          // outra etapa saiu para esse lead há menos de 1 min: tenta de novo no próximo minuto
+          await prisma.followUp.update({
+            where: { id: job.id },
+            data: { status: "pending", runAt: new Date(Date.now() + 60_000) },
+          });
+          skipped += 1;
+          continue;
+        }
         if (r !== "sent") {
           await prisma.followUp.update({ where: { id: job.id }, data: { status: "cancelled" } });
           skipped += 1;

@@ -14,7 +14,7 @@ export const maxDuration = 60;
 
 const server = createMcpServer({
   name: "hot-ops",
-  version: "1.2.0",
+  version: "1.3.0",
   instructions:
     "HOT Ops: painel de bots do Telegram que vendem acesso a canais via PIX. " +
     "Use listar_* para descobrir ids antes de alterar algo. Preços sempre em centavos (R$ 15,90 = 1590). " +
@@ -23,9 +23,14 @@ const server = createMcpServer({
     "definir_canal_cofre (por título ou chatId) → ver_cofre. Depois: importar_pasta_midia → status_importacao → listar_midias → " +
     "agendar_lote_pasta (dryRun primeiro) / criar_etapa_fluxo. Nunca use um canal de venda como cofre; com cofre quebrado a importação fica bloqueada (verificar_cofres). " +
     "Mídias só valem no bot que importou. As ferramentas nunca devolvem URLs, file_ids ou conteúdo de mídia, só metadados. " +
-    "Fluxos: criar_etapa_fluxo por gatilho (start, apos_start, sem_compra, apos_compra, vencendo, vencido); confira com listar_fluxo. " +
+    "Fluxos: uma fonte só — as etapas (flow_steps) são as mesmas do editor de Cadência do painel. Gatilhos: start, apos_start, " +
+    "sem_compra, apos_compra, vencendo, vencido; atraso em minutos; mídia = midiaId pronto da Biblioteca do bot; planos = planIds " +
+    "mostrados depois da mensagem. Para muitas etapas use criar_etapas_fluxo_lote (até 200, tudo ou nada). Etapas criadas pelo MCP " +
+    "entram publicadas; com publicar:false ficam em rascunho até publicar_fluxo (o painel também cria rascunhos). Confira com listar_fluxo. " +
+    "Para refazer um fluxo: excluir_fluxo_bot (por gatilho ou tudo, confirmar: true) e criar de novo. O motor manda no máximo 1 etapa " +
+    "por minuto por lead e cancela tudo de quem bloqueou o bot. " +
     "Envios imediatos a clientes (enviarAgora, testar_fluxo, marcar_pedido_pago, liberar_acesso com convite) exigem confirmar: true; " +
-    "chame primeiro sem confirmar, mostre a prévia ao usuário e só confirme com o OK dele. Confirme também antes de remover membro ou excluir algo.",
+    "chame primeiro sem confirmar, mostre a prévia ao usuário e só confirme com o OK dele. Confirme também antes de remover membro ou excluir algo (excluir_fluxo_bot só com OK explícito).",
   tools,
 });
 

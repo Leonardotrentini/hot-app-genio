@@ -14,7 +14,7 @@ export async function GET() {
   const bots = await prisma.bot.findMany({
     orderBy: { createdAt: "desc" },
     include: {
-      _count: { select: { channels: true, memberships: true, automations: true } },
+      _count: { select: { channels: true, memberships: true, automations: true, flowSteps: true } },
     },
   });
   return NextResponse.json(
@@ -28,6 +28,8 @@ export async function GET() {
       channels: b._count.channels,
       memberships: b._count.memberships,
       automations: b._count.automations,
+      /** etapas do fluxo (flow_steps — mesma fonte do MCP e do editor) */
+      flowSteps: b._count.flowSteps,
       createdAt: b.createdAt,
     })),
   );

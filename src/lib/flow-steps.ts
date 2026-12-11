@@ -1,11 +1,17 @@
 /**
- * Fluxos por gatilho (tabela flow_steps). Cada etapa vira um FollowUp "flow_v2" por lead.
- * - start:        enviada no /start (atraso 0 = na hora, substitui a mensagem de boas-vindas)
+ * Fluxos por gatilho (tabela flow_steps) — fonte ÚNICA usada pelo MCP e pelo editor de Cadência do painel.
+ * Cada etapa publicada vira um FollowUp "flow_v2" por lead.
+ * - start:        no /start (atraso 0 = na hora, substitui a mensagem de boas-vindas)
  * - apos_start:   X min depois do /start
  * - sem_compra:   X min depois do /start, cancelada quando a pessoa compra
  * - apos_compra:  X min depois do pagamento
  * - vencendo:     X min ANTES do fim do acesso
  * - vencido:      X min DEPOIS do fim do acesso (cancelada se renovar)
+ *
+ * Rascunho/publicação: só etapas com publicado=true são enviadas. Alterações feitas no editor em etapas já
+ * publicadas ficam em rascunhoJson (e exclusões em excluirAoPublicar) até publishFlow().
+ * Proteções: 1 msg/s por chat (throttle), nunca 2 etapas no mesmo minuto para o mesmo lead, 403 → lead
+ * bloqueado e todos os envios pendentes dele cancelados.
  */
 import { z } from "zod";
 import { InlineKeyboard, type Api } from "grammy";
@@ -15,6 +21,9 @@ import { isBlockedError, throttleSend } from "./tg-throttle";
 export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
 export type Gatilho = (typeof GATILHOS)[number];
 export const FLOW_TYPE = "flow_v2";
+/** Distância mínima entre duas etapas para o mesmo lead. */
+export const MIN_GAP_MS = 60_000;
+export const MAX_ATRASO_MIN = 60 * 24 * 60; // 60 dias
 
 export const botaoSchema = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("mostrar_planos"), texto: z.string().max(64).optional() }),
@@ -23,15 +32,32 @@ export const botaoSchema = z.discriminatedUnion("tipo", [
 ]);
 export type Botao = z.infer<typeof botaoSchema>;
 
+/** Validação comum ao MCP (uma etapa ou lote) e ao editor do painel. */
 export const stepInputSchema = z.object({
   gatilho: z.enum(GATILHOS),
-  atrasoMinutos: z.number().int().min(0).max(60 * 24 * 60),
+  atrasoMinutos: z.number().int().min(0).max(MAX_ATRASO_MIN).default(0),
   texto: z.string().max(4000).default(""),
   midiaId: z.string().nullable().optional(),
   botoes: z.array(botaoSchema).max(8).default([]),
+  planos: z.array(z.string().min(1)).max(20).default([]),
   ordem: z.number().int().min(0).default(0),
   ativo: z.boolean().default(true),
 });
+export type StepInput = z.input<typeof stepInputSchema>;
+
+/** Campos editáveis (para rascunho e atualização parcial). */
+export const stepPatchSchema = z.object({
+  gatilho: z.enum(GATILHOS).optional(),
+  atrasoMinutos: z.number().int().min(0).max(MAX_ATRASO_MIN).optional(),
+  texto: z.string().max(4000).optional(),
+  midiaId: z.string().nullable().optional(),
+  botoes: z.array(botaoSchema).max(8).optional(),
+  planos: z.array(z.string().min(1)).max(20).optional(),
+  audioUrl: z.string().url().nullable().optional(),
+  ordem: z.number().int().min(0).optional(),
+  ativo: z.boolean().optional(),
+});
+export type StepPatch = z.infer<typeof stepPatchSchema>;
 
 type StepRow = {
   id: string;
@@ -43,31 +69,72 @@ type StepRow = {
   botoesJson: string;
   ordem: number;
   ativo: boolean;
+  audioUrl?: string | null;
+  planIdsJson?: string;
+  publicado?: boolean;
+  rascunhoJson?: string | null;
+  excluirAoPublicar?: boolean;
 };
 
-export function stepView(s: StepRow) {
-  let botoes: unknown = [];
+const parseJson = <T,>(s: string | null | undefined, fallback: T): T => {
   try {
-    botoes = JSON.parse(s.botoesJson || "[]");
+    return s ? (JSON.parse(s) as T) : fallback;
   } catch {
-    botoes = [];
+    return fallback;
   }
+};
+
+/** Visão para o MCP: só metadados (sem URL de áudio). */
+export function stepView(s: StepRow) {
   return {
     id: s.id,
     gatilho: s.gatilho,
     atrasoMinutos: s.atrasoMinutos,
     texto: s.texto,
     midiaId: s.midiaId,
-    botoes,
+    botoes: parseJson<unknown[]>(s.botoesJson, []),
+    planos: parseJson<string[]>(s.planIdsJson, []),
+    temAudio: Boolean(s.audioUrl),
     ordem: s.ordem,
     ativo: s.ativo,
+    publicado: s.publicado ?? true,
+    ...(s.rascunhoJson ? { rascunhoPendente: true } : {}),
+    ...(s.excluirAoPublicar ? { excluirAoPublicar: true } : {}),
+  };
+}
+
+/** Visão do editor: aplica o rascunho por cima da versão publicada. */
+export function editorView(s: StepRow) {
+  const draft = parseJson<StepPatch>(s.rascunhoJson, {});
+  const base = {
+    gatilho: s.gatilho,
+    atrasoMinutos: s.atrasoMinutos,
+    texto: s.texto,
+    midiaId: s.midiaId,
+    botoes: parseJson<Botao[]>(s.botoesJson, []),
+    planos: parseJson<string[]>(s.planIdsJson, []),
+    audioUrl: s.audioUrl ?? null,
+    ordem: s.ordem,
+    ativo: s.ativo,
+  };
+  return {
+    id: s.id,
+    ...base,
+    ...draft,
+    publicado: s.publicado ?? true,
+    alterado: Boolean(s.rascunhoJson),
+    excluirAoPublicar: Boolean(s.excluirAoPublicar),
   };
 }
 
 const byOrder = (a: StepRow, b: StepRow) => a.atrasoMinutos - b.atrasoMinutos || a.ordem - b.ordem;
+const GATILHO_ORDER: Record<string, number> = Object.fromEntries(GATILHOS.map((g, i) => [g, i]));
+const byGatilho = (a: StepRow, b: StepRow) => GATILHO_ORDER[a.gatilho] - GATILHO_ORDER[b.gatilho] || byOrder(a, b);
 
 async function activeSteps(botId: string, gatilhos: Gatilho[]) {
-  const rows = await prisma.flowStep.findMany({ where: { botId, ativo: true, gatilho: { in: [...gatilhos] } } });
+  const rows = await prisma.flowStep.findMany({
+    where: { botId, ativo: true, publicado: true, gatilho: { in: [...gatilhos] } },
+  });
   return rows.sort(byOrder);
 }
 
@@ -83,26 +150,59 @@ async function cancelPending(where: { botId: string; telegramUserId: string; gat
     select: { id: true, payloadJson: true },
   });
   const ids = rows
-    .filter((r) => {
-      try {
-        return where.gatilhos.includes(JSON.parse(r.payloadJson).gatilho);
-      } catch {
-        return false;
-      }
-    })
+    .filter((r) => where.gatilhos.includes(parseJson<{ gatilho?: Gatilho }>(r.payloadJson, {}).gatilho as Gatilho))
     .map((r) => r.id);
   if (ids.length) await prisma.followUp.updateMany({ where: { id: { in: ids } }, data: { status: "cancelled" } });
   return ids.length;
 }
 
-async function schedule(botId: string, telegramUserId: string, steps: StepRow[], base: Date, extra: Record<string, unknown> = {}, sign = 1) {
+/**
+ * Espaça os horários para nunca ficarem a menos de 1 min entre si nem de horários já ocupados
+ * (outras etapas pendentes do mesmo lead). Mantém a ordem relativa. Função pura.
+ */
+export function spaceRunAts(times: number[], taken: number[] = [], gap = MIN_GAP_MS) {
+  const used = [...taken];
+  const order = times.map((t, i) => ({ t, i })).sort((a, b) => a.t - b.t || a.i - b.i);
+  const out = new Array<number>(times.length);
+  for (const { t, i } of order) {
+    let at = t;
+    for (;;) {
+      const clash = used.find((u) => Math.abs(u - at) < gap);
+      if (clash === undefined) break;
+      at = clash + gap;
+    }
+    used.push(at);
+    out[i] = at;
+  }
+  return out;
+}
+
+async function takenTimes(botId: string, telegramUserId: string) {
+  const rows = await prisma.followUp.findMany({
+    where: { botId, telegramUserId, type: FLOW_TYPE, status: "pending" },
+    select: { runAt: true },
+  });
+  return (rows || []).map((r) => r.runAt.getTime());
+}
+
+async function schedule(
+  botId: string,
+  telegramUserId: string,
+  steps: StepRow[],
+  base: Date,
+  extra: Record<string, unknown> = {},
+  sign = 1,
+  alsoTaken: number[] = [],
+) {
   if (!steps.length) return 0;
+  const raw = steps.map((s) => base.getTime() + sign * s.atrasoMinutos * 60_000);
+  const spaced = spaceRunAts(raw, [...(await takenTimes(botId, telegramUserId)), ...alsoTaken]);
   await prisma.followUp.createMany({
-    data: steps.map((s) => ({
+    data: steps.map((s, i) => ({
       botId,
       telegramUserId,
       type: FLOW_TYPE,
-      runAt: new Date(base.getTime() + sign * s.atrasoMinutos * 60_000),
+      runAt: new Date(spaced[i]),
       payloadJson: JSON.stringify({ stepId: s.id, gatilho: s.gatilho, ...extra }),
     })),
   });
@@ -112,8 +212,8 @@ async function schedule(botId: string, telegramUserId: string, steps: StepRow[],
 // ───────────────────────── Ganchos ─────────────────────────
 
 /**
- * Chamado no /start. Reinicia a sequência do lead. Retorna true se enviou etapas "start"
- * imediatas (nesse caso a mensagem de boas-vindas padrão não é enviada).
+ * Chamado no /start. Reinicia a sequência do lead. Envia na hora só a PRIMEIRA etapa "start" com atraso 0
+ * (as outras são agendadas, 1 por minuto). Retorna true se enviou (aí as boas-vindas padrão não vão).
  */
 export async function onStartFlow(botId: string, chatId: number, opts: { sendImmediate?: boolean } = {}) {
   const steps = await activeSteps(botId, ["start", "apos_start", "sem_compra"]);
@@ -121,19 +221,17 @@ export async function onStartFlow(botId: string, chatId: number, opts: { sendImm
   const userId = String(chatId);
   await cancelPending({ botId, telegramUserId: userId, gatilhos: ["start", "apos_start", "sem_compra"] });
 
-  const immediate = steps.filter((s) => s.gatilho === "start" && s.atrasoMinutos === 0);
-  const later = steps.filter((s) => !(s.gatilho === "start" && s.atrasoMinutos === 0));
-  await schedule(botId, userId, later, new Date());
+  const sendNow = opts.sendImmediate !== false;
+  const first = sendNow ? steps.find((s) => s.gatilho === "start" && s.atrasoMinutos === 0) : undefined;
+  const later = steps.filter((s) => s !== first);
+  await schedule(botId, userId, later, new Date(), {}, 1, first ? [Date.now()] : []);
 
-  if (!immediate.length || opts.sendImmediate === false) return false;
+  if (!first) return false;
   const bot = await prisma.bot.findUnique({ where: { id: botId } });
   if (!bot) return false;
   const { createTelegramClient } = await import("./telegram");
   const tg = createTelegramClient(bot.tokenEnc);
-  for (const s of immediate) {
-    const ok = await sendStep(tg.api, botId, chatId, s);
-    if (!ok) break;
-  }
+  await sendStep(tg.api, botId, chatId, first);
   return true;
 }
 
@@ -167,13 +265,8 @@ export async function onMembershipFlow(m: { id: string; botId: string; telegramU
 // ───────────────────────── Envio ─────────────────────────
 
 function keyboard(botoesJson: string) {
-  let botoes: Botao[] = [];
-  try {
-    const parsed = z.array(botaoSchema).safeParse(JSON.parse(botoesJson || "[]"));
-    botoes = parsed.success ? parsed.data : [];
-  } catch {
-    botoes = [];
-  }
+  const parsed = z.array(botaoSchema).safeParse(parseJson<unknown[]>(botoesJson, []));
+  const botoes = parsed.success ? parsed.data : [];
   if (!botoes.length) return undefined;
   const kb = new InlineKeyboard();
   for (const b of botoes) {
@@ -184,7 +277,7 @@ function keyboard(botoesJson: string) {
   return kb;
 }
 
-/** Marca o lead como bloqueado e cancela tudo que estava agendado para ele neste bot. */
+/** Marca o lead como bloqueado e cancela TODOS os envios pendentes dele neste bot (todos os gatilhos). */
 export async function markBlocked(botId: string, telegramUserId: string) {
   await prisma.lead.updateMany({ where: { botId, telegramUserId }, data: { status: "blocked" } });
   await prisma.followUp.updateMany({
@@ -193,7 +286,18 @@ export async function markBlocked(botId: string, telegramUserId: string) {
   });
 }
 
-/** Envia uma etapa respeitando o rate limit. Retorna false se o usuário bloqueou o bot. */
+async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[]) {
+  const plans = await prisma.plan.findMany({ where: { id: { in: planIds }, botId, isActive: true } });
+  if (!plans.length) return;
+  const { formatBRL } = await import("./amplopay");
+  const ordered = planIds.map((id) => plans.find((p) => p.id === id)).filter(Boolean) as typeof plans;
+  const kb = new InlineKeyboard();
+  for (const p of ordered) kb.text(`${p.name} — ${formatBRL(p.priceCents)}`, `buy:${p.id}:0`).row();
+  await throttleSend(chatId);
+  await api.sendMessage(chatId, "Escolha um plano:", { reply_markup: kb });
+}
+
+/** Envia uma etapa (mídia/texto, áudio, produtos) respeitando 1 msg/s. Retorna false se o usuário bloqueou o bot. */
 export async function sendStep(api: Api, botId: string, chatId: number, step: StepRow) {
   const reply_markup = keyboard(step.botoesJson);
   try {
@@ -206,6 +310,12 @@ export async function sendStep(api: Api, botId: string, chatId: number, step: St
     } else if (step.texto) {
       await api.sendMessage(chatId, step.texto, { parse_mode: "HTML", reply_markup });
     }
+    if (step.audioUrl) {
+      await throttleSend(chatId);
+      await api.sendAudio(chatId, step.audioUrl);
+    }
+    const planIds = parseJson<string[]>(step.planIdsJson, []);
+    if (planIds.length) await sendProducts(api, botId, chatId, planIds);
     return true;
   } catch (e) {
     if (isBlockedError(e)) {
@@ -216,25 +326,26 @@ export async function sendStep(api: Api, botId: string, chatId: number, step: St
   }
 }
 
-/** Executa um FollowUp flow_v2. Retorna "sent" | "skipped" | "blocked". */
+/**
+ * Executa um FollowUp flow_v2. "sent" | "skipped" | "blocked" | "deferred"
+ * (deferred = outra etapa saiu para o mesmo lead há menos de 1 min: reagendar).
+ */
 export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date }) {
-  const payload = JSON.parse(job.payloadJson || "{}") as {
-    stepId?: string;
-    gatilho?: Gatilho;
-    membershipId?: string;
-    expiresAt?: string;
-  };
+  const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean }>(
+    job.payloadJson,
+    {},
+  );
   if (!payload.stepId) return "skipped" as const;
   const step = await prisma.flowStep.findUnique({ where: { id: payload.stepId } });
-  if (!step || !step.ativo) return "skipped" as const;
+  if (!step || !step.ativo || !step.publicado) return "skipped" as const;
 
-  if (payload.gatilho === "sem_compra") {
+  if (!payload.teste && payload.gatilho === "sem_compra") {
     const paid = await prisma.order.count({
       where: { botId: job.botId, telegramUserId: job.telegramUserId, status: "paid", paidAt: { gte: job.createdAt } },
     });
     if (paid) return "skipped" as const;
   }
-  if (payload.membershipId && (payload.gatilho === "vencendo" || payload.gatilho === "vencido")) {
+  if (!payload.teste && payload.membershipId && (payload.gatilho === "vencendo" || payload.gatilho === "vencido")) {
     const m = await prisma.membership.findUnique({ where: { id: payload.membershipId } });
     // renovou (data mudou) ou foi removido: não manda
     if (!m || m.expiresAt.toISOString() !== payload.expiresAt) return "skipped" as const;
@@ -247,6 +358,19 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   });
   if (lead?.status === "blocked") return "skipped" as const;
 
+  // nunca duas etapas no mesmo minuto para o mesmo lead
+  const recent = await prisma.followUp.count({
+    where: {
+      botId: job.botId,
+      telegramUserId: job.telegramUserId,
+      type: FLOW_TYPE,
+      status: "sent",
+      id: { not: job.id },
+      updatedAt: { gt: new Date(Date.now() - MIN_GAP_MS) },
+    },
+  });
+  if (recent) return "deferred" as const;
+
   const bot = await prisma.bot.findUnique({ where: { id: job.botId } });
   if (!bot || !bot.isActive) return "skipped" as const;
   const { createTelegramClient } = await import("./telegram");
@@ -255,21 +379,226 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   return ok ? ("sent" as const) : ("blocked" as const);
 }
 
-const GATILHO_ORDER: Record<string, number> = Object.fromEntries(GATILHOS.map((g, i) => [g, i]));
+// ───────────────────────── Consulta e edição (MCP + editor) ─────────────────────────
 
 export async function listFlow(botId: string) {
   const rows = await prisma.flowStep.findMany({ where: { botId } });
-  return rows
-    .sort((a, b) => GATILHO_ORDER[a.gatilho] - GATILHO_ORDER[b.gatilho] || byOrder(a, b))
-    .map(stepView);
+  return rows.sort(byGatilho).map(stepView);
 }
 
-/** testar_fluxo: sem confirmar → prévia; com confirmar → envia toda a sequência agora (ignora atrasos). */
+export async function listFlowForEditor(botId: string) {
+  const rows = await prisma.flowStep.findMany({ where: { botId } });
+  const steps = rows.sort(byGatilho).map(editorView);
+  const pendentes = rows.filter((r) => !r.publicado || r.rascunhoJson || r.excluirAoPublicar).length;
+  return { steps, rascunhosPendentes: pendentes };
+}
+
+/** Valida mídia, planos e botões contra o bot. Lança erro com o número da etapa. */
+async function validateRefs(botId: string, steps: { midiaId?: string | null; planos?: string[]; botoes?: Botao[] }[]) {
+  const mediaIds = [...new Set(steps.map((s) => s.midiaId).filter((x): x is string => Boolean(x)))];
+  if (mediaIds.length) {
+    const { resolveLibraryMedia } = await import("./media/library");
+    await resolveLibraryMedia(botId, mediaIds);
+  }
+  const planIds = [
+    ...new Set(
+      steps.flatMap((s) => [
+        ...(s.planos || []),
+        ...(s.botoes || []).filter((b) => b.tipo === "plano").map((b) => (b as { planId: string }).planId),
+      ]),
+    ),
+  ];
+  if (planIds.length) {
+    const found = await prisma.plan.findMany({ where: { id: { in: planIds }, botId }, select: { id: true } });
+    const ok = new Set(found.map((p) => p.id));
+    const bad = planIds.filter((id) => !ok.has(id));
+    if (bad.length) throw new Error(`Plano(s) que não são deste bot: ${bad.join(", ")}`);
+  }
+  steps.forEach((s, i) => {
+    const t = s as { texto?: string; midiaId?: string | null };
+    if (!t.texto && !t.midiaId && !(s.planos || []).length) {
+      throw new Error(`Etapa ${i + 1}: precisa de texto, mídia ou produtos`);
+    }
+  });
+}
+
+function toData(s: z.infer<typeof stepInputSchema>) {
+  return {
+    gatilho: s.gatilho,
+    atrasoMinutos: s.atrasoMinutos,
+    texto: s.texto,
+    midiaId: s.midiaId ?? null,
+    botoesJson: JSON.stringify(s.botoes),
+    planIdsJson: JSON.stringify(s.planos),
+    ordem: s.ordem,
+    ativo: s.ativo,
+  };
+}
+
+/** Cria 1..200 etapas numa transação única. publicar=false cria como rascunho. */
+export async function createSteps(botId: string, input: StepInput[], opts: { publicar?: boolean } = {}) {
+  if (!input.length) throw new Error("Nenhuma etapa");
+  if (input.length > 200) throw new Error("No máximo 200 etapas por chamada");
+  const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true } });
+  if (!bot) throw new Error("Bot não encontrado");
+  const parsed = input.map((s, i) => {
+    const r = stepInputSchema.safeParse(s);
+    if (!r.success) throw new Error(`Etapa ${i + 1} inválida: ${r.error.issues.map((x) => `${x.path.join(".")} ${x.message}`).join("; ")}`);
+    return r.data;
+  });
+  await validateRefs(botId, parsed);
+  const publicado = opts.publicar !== false;
+  const now = new Date();
+  const created = await prisma.$transaction(
+    parsed.map((s) =>
+      prisma.flowStep.create({
+        data: { botId, ...toData(s), publicado, publicadoEm: publicado ? now : null },
+      }),
+    ),
+  );
+  return created.map(stepView);
+}
+
+/** Atualização direta (MCP): vale na hora para etapas publicadas. */
+export async function updateStep(stepId: string, patch: StepPatch) {
+  const cur = await prisma.flowStep.findUnique({ where: { id: stepId } });
+  if (!cur) throw new Error("Etapa não encontrada");
+  const p = stepPatchSchema.parse(patch);
+  await validateRefs(cur.botId, [
+    { midiaId: p.midiaId ?? cur.midiaId, planos: p.planos, botoes: p.botoes, ...{ texto: p.texto ?? cur.texto } },
+  ]);
+  const step = await prisma.flowStep.update({ where: { id: stepId }, data: patchToData(p) });
+  return stepView(step);
+}
+
+function patchToData(p: StepPatch) {
+  return {
+    ...(p.gatilho !== undefined ? { gatilho: p.gatilho } : {}),
+    ...(p.atrasoMinutos !== undefined ? { atrasoMinutos: p.atrasoMinutos } : {}),
+    ...(p.texto !== undefined ? { texto: p.texto } : {}),
+    ...(p.midiaId !== undefined ? { midiaId: p.midiaId } : {}),
+    ...(p.botoes !== undefined ? { botoesJson: JSON.stringify(p.botoes) } : {}),
+    ...(p.planos !== undefined ? { planIdsJson: JSON.stringify(p.planos) } : {}),
+    ...(p.audioUrl !== undefined ? { audioUrl: p.audioUrl } : {}),
+    ...(p.ordem !== undefined ? { ordem: p.ordem } : {}),
+    ...(p.ativo !== undefined ? { ativo: p.ativo } : {}),
+  };
+}
+
+/** Edição pelo editor do painel: etapa publicada → guarda em rascunho; rascunho → altera direto. */
+export async function saveDraftEdit(botId: string, stepId: string, patch: StepPatch) {
+  const cur = await prisma.flowStep.findFirst({ where: { id: stepId, botId } });
+  if (!cur) throw new Error("Etapa não encontrada");
+  const p = stepPatchSchema.parse(patch);
+  const merged = { ...editorView(cur), ...p };
+  await validateRefs(botId, [{ midiaId: merged.midiaId, planos: merged.planos, botoes: merged.botoes, ...{ texto: merged.texto } }]);
+  if (!cur.publicado) {
+    return editorView(await prisma.flowStep.update({ where: { id: stepId }, data: patchToData(p) }));
+  }
+  const draft = { ...parseJson<StepPatch>(cur.rascunhoJson, {}), ...p };
+  return editorView(await prisma.flowStep.update({ where: { id: stepId }, data: { rascunhoJson: JSON.stringify(draft) } }));
+}
+
+/** Exclusão pelo editor: rascunho some na hora; publicada fica marcada até publicar. */
+export async function deleteDraft(botId: string, stepId: string, desfazer = false) {
+  const cur = await prisma.flowStep.findFirst({ where: { id: stepId, botId } });
+  if (!cur) throw new Error("Etapa não encontrada");
+  if (!cur.publicado) {
+    await prisma.flowStep.delete({ where: { id: stepId } });
+    return { removida: true };
+  }
+  await prisma.flowStep.update({ where: { id: stepId }, data: { excluirAoPublicar: !desfazer } });
+  return { marcadaParaExcluir: !desfazer };
+}
+
+async function cancelStepJobs(botId: string, stepIds: string[]) {
+  if (!stepIds.length) return 0;
+  let total = 0;
+  for (let i = 0; i < stepIds.length; i += 50) {
+    const chunk = stepIds.slice(i, i + 50);
+    const r = await prisma.followUp.updateMany({
+      where: { botId, type: FLOW_TYPE, status: "pending", OR: chunk.map((id) => ({ payloadJson: { contains: `"stepId":"${id}"` } })) },
+      data: { status: "cancelled" },
+    });
+    total += r.count;
+  }
+  return total;
+}
+
+/** Publica: aplica rascunhos, publica etapas novas e apaga as marcadas para exclusão. */
+export async function publishFlow(botId: string) {
+  const rows = await prisma.flowStep.findMany({ where: { botId } });
+  const toDelete = rows.filter((r) => r.excluirAoPublicar).map((r) => r.id);
+  const withDraft = rows.filter((r) => !r.excluirAoPublicar && r.rascunhoJson);
+  const newOnes = rows.filter((r) => !r.excluirAoPublicar && !r.publicado);
+  const now = new Date();
+  await prisma.$transaction([
+    ...withDraft.map((r) =>
+      prisma.flowStep.update({
+        where: { id: r.id },
+        data: { ...patchToData(stepPatchSchema.parse(parseJson<StepPatch>(r.rascunhoJson, {}))), rascunhoJson: null },
+      }),
+    ),
+    prisma.flowStep.updateMany({
+      where: { botId, publicado: false, excluirAoPublicar: false },
+      data: { publicado: true, publicadoEm: now },
+    }),
+    prisma.flowStep.deleteMany({ where: { id: { in: toDelete } } }),
+  ]);
+  const cancelados = await cancelStepJobs(botId, toDelete);
+  return {
+    publicadas: newOnes.length,
+    alteradas: withDraft.length,
+    excluidas: toDelete.length,
+    enviosCancelados: cancelados,
+    totalEtapas: rows.length - toDelete.length,
+  };
+}
+
+/** Descarta o rascunho: apaga etapas não publicadas e desfaz alterações/exclusões pendentes. */
+export async function discardDraft(botId: string) {
+  const [del, upd] = await prisma.$transaction([
+    prisma.flowStep.deleteMany({ where: { botId, publicado: false } }),
+    prisma.flowStep.updateMany({
+      where: { botId, OR: [{ rascunhoJson: { not: null } }, { excluirAoPublicar: true }] },
+      data: { rascunhoJson: null, excluirAoPublicar: false },
+    }),
+  ]);
+  return { removidas: del.count, restauradas: upd.count };
+}
+
+/** Exclui todas as etapas do bot (ou de um gatilho) e cancela os envios pendentes delas. */
+export async function deleteBotFlow(input: { botId: string; gatilho?: Gatilho; confirmar: boolean }) {
+  const rows = await prisma.flowStep.findMany({
+    where: { botId: input.botId, ...(input.gatilho ? { gatilho: input.gatilho } : {}) },
+    select: { id: true, gatilho: true },
+  });
+  const porGatilho: Record<string, number> = {};
+  for (const r of rows) porGatilho[r.gatilho] = (porGatilho[r.gatilho] || 0) + 1;
+  if (!input.confirmar) {
+    return {
+      preview: true,
+      aviso: `Isso apaga ${rows.length} etapa(s)${input.gatilho ? ` do gatilho ${input.gatilho}` : ""} e cancela os envios pendentes delas. Chame de novo com confirmar: true.`,
+      porGatilho,
+    };
+  }
+  const ids = rows.map((r) => r.id);
+  const cancelados = await cancelStepJobs(input.botId, ids);
+  const del = await prisma.flowStep.deleteMany({ where: { id: { in: ids } } });
+  return { excluidas: del.count, enviosCancelados: cancelados, porGatilho };
+}
+
+/**
+ * testar_fluxo: sem confirmar → prévia; com confirmar → manda a 1ª etapa agora e agenda as demais
+ * 1 por minuto (ignora os atrasos configurados, nunca 2 no mesmo minuto).
+ */
 export async function testFlow(input: { botId: string; telegramUserId: string; gatilho?: Gatilho; confirmar: boolean }) {
-  const steps = (await prisma.flowStep.findMany({
-    where: { botId: input.botId, ativo: true, ...(input.gatilho ? { gatilho: input.gatilho } : {}) },
-  })).sort((a, b) => GATILHO_ORDER[a.gatilho] - GATILHO_ORDER[b.gatilho] || byOrder(a, b));
-  if (!steps.length) throw new Error("Nenhuma etapa ativa para testar");
+  const steps = (
+    await prisma.flowStep.findMany({
+      where: { botId: input.botId, ativo: true, publicado: true, ...(input.gatilho ? { gatilho: input.gatilho } : {}) },
+    })
+  ).sort(byGatilho);
+  if (!steps.length) throw new Error("Nenhuma etapa ativa e publicada para testar");
 
   const preview = steps.map((s) => ({
     gatilho: s.gatilho,
@@ -280,7 +609,7 @@ export async function testFlow(input: { botId: string; telegramUserId: string; g
   if (!input.confirmar) {
     return {
       preview: true,
-      aviso: `Isso enviaria ${steps.length} mensagem(ns) AGORA para o Telegram ${input.telegramUserId}. Chame de novo com confirmar: true.`,
+      aviso: `Isso enviaria ${steps.length} mensagem(ns) para o Telegram ${input.telegramUserId}: a 1ª agora e as outras 1 por minuto. Chame de novo com confirmar: true.`,
       etapas: preview,
     };
   }
@@ -289,11 +618,24 @@ export async function testFlow(input: { botId: string; telegramUserId: string; g
   if (!bot) throw new Error("Bot não encontrado");
   const { createTelegramClient } = await import("./telegram");
   const tg = createTelegramClient(bot.tokenEnc);
-  let enviadas = 0;
-  for (const s of steps) {
-    const ok = await sendStep(tg.api, input.botId, Number(input.telegramUserId), s);
-    if (!ok) return { enviadas, erro: "O usuário bloqueou o bot (ou nunca deu /start nele)" };
-    enviadas += 1;
-  }
-  return { enviadas, total: steps.length };
+  const [first, ...rest] = steps;
+  const ok = await sendStep(tg.api, input.botId, Number(input.telegramUserId), first);
+  if (!ok) return { enviadas: 0, erro: "O usuário bloqueou o bot (ou nunca deu /start nele)" };
+  const now = Date.now();
+  await prisma.followUp.createMany({
+    data: rest.map((s, i) => ({
+      botId: input.botId,
+      telegramUserId: input.telegramUserId,
+      type: FLOW_TYPE,
+      runAt: new Date(now + (i + 1) * MIN_GAP_MS),
+      payloadJson: JSON.stringify({ stepId: s.id, gatilho: s.gatilho, teste: true }),
+    })),
+  });
+  return { enviadas: 1, agendadas: rest.length, total: steps.length, aviso: "As demais saem 1 por minuto (via cron, em até 5 min de atraso)." };
+}
+
+/** Quantas etapas cada bot tem (para o "N fluxos" do card). */
+export async function stepCountsByBot() {
+  const g = await prisma.flowStep.groupBy({ by: ["botId"], _count: true });
+  return Object.fromEntries(g.map((x) => [x.botId, x._count]));
 }

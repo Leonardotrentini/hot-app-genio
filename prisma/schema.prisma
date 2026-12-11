@@ -138,10 +138,22 @@ model FlowStep {
   botoesJson     String   @default("[]")
   ordem          Int      @default(0)
   ativo          Boolean  @default(true)
+  /// Áudio enviado depois da mensagem (upload do painel; nunca devolvido pelo MCP)
+  audioUrl       String?
+  /// "Produtos": planos mostrados logo depois da mensagem (JSON de planIds)
+  planIdsJson    String   @default("[]")
+  /// Rascunho/publicação: só etapas publicadas são enviadas
+  publicado      Boolean  @default(true)
+  publicadoEm    DateTime?
+  /// Alterações pendentes (rascunho) de uma etapa já publicada — aplicadas no publicar
+  rascunhoJson   String?
+  /// Exclusão pendente (some no publicar)
+  excluirAoPublicar Boolean @default(false)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   @@index([botId, gatilho, ativo])
+  @@index([botId, publicado])
   @@map("flow_steps")
 }
 

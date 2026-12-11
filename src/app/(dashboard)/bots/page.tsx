@@ -4,7 +4,7 @@ import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input, Label, PageHeader } from "@/components/ui";
 import { BotSetupGuide } from "@/components/setup-guide";
-import { BotFlowEditor } from "@/components/bot-flow-editor";
+import { FlowStepsEditor } from "@/components/flow-steps-editor";
 import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
 import { PhotoButton } from "@/components/photo-button";
 import { VaultSection, VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
@@ -19,6 +19,7 @@ type Bot = {
   channels: number;
   memberships: number;
   automations?: number;
+  flowSteps?: number;
 };
 
 type BotDetail = {
@@ -222,7 +223,7 @@ export default function BotsPage() {
                   <div className="font-medium text-white">{bot.name}</div>
                   <div className="text-sm text-white/50">
                     @{bot.username || "—"} · {bot.channels} canais · {bot.memberships} membros
-                    {typeof bot.automations === "number" ? ` · ${bot.automations} fluxos` : ""}
+                    {typeof bot.flowSteps === "number" ? ` · ${bot.flowSteps} fluxos` : ""}
                   </div>
                   <div
                     className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${
@@ -326,19 +327,7 @@ export default function BotsPage() {
       ) : null}
 
       {editing && editorTab === "start" ? (
-        <BotFlowEditor
-          botId={editing.id}
-          botName={editing.name}
-          username={editing.username}
-          mode={editing.mode}
-          initialFlow={editing.flow}
-          plans={editing.plans}
-          onClose={() => setEditing(null)}
-          onSaved={async () => {
-            await load();
-            await openEdit(editing.id, "start");
-          }}
-        />
+        <FlowStepsEditor key={editing.id} botId={editing.id} onClose={() => setEditing(null)} onChanged={() => void load()} />
       ) : null}
     </div>
   );
