@@ -16,6 +16,8 @@ import {
   listDropbox,
   parseDriveUrl,
   planImport,
+  splitMedia,
+  MEDIA_EXTENSIONS,
   uploadLimitBytes,
   MB,
 } from "./sources";
@@ -57,7 +59,7 @@ function uploadClient(tokenEnc: string) {
 // ───────────────────────── Importação ─────────────────────────
 
 export async function importFromUrl(
-  input: { botId: string; url: string; pasta?: string | null },
+  input: { botId: string; url: string; pasta?: string | null; subpasta?: string | null },
   fetchImpl: FetchLike = fetch,
 ) {
   const bot = await prisma.bot.findUnique({ where: { id: input.botId } });
@@ -70,13 +72,22 @@ export async function importFromUrl(
 
   let entries;
   try {
-    entries = source === "gdrive" ? await listDrive(input.url, fetchImpl) : await listDropbox(input.url, fetchImpl);
+    const opts = { subpasta: input.subpasta };
+    entries =
+      source === "gdrive" ? await listDrive(input.url, fetchImpl, opts) : await listDropbox(input.url, fetchImpl, opts);
   } catch (e) {
     throw new Error(e instanceof SourceError ? e.message : "Falha ao ler a pasta compartilhada");
   }
   if (!entries.length) throw new Error("Nenhum arquivo encontrado no link");
 
-  const planned = planImport(entries, input.pasta);
+  // só foto e vídeo: zip, pdf, arquivo sem extensão etc. ficam de fora
+  const { media, ignorados } = splitMedia(entries);
+  if (!media.length) {
+    throw new Error(
+      `Nenhuma foto ou vídeo no link (aceito: ${MEDIA_EXTENSIONS.join(", ")}). Ignorados: ${ignorados.slice(0, 10).join(", ")}`,
+    );
+  }
+  const planned = planImport(media, input.pasta);
 
   // Não reimporta o que já está na biblioteca deste bot
   const existing = await prisma.media.findMany({
@@ -123,6 +134,8 @@ export async function importFromUrl(
     total: toCreate.length,
     jaImportados: planned.length - toCreate.length,
     acimaDoLimite: toCreate.filter((p) => p.status === "error").length,
+    ignoradosNaoMidia: ignorados.length,
+    ...(ignorados.length ? { exemplosIgnorados: ignorados.slice(0, 10) } : {}),
     porPasta,
   };
 }
@@ -191,6 +204,8 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
         next.source === "gdrive"
           ? await downloadDrive(next.sourceRef, fetchImpl)
           : await downloadDropbox(next.sourceRef, fetchImpl);
+      const ctype = (res.headers.get("content-type") || "").toLowerCase();
+      if (/zip|text\/html/.test(ctype)) throw new Error("O link devolveu um ZIP/página em vez do arquivo de mídia");
       const declared = Number(res.headers.get("content-length") || 0);
       if (declared > limit) throw new Error(`Arquivo de ${(declared / MB).toFixed(1)} MB passa do limite de ${Math.round(limit / MB)} MB`);
       // baixa em memória (nada é gravado em disco nem publicado)

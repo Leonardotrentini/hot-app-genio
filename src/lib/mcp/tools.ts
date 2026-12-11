@@ -725,15 +725,20 @@ export const tools: McpTool[] = [
     name: "importar_pasta_midia",
     description:
       "Importa uma pasta (com subpastas) ou arquivo do Google Drive ou Dropbox para a biblioteca do bot. Cada subpasta vira uma 'pasta'; " +
-      "a ordem é natural pelo nome (1, 2, 10). Roda em fila: devolve jobId — acompanhe com status_importacao. Arquivos > 50 MB viram erro.",
+      "a ordem é natural pelo nome (1, 2, 10). Só fotos e vídeos (jpg, png, webp, mp4, mov, m4v, webm); zip e outros arquivos são ignorados. " +
+      "Pasta do Dropbox exige token do Dropbox no servidor. Roda em fila: devolve jobId — acompanhe com status_importacao. Arquivos > 50 MB viram erro.",
     input: z.object({
       botId: id,
       url: z.string().url().describe("Link compartilhado do Drive ou Dropbox"),
       pasta: z.string().optional().describe("Nome da pasta para arquivos da raiz do link"),
+      subpasta: z
+        .string()
+        .optional()
+        .describe('Importa só esta subpasta do link (ex.: "vip" ou "vip/extras"); cada bot tem a própria biblioteca'),
     }),
     annotations: { openWorldHint: true },
-    run: async ({ botId, url, pasta }) => {
-      const r = await importFromUrl({ botId, url, pasta });
+    run: async ({ botId, url, pasta, subpasta }) => {
+      const r = await importFromUrl({ botId, url, pasta, subpasta });
       if (r.total) await kickMediaQueue(r.jobId);
       return r;
     },

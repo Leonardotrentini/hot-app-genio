@@ -28,11 +28,21 @@ export function uploadLimitBytes() {
 const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 export const naturalCompare = (a: string, b: string) => collator.compare(a, b);
 
+export const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
+export const VIDEO_EXTENSIONS = ["mp4", "mov", "m4v", "webm"];
+export const MEDIA_EXTENSIONS = [...IMAGE_EXTENSIONS, ...VIDEO_EXTENSIONS];
+
+/** Só aceita arquivo com extensão de foto/vídeo (nunca .zip, nunca sem extensão). */
+export function isMediaFileName(nome: string) {
+  const m = nome.toLowerCase().match(/\.([a-z0-9]+)$/);
+  return Boolean(m && MEDIA_EXTENSIONS.includes(m[1]));
+}
+
 export function detectTipo(nome: string, mime: string | null, tamanhoBytes: number): "photo" | "video" | "document" {
   const ext = nome.toLowerCase().split(".").pop() || "";
   const m = (mime || "").toLowerCase();
-  const isImage = ["jpg", "jpeg", "png", "webp"].includes(ext) || /^image\/(jpe?g|png|webp)$/.test(m);
-  const isVideo = ["mp4", "mov", "m4v", "webm"].includes(ext) || m.startsWith("video/");
+  const isImage = IMAGE_EXTENSIONS.includes(ext) || /^image\/(jpe?g|png|webp)$/.test(m);
+  const isVideo = VIDEO_EXTENSIONS.includes(ext) || m.startsWith("video/");
   // sendPhoto aceita até 10 MB; foto maior vai como documento (sem compressão)
   if (isImage) return tamanhoBytes > 10 * MB ? "document" : "photo";
   if (isVideo) return "video";
@@ -121,7 +131,12 @@ async function driveGet(path: string, params: Record<string, string>, fetchImpl:
 type DriveFile = { id: string; name: string; mimeType: string; size?: string };
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
-export async function listDrive(url: string, fetchImpl: FetchLike = fetch): Promise<SourceEntry[]> {
+export async function listDrive(
+  url: string,
+  fetchImpl: FetchLike = fetch,
+  opts: { subpasta?: string | null } = {},
+): Promise<SourceEntry[]> {
+  const sub = cleanSubpasta(opts.subpasta);
   const parsed = parseDriveUrl(url);
   if (!parsed) throw new SourceError("Link do Google Drive não reconhecido");
   const toEntry = (f: DriveFile, subpasta: string): SourceEntry => ({
@@ -140,10 +155,37 @@ export async function listDrive(url: string, fetchImpl: FetchLike = fetch): Prom
       fetchImpl,
     );
     const f = (await res.json()) as DriveFile;
-    if (f.mimeType === FOLDER_MIME) return listDriveFolder(f.id, "", fetchImpl, toEntry, 0);
-    return [toEntry(f, "")];
+    if (f.mimeType !== FOLDER_MIME) {
+      if (sub) throw new SourceError("subpasta só vale para link de pasta");
+      return [toEntry(f, "")];
+    }
+    parsed.id = f.id;
   }
-  return listDriveFolder(parsed.id, "", fetchImpl, toEntry, 0);
+  const rootId = sub ? await findDriveSubfolder(parsed.id, sub, fetchImpl) : parsed.id;
+  return listDriveFolder(rootId, sub, fetchImpl, toEntry, 0);
+}
+
+/** Acha a subpasta (ex.: "vip" ou "vip/extras") pelo nome, sem diferenciar maiúsculas. */
+async function findDriveSubfolder(rootId: string, sub: string, fetchImpl: FetchLike) {
+  let current = rootId;
+  for (const part of sub.split("/")) {
+    const res = await driveGet(
+      "files",
+      {
+        q: `'${current}' in parents and mimeType = '${FOLDER_MIME}' and trashed = false`,
+        fields: "files(id,name,mimeType)",
+        pageSize: "1000",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      },
+      fetchImpl,
+    );
+    const data = (await res.json()) as { files: DriveFile[] };
+    const found = (data.files || []).find((f) => f.name.trim().toLowerCase() === part.trim().toLowerCase());
+    if (!found) throw new SourceError(`Subpasta "${part}" não encontrada no link do Drive`);
+    current = found.id;
+  }
+  return current;
 }
 
 async function listDriveFolder(
@@ -198,12 +240,25 @@ export function isDropboxUrl(url: string) {
   }
 }
 
-/** Link de arquivo único: dl=0 → dl=1 (download direto). */
+/** Link de PASTA: formato novo /scl/fo/... e antigo /sh/... (nunca baixar com dl=1: vem um ZIP). */
+export function isDropboxFolderLink(url: string) {
+  try {
+    return /^\/(scl\/fo|sh)\//.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Link de arquivo único: dl=0 → dl=1 (download direto). Só para links que NÃO são de pasta. */
 export function dropboxDirectUrl(url: string) {
   const u = new URL(url);
   u.searchParams.set("dl", "1");
   return u.toString();
 }
+
+export const DROPBOX_TOKEN_MISSING =
+  "Para importar PASTA do Dropbox configure um token no servidor (DROPBOX_ACCESS_TOKEN, ou DROPBOX_REFRESH_TOKEN + DROPBOX_APP_KEY + DROPBOX_APP_SECRET) " +
+  "de um app do Dropbox com os escopos sharing.read e files.content.read.";
 
 let cachedDropboxToken: { token: string; exp: number } | null = null;
 
@@ -234,28 +289,48 @@ async function dropboxRpc(endpoint: string, body: unknown, token: string, fetchI
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (res.status === 409) throw new SourceError("Link do Dropbox inválido, expirado ou sem permissão");
-  if (res.status === 401) throw new SourceError("Token do Dropbox inválido (DROPBOX_ACCESS_TOKEN)");
+  if (res.status === 409) {
+    const err = (await res.json().catch(() => ({}))) as { error_summary?: string };
+    if (String(err.error_summary || "").includes("not_found")) {
+      throw new SourceError("Pasta/arquivo não encontrado no link do Dropbox (confira o nome da subpasta)");
+    }
+    throw new SourceError("Link do Dropbox inválido, expirado ou sem permissão");
+  }
+  if (res.status === 401) throw new SourceError("Token do Dropbox inválido ou expirado");
+  if (res.status === 400) throw new SourceError("O app do Dropbox precisa dos escopos sharing.read e files.content.read");
   if (!res.ok) throw new SourceError(`Dropbox respondeu ${res.status}`);
   return res.json();
 }
 
 type DbxEntry = { ".tag": "file" | "folder"; name: string; size?: number };
 
-export async function listDropbox(url: string, fetchImpl: FetchLike = fetch): Promise<SourceEntry[]> {
+/** Normaliza "vip", "/vip/", "Vip/Extras" → "vip" / "Vip/Extras" (sem barras nas pontas). */
+export function cleanSubpasta(sub?: string | null) {
+  return (sub || "").trim().replace(/^\/+|\/+$/g, "").replace(/\/{2,}/g, "/");
+}
+
+export async function listDropbox(
+  url: string,
+  fetchImpl: FetchLike = fetch,
+  opts: { subpasta?: string | null } = {},
+): Promise<SourceEntry[]> {
   if (!isDropboxUrl(url)) throw new SourceError("Link do Dropbox não reconhecido");
+  const isFolder = isDropboxFolderLink(url);
+  const sub = cleanSubpasta(opts.subpasta);
   const token = await dropboxToken(fetchImpl);
   const ref = (path: string) => JSON.stringify({ url, path });
 
   if (!token) {
-    // Sem token só dá para importar link de ARQUIVO (download direto com dl=1)
+    // Sem token: pasta NUNCA (o dl=1 de pasta baixa um ZIP); só link de arquivo de mídia
+    if (isFolder || sub) throw new SourceError(DROPBOX_TOKEN_MISSING);
+    const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "");
+    if (!isMediaFileName(name)) {
+      throw new SourceError(`"${name || "arquivo"}" não é foto nem vídeo (aceito: ${MEDIA_EXTENSIONS.join(", ")})`);
+    }
     const head = await fetchImpl(dropboxDirectUrl(url), { method: "HEAD", redirect: "follow" });
     if (!head.ok) throw new SourceError("Não consegui acessar o link do Dropbox");
     const type = head.headers.get("content-type") || "";
-    if (type.includes("zip") || type.includes("text/html")) {
-      throw new SourceError("Para importar PASTA do Dropbox defina DROPBOX_ACCESS_TOKEN no servidor");
-    }
-    const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "arquivo");
+    if (/zip|text\/html/.test(type)) throw new SourceError(DROPBOX_TOKEN_MISSING);
     return [
       {
         source: "dropbox",
@@ -268,18 +343,12 @@ export async function listDropbox(url: string, fetchImpl: FetchLike = fetch): Pr
     ];
   }
 
-  const meta = (await dropboxRpc("sharing/get_shared_link_metadata", { url }, token, fetchImpl)) as DbxEntry;
-  if (meta[".tag"] === "file") {
-    return [
-      {
-        source: "dropbox",
-        sourceRef: ref(""),
-        nomeArquivo: meta.name,
-        subpasta: "",
-        tamanhoBytes: meta.size || 0,
-        mimeType: null,
-      },
-    ];
+  if (!isFolder) {
+    const meta = (await dropboxRpc("sharing/get_shared_link_metadata", { url }, token, fetchImpl)) as DbxEntry;
+    if (meta[".tag"] === "file") {
+      if (sub) throw new SourceError("subpasta só vale para link de pasta");
+      return [{ source: "dropbox", sourceRef: ref(""), nomeArquivo: meta.name, subpasta: "", tamanhoBytes: meta.size || 0, mimeType: null }];
+    }
   }
 
   const out: SourceEntry[] = [];
@@ -287,7 +356,7 @@ export async function listDropbox(url: string, fetchImpl: FetchLike = fetch): Pr
     if (depth > 5) return;
     let data = (await dropboxRpc(
       "files/list_folder",
-      { path, shared_link: { url } },
+      { path, shared_link: { url }, recursive: false },
       token!,
       fetchImpl,
     )) as { entries: DbxEntry[]; cursor: string; has_more: boolean };
@@ -312,23 +381,26 @@ export async function listDropbox(url: string, fetchImpl: FetchLike = fetch): Pr
       }
     }
   }
-  await walk("", "", 0);
+  await walk(sub ? `/${sub}` : "", sub, 0);
   return out;
 }
 
 export async function downloadDropbox(sourceRef: string, fetchImpl: FetchLike = fetch) {
   const { url, path } = JSON.parse(sourceRef) as { url: string; path: string };
   const token = await dropboxToken(fetchImpl);
-  if (!token || !path) {
+  if (!path) {
+    // link de arquivo único
+    if (isDropboxFolderLink(url)) throw new SourceError("Link de pasta não pode ser baixado direto (viraria ZIP)");
     const res = await fetchImpl(dropboxDirectUrl(url), { redirect: "follow" });
     if (!res.ok) throw new SourceError(`Download do Dropbox falhou (${res.status})`);
     return res;
   }
+  if (!token) throw new SourceError(DROPBOX_TOKEN_MISSING);
   const res = await fetchImpl("https://content.dropboxapi.com/2/sharing/get_shared_link_file", {
     method: "POST",
     headers: {
       authorization: `Bearer ${token}`,
-      "Dropbox-API-Arg": JSON.stringify({ url, path }).replace(/[\u007f-￿]/g, (c) =>
+      "Dropbox-API-Arg": JSON.stringify({ url, path }).replace(/[\u007f-\uffff]/g, (c) =>
         `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
       ),
     },
@@ -351,7 +423,16 @@ export type PlannedMedia = SourceEntry & {
  * Define pasta, tipo, ordem (natural por nome, dentro de cada pasta) e marca como erro
  * o que passa do limite de upload do Telegram.
  */
-export function planImport(entries: SourceEntry[], pastaPadrao?: string | null): PlannedMedia[] {
+/** Separa o que é foto/vídeo do resto (zip, pdf, sem extensão...), que é ignorado. */
+export function splitMedia(entries: SourceEntry[]) {
+  const media = entries.filter((e) => isMediaFileName(e.nomeArquivo));
+  const ignorados = entries.filter((e) => !isMediaFileName(e.nomeArquivo)).map((e) => e.nomeArquivo);
+  return { media, ignorados };
+}
+
+/** Só planeja fotos/vídeos; qualquer outro arquivo é descartado aqui também. */
+export function planImport(allEntries: SourceEntry[], pastaPadrao?: string | null): PlannedMedia[] {
+  const entries = allEntries.filter((e) => isMediaFileName(e.nomeArquivo));
   const limit = uploadLimitBytes();
   const pastaOf = (e: SourceEntry) =>
     (e.subpasta || pastaPadrao || "").trim().toLowerCase().replace(/\s+/g, "-");
