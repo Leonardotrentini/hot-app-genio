@@ -1,0 +1,422 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
+import { VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
+import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
+
+type Bot = { id: string; name: string; username: string | null };
+type Vault = { botId: string; status: VaultStatus; titulo?: string | null; erro?: string | null };
+type Item = { id: string; pasta: string; nome: string; tipo: string; ordem: number; status: string; tamanhoMB?: number; erro?: string };
+
+type Row = {
+  key: string;
+  file: File;
+  state: "aguardando" | "recusado" | "enviando" | "enviado" | "erro";
+  motivo?: string;
+};
+
+const MB = 1024 * 1024;
+const LIMIT = 50 * MB;
+const EXT = ["jpg", "jpeg", "png", "webp", "mp4", "mov", "m4v", "webm"];
+const BATCH = 25;
+const PARALLEL = 3;
+const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+function localReject(f: File) {
+  const ext = f.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  if (!ext || !EXT.includes(ext)) return "não é foto nem vídeo";
+  if (f.size > LIMIT) return `${(f.size / MB).toFixed(1)} MB (máx. 50 MB)`;
+  return undefined;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  ready: "Pronto",
+  pending: "Na fila",
+  processing: "Enviando ao Telegram",
+  uploading: "Subindo",
+  error: "Erro",
+};
+
+export default function LibraryPage() {
+  const [bots, setBots] = useState<Bot[]>([]);
+  const [vaults, setVaults] = useState<Record<string, Vault>>({});
+  const [botId, setBotId] = useState("");
+  const [pasta, setPasta] = useState("videos");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [sending, setSending] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [library, setLibrary] = useState<{ itens: Item[]; pastas: Record<string, Record<string, number>> } | null>(null);
+  const [viewPasta, setViewPasta] = useState<string | null>(null);
+  const [drag, setDrag] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const processingRef = useRef(false);
+
+  useEffect(() => {
+    fetch("/api/bots")
+      .then((r) => r.json())
+      .then((b: Bot[]) => {
+        setBots(b);
+        setBotId((cur) => cur || b[0]?.id || "");
+      })
+      .catch(() => undefined);
+    fetch("/api/vaults")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((v: Vault[]) => setVaults(Object.fromEntries(v.map((x) => [x.botId, x]))))
+      .catch(() => undefined);
+  }, []);
+
+  async function loadLibrary(id = botId) {
+    if (!id) return;
+    const d = await fetch(`/api/media?botId=${encodeURIComponent(id)}`).then((r) => r.json());
+    setLibrary(d);
+    return d as { itens: Item[]; pastas: Record<string, Record<string, number>> };
+  }
+
+  useEffect(() => {
+    if (!botId) return;
+    let alive = true;
+    fetch(`/api/media?botId=${encodeURIComponent(botId)}`)
+      .then((r) => r.json())
+      .then((d) => alive && setLibrary(d))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [botId]);
+
+  const vault = vaults[botId];
+  const vaultOk = vault && (vault.status === "ok" || vault.status === "nao_verificado");
+  const bot = bots.find((b) => b.id === botId);
+
+  function addFiles(list: FileList | File[]) {
+    const files = Array.from(list).filter((f) => !f.name.startsWith("."));
+    setRows((prev) => {
+      const seen = new Set(prev.map((r) => r.key));
+      const next = [...prev];
+      for (const f of files) {
+        const key = `${f.webkitRelativePath || f.name}:${f.size}`;
+        if (seen.has(key)) continue;
+        const motivo = localReject(f);
+        next.push({ key, file: f, state: motivo ? "recusado" : "aguardando", motivo });
+      }
+      return next.sort((a, b) => collator.compare(a.file.name, b.file.name));
+    });
+  }
+
+  const counts = useMemo(() => {
+    const c = { aguardando: 0, recusado: 0, enviando: 0, enviado: 0, erro: 0 };
+    for (const r of rows) c[r.state] += 1;
+    return c;
+  }, [rows]);
+
+  const setRow = (key: string, patch: Partial<Row>) =>
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+
+  async function send() {
+    const todo = rows.filter((r) => r.state === "aguardando" || r.state === "erro");
+    if (!todo.length || !botId) return;
+    setSending(true);
+    setMsg(null);
+    const supabase = createSupabaseBrowser();
+    let jobId: string | undefined;
+    let enviados = 0;
+    try {
+      for (let i = 0; i < todo.length; i += BATCH) {
+        const batch = todo.slice(i, i + BATCH);
+        const res = await fetch("/api/media/uploads", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            botId,
+            pasta,
+            jobId,
+            files: batch.map((r) => ({ name: r.file.name, size: r.file.size, mime: r.file.type || undefined })),
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Falha ao preparar o envio");
+        jobId = d.jobId;
+        for (const rec of d.recusados || []) {
+          const row = batch.find((r) => r.file.name === rec.nome);
+          if (row) setRow(row.key, { state: "recusado", motivo: rec.motivo });
+        }
+
+        const pairs: { row: Row; item: { id: string; nome: string; path: string; token: string } }[] = [];
+        const used = new Set<string>();
+        for (const item of d.itens as { id: string; nome: string; path: string; token: string }[]) {
+          const row = batch.find((r) => r.file.name === item.nome && !used.has(r.key));
+          if (!row) continue;
+          used.add(row.key);
+          pairs.push({ row, item });
+        }
+
+        const ok: string[] = [];
+        const falhou: { id: string; erro: string }[] = [];
+        let cursor = 0;
+        async function worker() {
+          while (cursor < pairs.length) {
+            const { row, item } = pairs[cursor++];
+            setRow(row.key, { state: "enviando", motivo: undefined });
+            const { error } = await supabase.storage
+              .from(d.bucket)
+              .uploadToSignedUrl(item.path, item.token, row.file, { contentType: row.file.type || undefined, upsert: false });
+            if (error) {
+              falhou.push({ id: item.id, erro: error.message });
+              setRow(row.key, { state: "erro", motivo: error.message });
+            } else {
+              ok.push(item.id);
+              enviados += 1;
+              setRow(row.key, { state: "enviado" });
+            }
+          }
+        }
+        await Promise.all(Array.from({ length: PARALLEL }, worker));
+        await fetch("/api/media/uploads/finish", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ botId, jobId, ok, falhou }),
+        });
+      }
+      setMsg({ ok: true, text: `${enviados} arquivo(s) enviados. Agora estão indo para o cofre do Telegram…` });
+      await loadLibrary();
+      void runQueue();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "Falha no envio" });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  /** Processa a fila em rodadas enquanto houver itens pendentes (e a página estiver aberta). */
+  async function runQueue() {
+    if (processingRef.current) return;
+    processingRef.current = true;
+    setProcessing(true);
+    try {
+      for (let round = 0; round < 60; round++) {
+        await fetch("/api/media/process", { method: "POST" }).catch(() => undefined);
+        const d = await loadLibrary();
+        const pend = d?.itens.filter((i) => ["pending", "processing"].includes(i.status)).length ?? 0;
+        if (!pend) break;
+      }
+    } finally {
+      processingRef.current = false;
+      setProcessing(false);
+    }
+  }
+
+  const folders = Object.entries(library?.pastas || {}).sort(([a], [b]) => collator.compare(a, b));
+  const pendingTotal = library?.itens.filter((i) => ["pending", "processing"].includes(i.status)).length ?? 0;
+  const shown = (library?.itens || []).filter((i) => viewPasta !== null && i.pasta === viewPasta);
+
+  return (
+    <div>
+      <PageHeader title="Biblioteca" subtitle="Envie fotos e vídeos em massa para o cofre do bot e use nos posts e fluxos" />
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <h2 className="mb-4 text-lg font-medium text-white">Enviar do computador</h2>
+          <div className="space-y-3">
+            <div>
+              <Label>Bot</Label>
+              <Select value={botId} onChange={(e) => { setBotId(e.target.value); setViewPasta(null); }}>
+                {bots.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} {b.username ? `(@${b.username})` : ""}
+                  </option>
+                ))}
+              </Select>
+              {vault ? (
+                <div className="mt-2 flex items-center gap-2 text-xs">
+                  <span className={`rounded-full px-2 py-0.5 ${vaultBadgeClass(vault.status)}`}>{VAULT_LABEL[vault.status]}</span>
+                  {vault.titulo ? <span className="text-white/50">{vault.titulo}</span> : null}
+                </div>
+              ) : null}
+              {vault && !vaultOk ? (
+                <p className="mt-2 text-sm text-red-300">
+                  Este bot precisa de um canal-cofre funcionando antes de receber mídias.{" "}
+                  <Link href="/bots" className="underline">Configurar em Bots → Cofre</Link>
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <Label>Pasta</Label>
+              <Input value={pasta} onChange={(e) => setPasta(e.target.value)} placeholder="ex.: videos, previas, vip" />
+              <p className="mt-1 text-xs text-white/40">
+                A ordem segue o nome dos arquivos (1, 2, 10…) e continua depois do que já existe nessa pasta.
+              </p>
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDrag(true);
+              }}
+              onDragLeave={() => setDrag(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDrag(false);
+                addFiles(e.dataTransfer.files);
+              }}
+              className={`rounded-xl border-2 border-dashed px-4 py-8 text-center text-sm ${
+                drag ? "border-[#9dff14] bg-[#9dff14]/5 text-white" : "border-white/15 text-white/60"
+              }`}
+            >
+              <p>Arraste os vídeos e fotos aqui</p>
+              <p className="mt-1 text-xs text-white/40">MP4, MOV, M4V, WEBM, JPG, PNG, WEBP · até 50 MB cada</p>
+              <div className="mt-3 flex justify-center gap-2">
+                <Button variant="secondary" type="button" onClick={() => fileInput.current?.click()}>
+                  Escolher arquivos
+                </Button>
+                <Button variant="secondary" type="button" onClick={() => folderInput.current?.click()}>
+                  Escolher pasta
+                </Button>
+              </div>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                accept="video/*,image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files) addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <input
+                ref={folderInput}
+                type="file"
+                multiple
+                className="hidden"
+                {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+                onChange={(e) => {
+                  if (e.target.files) addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </div>
+
+            {rows.length ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/60">
+                  <span>
+                    {rows.length} arquivo(s) · {counts.aguardando} para enviar · {counts.enviado} enviados
+                    {counts.recusado ? ` · ${counts.recusado} recusados` : ""}
+                    {counts.erro ? ` · ${counts.erro} com erro` : ""}
+                  </span>
+                  {!sending ? (
+                    <button type="button" className="hover:text-white hover:underline" onClick={() => setRows([])}>
+                      Limpar lista
+                    </button>
+                  ) : null}
+                </div>
+                <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-white/10 p-2">
+                  {rows.map((r) => (
+                    <div key={r.key} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="truncate text-white/80" title={r.file.name}>{r.file.name}</span>
+                      <span
+                        className={`shrink-0 ${
+                          r.state === "enviado"
+                            ? "text-[#9dff14]"
+                            : r.state === "recusado" || r.state === "erro"
+                              ? "text-red-300"
+                              : r.state === "enviando"
+                                ? "text-yellow-300"
+                                : "text-white/40"
+                        }`}
+                        title={r.motivo}
+                      >
+                        {(r.file.size / MB).toFixed(1)} MB ·{" "}
+                        {r.state === "aguardando"
+                          ? "aguardando"
+                          : r.state === "enviando"
+                            ? "enviando…"
+                            : r.state === "enviado"
+                              ? "enviado ✓"
+                              : r.motivo || r.state}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
+
+            {msg ? <p className={`text-sm ${msg.ok ? "text-[#9dff14]" : "text-red-300"}`}>{msg.text}</p> : null}
+
+            <Button
+              onClick={() => void send()}
+              disabled={sending || !vaultOk || !pasta.trim() || !(counts.aguardando + counts.erro)}
+            >
+              {sending ? "Enviando..." : `Enviar ${counts.aguardando + counts.erro} arquivo(s) para ${bot ? bot.name : "o bot"}`}
+            </Button>
+          </div>
+        </Card>
+
+        <Card>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h2 className="text-lg font-medium text-white">Biblioteca do bot</h2>
+            {pendingTotal ? (
+              <Button variant="secondary" onClick={() => void runQueue()} disabled={processing}>
+                {processing ? `Mandando ao Telegram… (${pendingTotal})` : `Processar fila (${pendingTotal})`}
+              </Button>
+            ) : null}
+          </div>
+          {!folders.length ? (
+            <p className="text-sm text-white/50">Nenhuma mídia ainda.</p>
+          ) : (
+            <div className="space-y-2">
+              {folders.map(([nome, st]) => {
+                const total = Object.values(st).reduce((a, b) => a + b, 0);
+                return (
+                  <button
+                    key={nome}
+                    type="button"
+                    onClick={() => setViewPasta(viewPasta === nome ? null : nome)}
+                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm ${
+                      viewPasta === nome ? "border-[#9dff14]/50" : "border-white/10 hover:border-white/30"
+                    }`}
+                  >
+                    <span className="text-white">{nome || "(sem pasta)"}</span>
+                    <span className="text-xs text-white/50">
+                      {total} · <span className="text-[#9dff14]">{st.ready || 0} prontos</span>
+                      {(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)
+                        ? ` · ${(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)} na fila`
+                        : ""}
+                      {st.error ? <span className="text-red-300"> · {st.error} erro</span> : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {viewPasta !== null ? (
+            <div className="mt-4 max-h-96 space-y-1 overflow-y-auto">
+              {shown.map((i) => (
+                <div key={i.id} className="flex items-center justify-between gap-3 border-b border-white/5 py-1 text-xs">
+                  <span className="truncate text-white/80">
+                    <span className="text-white/40">#{i.ordem}</span> {i.nome}
+                  </span>
+                  <span
+                    className={`shrink-0 ${i.status === "ready" ? "text-[#9dff14]" : i.status === "error" ? "text-red-300" : "text-yellow-300"}`}
+                    title={i.erro}
+                  >
+                    {i.tipo === "video" ? "vídeo" : i.tipo === "photo" ? "foto" : "arquivo"} · {STATUS_LABEL[i.status] || i.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <p className="mt-4 text-xs text-white/40">
+            Use as mídias prontas pelo Claude (agendar_lote_pasta, agendar_post_canal com midiaId, criar_etapa_fluxo).
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}

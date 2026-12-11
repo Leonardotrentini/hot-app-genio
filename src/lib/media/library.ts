@@ -169,6 +169,7 @@ async function uploadToVault(
 /** Processa itens pendentes até acabar a fila ou o tempo (o resto fica para a próxima rodada). */
 export async function processMediaQueue(opts: { budgetMs?: number; jobId?: string } = {}, fetchImpl: FetchLike = fetch) {
   const deadline = Date.now() + (opts.budgetMs ?? 45_000);
+  await (await import("./uploads")).expireStaleUploads().catch(() => 0);
   // itens travados em "processing" há mais de 15 min voltam para a fila
   await prisma.media.updateMany({
     where: { status: "processing", updatedAt: { lt: new Date(Date.now() - 15 * 60_000) } },
@@ -203,7 +204,9 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
       const res =
         next.source === "gdrive"
           ? await downloadDrive(next.sourceRef, fetchImpl)
-          : await downloadDropbox(next.sourceRef, fetchImpl);
+          : next.source === "upload"
+            ? await (await import("./uploads")).downloadUpload(next.sourceRef)
+            : await downloadDropbox(next.sourceRef, fetchImpl);
       const ctype = (res.headers.get("content-type") || "").toLowerCase();
       if (/zip|text\/html/.test(ctype)) throw new Error("O link devolveu um ZIP/página em vez do arquivo de mídia");
       const declared = Number(res.headers.get("content-length") || 0);
@@ -225,6 +228,7 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
         where: { id: next.id },
         data: { status: "ready", telegramFileId: fileId, erro: null, tamanhoBytes: BigInt(size) },
       });
+      if (next.source === "upload") await (await import("./uploads")).removeTempFile(next.sourceRef);
       ready += 1;
     } catch (e) {
       const msg =
@@ -239,6 +243,7 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
         break;
       }
       await prisma.media.update({ where: { id: next.id }, data: { status: "error", erro: msg.slice(0, 400) } });
+      if (next.source === "upload") await (await import("./uploads")).removeTempFile(next.sourceRef);
       failed += 1;
     }
   }
@@ -249,7 +254,9 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
     select: { id: true },
   });
   for (const j of open) {
-    const pending = await prisma.media.count({ where: { jobId: j.id, status: { in: ["pending", "processing"] } } });
+    const pending = await prisma.media.count({
+      where: { jobId: j.id, status: { in: ["pending", "processing", "uploading"] } },
+    });
     await prisma.mediaImportJob.update({ where: { id: j.id }, data: { status: pending ? "processing" : "done" } });
   }
   return { ready, failed };
@@ -280,7 +287,7 @@ export async function importStatus(jobId: string) {
     status: job.status,
     total: job.total,
     prontos: count("ready"),
-    pendentes: count("pending") + count("processing"),
+    pendentes: count("pending") + count("processing") + count("uploading"),
     erros: count("error"),
     itensComErro: errors.map(mediaView),
   };

@@ -19,6 +19,7 @@ const groups = [
       { href: "/automations", label: "Automações" },
       { href: "/bots", label: "Bots" },
       { href: "/channels", label: "Canais" },
+      { href: "/library", label: "Biblioteca" },
       { href: "/plans", label: "Planos" },
       { href: "/deliveries", label: "Entregas" },
       { href: "/funnel", label: "Funil / Ofertas" },
