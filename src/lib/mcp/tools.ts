@@ -147,7 +147,8 @@ export const tools: McpTool[] = [
   tool({
     name: "listar_canais",
     description:
-      "Lista os canais vinculados (id, título, Chat ID, bot dono, link de convite, nº de membros). Use o id do canal nas outras ferramentas.",
+      "Lista os canais vinculados (id, título, Chat ID, bot dono, link de convite, nº de membros). Use o id do canal nas outras ferramentas. " +
+      "Canais com cofre=true guardam mídias e NÃO podem ser canal de entrega de plano.",
     input: z.object({}),
     annotations: { readOnlyHint: true },
     run: async () =>
@@ -162,6 +163,7 @@ export const tools: McpTool[] = [
           botId: c.botId,
           linkConvite: c.inviteLink,
           membros: count.memberships,
+          cofre: Boolean(c.isVault),
         };
       }),
   }),

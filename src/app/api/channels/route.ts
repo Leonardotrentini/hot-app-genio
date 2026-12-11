@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getChat } from "@/lib/telegram";
+import { vaultChatIdSet } from "@/lib/vault";
 
 const schema = z.object({
   botId: z.string().min(1),
@@ -20,7 +21,9 @@ export async function GET(req: Request) {
     },
     orderBy: { createdAt: "desc" },
   });
-  return NextResponse.json(channels);
+  // isVault: o canal é cofre de algum bot (não pode ser canal de entrega)
+  const vaults = await vaultChatIdSet();
+  return NextResponse.json(channels.map((c) => ({ ...c, isVault: vaults.has(c.chatId) })));
 }
 
 function normalizeInvite(link?: string) {

@@ -33,6 +33,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
 
   const { extraChannelIds, ...rest } = parsed.data;
+  try {
+    const { assertNotVaultChannels } = await import("@/lib/vault");
+    await assertNotVaultChannels([rest.channelId, ...(extraChannelIds || [])]);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Canal inválido" }, { status: 400 });
+  }
 
   if (rest.channelId) {
     const channel = await prisma.channel.findUnique({ where: { id: rest.channelId } });

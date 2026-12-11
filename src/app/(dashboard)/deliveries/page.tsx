@@ -9,6 +9,7 @@ type Channel = {
   title: string;
   botId: string;
   chatId: string;
+  isVault?: boolean;
 };
 type Plan = {
   id: string;
@@ -104,10 +105,10 @@ export default function DeliveriesPage() {
 
   const botChannels = useMemo(() => {
     if (!selectedPlan?.botId) {
-      return channels.filter((c) => !c.chatId.startsWith("pending:"));
+      return channels.filter((c) => !c.chatId.startsWith("pending:") && !c.isVault);
     }
     return channels.filter(
-      (c) => c.botId === selectedPlan.botId && !c.chatId.startsWith("pending:"),
+      (c) => c.botId === selectedPlan.botId && !c.chatId.startsWith("pending:") && !c.isVault,
     );
   }, [channels, selectedPlan]);
 

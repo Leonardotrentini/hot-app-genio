@@ -176,3 +176,44 @@ describe("verificar_cofres", () => {
     ]);
   });
 });
+
+describe("cofre nunca é canal de entrega", () => {
+  const plansRoute = () => import("@/app/api/plans/route");
+  const planRoute = () => import("@/app/api/plans/[id]/route");
+  const post = (body: unknown) =>
+    new Request("http://x/api/plans", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+
+  beforeEach(() => {
+    db.bot.findMany.mockResolvedValue([{ vaultChatId: "-100COFRE" }]);
+    db.channel.findMany.mockImplementation(async ({ where }: { where: { id?: { in: string[] } } }) =>
+      (where.id?.in || []).map((id) => ({ id, chatId: id === "chCofre" ? "-100COFRE" : "-100VENDA", title: id === "chCofre" ? "Cofre VIP" : "VIP" })),
+    );
+  });
+
+  it("assertNotVaultChannels recusa o canal que é cofre e aceita os outros", async () => {
+    await expect(vault.assertNotVaultChannels(["chCofre"])).rejects.toThrow(/canal-cofre/);
+    await expect(vault.assertNotVaultChannels(["chVenda", null])).resolves.toBeUndefined();
+  });
+
+  it("criar_plano (POST /api/plans) com canal-cofre → 400 e nada é criado", async () => {
+    const { POST } = await plansRoute();
+    const res = await POST(post({ botId: "b1", name: "VIP", priceCents: 1590, channelId: "chCofre", syncAmploPay: false }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/canal-cofre/);
+    expect(db.plan.create).not.toHaveBeenCalled();
+  });
+
+  it("criar_plano com cofre como canal extra também é recusado", async () => {
+    const { POST } = await plansRoute();
+    const res = await POST(post({ botId: "b1", name: "VIP", priceCents: 1590, channelId: "chVenda", extraChannelIds: ["chCofre"], syncAmploPay: false }));
+    expect(res.status).toBe(400);
+  });
+
+  it("atualizar_plano (PATCH /api/plans/:id) com canal-cofre → 400 e nada é alterado", async () => {
+    const { PATCH } = await planRoute();
+    const req = new Request("http://x/api/plans/p1", { method: "PATCH", body: JSON.stringify({ channelId: "chCofre" }) });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "p1" }) });
+    expect(res.status).toBe(400);
+    expect(db.plan.update).not.toHaveBeenCalled();
+  });
+});

@@ -378,3 +378,25 @@ export async function vaultSummary() {
     ultimaVerificacao: b.vaultCheckedAt,
   }));
 }
+
+// ───────────────────────── Cofre nunca é canal de entrega ─────────────────────────
+
+export const VAULT_DELIVERY_BLOCK_MESSAGE =
+  "Esse canal é um canal-cofre (guarda as mídias do bot) e não pode ser canal de entrega. Escolha outro canal.";
+
+/** Chat IDs usados como cofre por algum bot. */
+export async function vaultChatIdSet() {
+  const bots = await prisma.bot.findMany({ where: { vaultChatId: { not: null } }, select: { vaultChatId: true } });
+  return new Set(bots.map((b) => b.vaultChatId!));
+}
+
+/** Lança erro se algum dos canais (ids da tabela Channel) é cofre de algum bot. */
+export async function assertNotVaultChannels(channelIds: (string | null | undefined)[]) {
+  const ids = channelIds.filter((id): id is string => Boolean(id));
+  if (!ids.length) return;
+  const vaults = await vaultChatIdSet();
+  if (!vaults.size) return;
+  const channels = await prisma.channel.findMany({ where: { id: { in: ids } }, select: { chatId: true, title: true } });
+  const hit = channels.find((c) => vaults.has(c.chatId));
+  if (hit) throw new Error(`"${hit.title}": ${VAULT_DELIVERY_BLOCK_MESSAGE}`);
+}

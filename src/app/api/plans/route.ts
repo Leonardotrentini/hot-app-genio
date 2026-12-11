@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { assertNotVaultChannels } from "@/lib/vault";
 import { syncPlanToAmploPay } from "@/lib/amplopay";
 
 export async function GET(req: Request) {
@@ -37,6 +38,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
   }
   const { syncAmploPay: shouldSync = true, extraChannelIds, ...data } = parsed.data;
+  try {
+    await assertNotVaultChannels([data.channelId, ...(extraChannelIds || [])]);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Canal inválido" }, { status: 400 });
+  }
   let plan = await prisma.plan.create({
     data: {
       ...data,

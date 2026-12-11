@@ -47,6 +47,12 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
+  try {
+    const { assertNotVaultChannels } = await import("@/lib/vault");
+    await assertNotVaultChannels([parsed.data.channelId]);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Canal inválido" }, { status: 400 });
+  }
 
   try {
     const membership = await grantMembership(parsed.data);

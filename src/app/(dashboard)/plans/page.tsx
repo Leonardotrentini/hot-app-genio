@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
 
 type Bot = { id: string; name: string };
-type Channel = { id: string; title: string; botId: string };
+type Channel = { id: string; title: string; botId: string; isVault?: boolean };
 type Plan = {
   id: string;
   name: string;
@@ -52,11 +52,13 @@ export default function PlansPage() {
     ]);
     setPlans(p);
     setBots(b);
-    setChannels(c);
+    // canais-cofre nunca aparecem como opção de entrega
+    const delivery = (c as Channel[]).filter((ch) => !ch.isVault);
+    setChannels(delivery);
     setForm((f) => ({
       ...f,
       botId: f.botId || b[0]?.id || "",
-      channelId: f.channelId || c[0]?.id || "",
+      channelId: f.channelId || delivery[0]?.id || "",
     }));
   }
 

@@ -5,7 +5,7 @@ import { format } from "date-fns";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 
 type Bot = { id: string; name: string };
-type Channel = { id: string; title: string; botId: string };
+type Channel = { id: string; title: string; botId: string; isVault?: boolean };
 type Plan = { id: string; name: string; durationDays: number };
 type Member = {
   id: string;
@@ -89,7 +89,7 @@ export default function MembersPage() {
   }
 
   async function move(id: string, botId: string, currentChannelId: string) {
-    const options = channels.filter((c) => c.botId === botId && c.id !== currentChannelId);
+    const options = channels.filter((c) => c.botId === botId && c.id !== currentChannelId && !c.isVault);
     if (!options.length) {
       setMsg("Não há outro canal deste bot para mover.");
       return;
@@ -112,7 +112,7 @@ export default function MembersPage() {
     load();
   }
 
-  const filteredChannels = channels.filter((c) => !form.botId || c.botId === form.botId);
+  const filteredChannels = channels.filter((c) => !c.isVault && (!form.botId || c.botId === form.botId));
 
   return (
     <div>
