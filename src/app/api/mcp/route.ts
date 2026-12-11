@@ -19,8 +19,9 @@ const server = createMcpServer({
     "HOT Ops: painel de bots do Telegram que vendem acesso a canais via PIX. " +
     "Use listar_* para descobrir ids antes de alterar algo. Preços sempre em centavos (R$ 15,90 = 1590). " +
     "Horários em ISO 8601 com fuso de Brasília (-03:00). " +
-    "Biblioteca de mídia, nesta ordem: definir_canal_cofre (canal privado com o bot admin) → importar_pasta_midia (Drive/Dropbox; devolve jobId) → " +
-    "status_importacao (repita até pendentes = 0) → listar_midias → agendar_lote_pasta (sempre dryRun=true antes) / agendar_post_canal com midiaId(s) / criar_etapa_fluxo com midiaId. " +
+    "Cofre: peça ao usuário para criar um canal privado e adicionar o bot como admin → listar_chats_detectados → " +
+    "definir_canal_cofre (por título ou chatId) → ver_cofre. Depois: importar_pasta_midia → status_importacao → listar_midias → " +
+    "agendar_lote_pasta (dryRun primeiro) / criar_etapa_fluxo. Nunca use um canal de venda como cofre; com cofre quebrado a importação fica bloqueada (verificar_cofres). " +
     "Mídias só valem no bot que importou. As ferramentas nunca devolvem URLs, file_ids ou conteúdo de mídia, só metadados. " +
     "Fluxos: criar_etapa_fluxo por gatilho (start, apos_start, sem_compra, apos_compra, vencendo, vencido); confira com listar_fluxo. " +
     "Envios imediatos a clientes (enviarAgora, testar_fluxo, marcar_pedido_pago, liberar_acesso com convite) exigem confirmar: true; " +

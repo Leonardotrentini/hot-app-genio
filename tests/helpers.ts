@@ -17,6 +17,7 @@ export function fakePrisma() {
     count: vi.fn().mockResolvedValue(0),
     groupBy: vi.fn().mockResolvedValue([]),
     delete: vi.fn(),
+    upsert: vi.fn(async (args: { where?: unknown; update?: Record<string, unknown>; create: Record<string, unknown> }) => ({ id: "row", ...args.create })),
   });
   return {
     bot: model(),
@@ -29,5 +30,8 @@ export function fakePrisma() {
     order: model(),
     lead: model(),
     membership: model(),
+    plan: model(),
+    detectedChat: model(),
+    auditLog: model(),
   };
 }

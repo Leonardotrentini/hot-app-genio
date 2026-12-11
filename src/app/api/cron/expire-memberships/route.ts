@@ -6,6 +6,7 @@ import { processDueFollowUps } from "@/lib/followups";
 import { processDueMailings } from "@/lib/mailings";
 import { retryMissingDeliveries, syncPendingAmploPayPayments } from "@/lib/payment-sync";
 import { processMediaQueue } from "@/lib/media/library";
+import { verifyAllVaults } from "@/lib/vault";
 
 export const maxDuration = 60;
 
@@ -36,8 +37,14 @@ export async function GET(req: Request) {
     error: e instanceof Error ? e.message : String(e),
   }));
 
+  // cofres: verificação 1x por dia (só os verificados há mais de 24h)
+  const vaults = await verifyAllVaults({ olderThanMs: 24 * 60 * 60 * 1000 }).catch((e) => ({
+    error: e instanceof Error ? e.message : String(e),
+  }));
+
   return NextResponse.json({
     ok: true,
+    vaults,
     amplopaySync,
     deliveryRetry,
     memberships,

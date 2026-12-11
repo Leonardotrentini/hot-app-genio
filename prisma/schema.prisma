@@ -52,10 +52,35 @@ model Bot {
   automations   Automation[]
   flowGraph     String? // JSON do editor visual
   vaultChatId   String? // canal-cofre privado onde o bot guarda as mídias importadas
+  vaultTitle     String?
+  vaultStatus    String? // ok | quebrado (null = ainda não verificado)
+  vaultError     String?
+  vaultCheckedAt DateTime?
   startMediaId  String? // mídia da biblioteca enviada no /start
   media         Media[]
   mediaImportJobs MediaImportJob[]
   flowSteps     FlowStep[]
+  detectedChats DetectedChat[]
+}
+
+/// Canais/grupos onde o bot foi adicionado (via my_chat_member ou backfill).
+model DetectedChat {
+  id                String   @id @default(cuid())
+  botId             String
+  chatId            String
+  title             String
+  type              String // channel | supergroup | group
+  botStatus         String // administrator | member | left | kicked | restricted | creator
+  canPostMessages   Boolean  @default(false)
+  canDeleteMessages Boolean  @default(false)
+  canInviteUsers    Boolean  @default(false)
+  detectedAt        DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  bot               Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, chatId])
+  @@index([botId, botStatus])
+  @@map("detected_chats")
 }
 
 /// Biblioteca privada de mídias: o arquivo vive no Telegram (file_id), nunca em URL pública.

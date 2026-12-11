@@ -52,35 +52,7 @@ function uploadClient(tokenEnc: string) {
 }
 
 // ───────────────────────── Canal-cofre ─────────────────────────
-
-export async function setVaultChannel(botId: string, chatId: string) {
-  const bot = await prisma.bot.findUnique({ where: { id: botId } });
-  if (!bot) throw new Error("Bot não encontrado");
-  const tg = new GrammyBot(decrypt(bot.tokenEnc));
-  let title = "";
-  try {
-    const chat = await tg.api.getChat(chatId);
-    if (chat.type !== "channel" && chat.type !== "supergroup" && chat.type !== "group") {
-      throw new Error("O cofre precisa ser um canal ou grupo privado");
-    }
-    if ("username" in chat && chat.username) {
-      throw new Error("O canal-cofre precisa ser PRIVADO (sem @username público)");
-    }
-    title = "title" in chat ? chat.title || "" : "";
-    const me = await tg.api.getMe();
-    const member = await tg.api.getChatMember(chatId, me.id);
-    if (member.status !== "administrator" && member.status !== "creator") {
-      throw new Error("Adicione o bot como administrador do canal-cofre (com permissão de postar)");
-    }
-  } catch (e) {
-    if (e instanceof GrammyError) {
-      throw new Error("O bot não acessa esse chat. Adicione o bot como admin do canal-cofre e confira o Chat ID.");
-    }
-    throw e;
-  }
-  await prisma.bot.update({ where: { id: botId }, data: { vaultChatId: String(chatId) } });
-  return { ok: true, botId, cofre: title || "definido" };
-}
+// (validação, detecção e verificação ficam em src/lib/vault.ts)
 
 // ───────────────────────── Importação ─────────────────────────
 
@@ -90,7 +62,8 @@ export async function importFromUrl(
 ) {
   const bot = await prisma.bot.findUnique({ where: { id: input.botId } });
   if (!bot) throw new Error("Bot não encontrado");
-  if (!bot.vaultChatId) throw new Error("Defina o canal-cofre do bot antes (definir_canal_cofre)");
+  const { assertVaultUsable } = await import("@/lib/vault");
+  await assertVaultUsable(bot);
 
   const source = parseDriveUrl(input.url) ? "gdrive" : isDropboxUrl(input.url) ? "dropbox" : null;
   if (!source) throw new Error("Use um link de pasta ou arquivo do Google Drive ou do Dropbox");
@@ -196,7 +169,12 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
 
   while (Date.now() < deadline) {
     const next = await prisma.media.findFirst({
-      where: { status: "pending", ...(opts.jobId ? { jobId: opts.jobId } : {}) },
+      where: {
+        status: "pending",
+        ...(opts.jobId ? { jobId: opts.jobId } : {}),
+        // cofre quebrado: os itens ficam esperando até o cofre voltar
+        bot: { OR: [{ vaultStatus: null }, { vaultStatus: { not: "quebrado" } }] },
+      },
       orderBy: [{ createdAt: "asc" }, { ordem: "asc" }],
       include: { bot: true },
     });

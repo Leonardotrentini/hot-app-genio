@@ -76,7 +76,7 @@ describe("importação Google Drive", () => {
   it("exige canal-cofre definido", async () => {
     db.bot.findUnique.mockResolvedValue({ id: "bot1", vaultChatId: null });
     await expect(importFromUrl({ botId: "bot1", url: "https://drive.google.com/drive/folders/ROOT" })).rejects.toThrow(
-      /canal-cofre/,
+      /Cofre não definido/,
     );
   });
 });

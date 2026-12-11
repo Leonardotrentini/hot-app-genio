@@ -397,7 +397,16 @@ export async function handleBotUpdate(botId: string, update: any) {
   // quando o bot vira admin do canal, já vincula (e resolve pending)
   if (update.my_chat_member) {
     const m = update.my_chat_member;
+    // registra o chat (adicionado, promovido, rebaixado ou removido) e confere o cofre
+    try {
+      const { recordChatMember } = await import("./vault");
+      if (m.new_chat_member) await recordChatMember(botId, m.chat, m.new_chat_member);
+    } catch (e) {
+      console.error("[detected_chats]", e);
+    }
+    const isVault = bot.vaultChatId === String(m.chat?.id);
     if (
+      !isVault &&
       (m.new_chat_member?.status === "administrator" || m.new_chat_member?.status === "member") &&
       ["channel", "supergroup", "group"].includes(m.chat.type)
     ) {

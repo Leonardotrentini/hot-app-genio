@@ -13,8 +13,8 @@ import {
   listMedia,
   processMediaQueue,
   resolveLibraryMedia,
-  setVaultChannel,
 } from "@/lib/media/library";
+import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
 import { GATILHOS, botaoSchema, listFlow, stepView, testFlow } from "@/lib/flow-steps";
 import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
@@ -120,8 +120,9 @@ export const tools: McpTool[] = [
       const b = (await call(botRoute.GET as Handler, { params: { id: botId } })) as Row;
       const extra = await prisma.bot.findUnique({
         where: { id: botId },
-        select: { vaultChatId: true, startMediaId: true, _count: { select: { media: true, flowSteps: true } } },
+        select: { startMediaId: true, _count: { select: { media: true, flowSteps: true } } },
       });
+      const v = await vaultInfo(botId);
       // sem URLs de mídia nem o grafo do fluxo antigo (regra: só metadados)
       return {
         id: b.id,
@@ -135,7 +136,7 @@ export const tools: McpTool[] = [
         membros: b.memberships,
         planos: b.plans,
         webhook: b.webhook ?? b.webhookInfo ?? null,
-        canalCofreDefinido: Boolean(extra?.vaultChatId),
+        cofre: v.definido ? { titulo: v.titulo, chatId: v.chatId, status: v.status } : { status: "nao_definido" },
         midiaStartId: extra?.startMediaId ?? null,
         midiasNaBiblioteca: extra?._count.media ?? 0,
         etapasDeFluxo: extra?._count.flowSteps ?? 0,
@@ -671,15 +672,51 @@ export const tools: McpTool[] = [
 
   // ───────────── Biblioteca de mídia ─────────────
   tool({
+    name: "listar_chats_detectados",
+    description:
+      "Canais/grupos onde o bot foi adicionado (detectados automaticamente): chatId, título, tipo, status do bot, permissões " +
+      "e se já são canal de venda ou cofre. Use para achar o cofre sem precisar do Chat ID.",
+    input: z.object({
+      botId: z.string().optional(),
+      apenasAdmin: z.boolean().default(true).describe("Só chats em que o bot é administrador"),
+    }),
+    annotations: { readOnlyHint: true },
+    run: ({ botId, apenasAdmin }) => listDetectedChats({ botId, apenasAdmin }),
+  }),
+
+  tool({
     name: "definir_canal_cofre",
     description:
-      "Define o canal-cofre PRIVADO do bot, onde as mídias importadas ficam guardadas (o bot precisa ser admin). Passo 1 antes de importar.",
+      "Define o canal-cofre PRIVADO do bot por chatId OU pelo título (entre os chats detectados). Valida: bot admin com permissão de " +
+      "postar e apagar, o chat NÃO é canal de venda, e faz um teste real (envia e apaga uma mensagem curta no cofre). Se falhar, não salva.",
     input: z.object({
       botId: id,
-      chatId: z.string().min(1).describe("Chat ID do canal privado, ex.: -1001234567890"),
+      chatId: z.string().optional().describe("Chat ID, ex.: -1001234567890"),
+      titulo: z.string().optional().describe("Título do canal (de listar_chats_detectados)"),
     }),
     annotations: { idempotentHint: true, openWorldHint: true },
-    run: ({ botId, chatId }) => setVaultChannel(botId, chatId),
+    run: ({ botId, chatId, titulo }) => {
+      if (!chatId && !titulo) throw new Error("Informe chatId ou titulo");
+      return setVaultChannel({ botId, chatId, titulo });
+    },
+  }),
+
+  tool({
+    name: "ver_cofre",
+    description: "Cofre do bot: título, chatId, status (ok | quebrado | nao_verificado | nao_definido), última verificação e mídias guardadas.",
+    input: z.object({ botId: id }),
+    annotations: { readOnlyHint: true },
+    run: ({ botId }) => vaultInfo(botId),
+  }),
+
+  tool({
+    name: "verificar_cofres",
+    description:
+      "Valida agora o cofre de todos os bots (admin, permissões, não é canal de venda, envio + remoção de teste) e devolve o relatório. " +
+      "Cofres com problema ficam 'quebrado' e bloqueiam a importação. Também roda sozinho 1x por dia.",
+    input: z.object({ botId: z.string().optional().describe("Só este bot") }),
+    annotations: { openWorldHint: true },
+    run: ({ botId }) => verifyAllVaults({ botId }),
   }),
 
   tool({

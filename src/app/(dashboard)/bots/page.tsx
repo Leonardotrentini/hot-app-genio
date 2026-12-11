@@ -7,6 +7,7 @@ import { BotSetupGuide } from "@/components/setup-guide";
 import { BotFlowEditor } from "@/components/bot-flow-editor";
 import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
 import { PhotoButton } from "@/components/photo-button";
+import { VaultSection, VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
 import type { BotFlow } from "@/lib/bot-flow";
 
 type Bot = {
@@ -50,10 +51,20 @@ export default function BotsPage() {
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<BotDetail | null>(null);
   const [editorTab, setEditorTab] = useState<"start" | "recovery">("start");
+  const [vaults, setVaults] = useState<Record<string, { status: VaultStatus; erro?: string | null }>>({});
+  const [vaultBot, setVaultBot] = useState<Bot | null>(null);
 
   async function load() {
     const res = await fetch("/api/bots");
     setBots(await res.json());
+    void loadVaults();
+  }
+
+  async function loadVaults() {
+    const res = await fetch("/api/vaults");
+    if (!res.ok) return;
+    const list = (await res.json()) as Array<{ botId: string; status: VaultStatus; erro?: string | null }>;
+    setVaults(Object.fromEntries(list.map((v) => [v.botId, v])));
   }
 
   useEffect(() => {
@@ -222,6 +233,17 @@ export default function BotsPage() {
                   >
                     {bot.isActive ? "Ativo" : "Pausado"}
                   </div>
+                  {vaults[bot.id] ? (
+                    <button
+                      type="button"
+                      onClick={() => setVaultBot(bot)}
+                      title={vaults[bot.id].erro || "Canal-cofre das mídias"}
+                      className={`ml-2 mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${vaultBadgeClass(vaults[bot.id].status)}`}
+                    >
+                      {vaults[bot.id].status === "quebrado" || vaults[bot.id].status === "nao_definido" ? "● " : ""}
+                      {VAULT_LABEL[vaults[bot.id].status]}
+                    </button>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button variant="secondary" onClick={() => openEdit(bot.id)}>
@@ -229,6 +251,9 @@ export default function BotsPage() {
                   </Button>
                   <Button variant="secondary" onClick={() => void rename(bot)}>
                     Nome
+                  </Button>
+                  <Button variant="secondary" onClick={() => setVaultBot(bot)}>
+                    Cofre
                   </Button>
                   <PhotoButton
                     endpoint={`/api/bots/${bot.id}/photo`}
@@ -253,6 +278,16 @@ export default function BotsPage() {
           ) : null}
         </div>
       </div>
+
+      {vaultBot ? (
+        <VaultSection
+          key={vaultBot.id}
+          botId={vaultBot.id}
+          username={vaultBot.username}
+          onChanged={() => void loadVaults()}
+          onClose={() => setVaultBot(null)}
+        />
+      ) : null}
 
       {editing ? (
         <div className="mt-8 flex gap-1 border-b border-white/10">
