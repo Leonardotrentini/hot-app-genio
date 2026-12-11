@@ -8,32 +8,17 @@ export async function schedulePixCadence(input: {
   orderId: string;
   telegramUserId: string;
 }) {
-  const now = Date.now();
-  await prisma.followUp.createMany({
-    data: [
-      {
-        botId: input.botId,
-        orderId: input.orderId,
-        telegramUserId: input.telegramUserId,
-        type: "pix_reminder",
-        runAt: new Date(now + 10 * 60 * 1000),
-        payloadJson: JSON.stringify({ step: 1 }),
-      },
-      {
-        botId: input.botId,
-        orderId: input.orderId,
-        telegramUserId: input.telegramUserId,
-        type: "pix_reminder",
-        runAt: new Date(now + 20 * 60 * 1000),
-        payloadJson: JSON.stringify({ step: 2 }),
-      },
-    ],
-  });
+  const { scheduleRecovery } = await import("./pix-recovery");
+  await scheduleRecovery(input);
 }
 
-export async function cancelOrderFollowUps(orderId: string) {
+export async function cancelOrderFollowUps(orderId: string, opts?: { keepAfterExpiry?: boolean }) {
   await prisma.followUp.updateMany({
-    where: { orderId, status: "pending" },
+    where: {
+      orderId,
+      status: "pending",
+      ...(opts?.keepAfterExpiry ? { NOT: { type: "pix_recovery_late" } } : {}),
+    },
     data: { status: "cancelled" },
   });
 }
@@ -71,7 +56,8 @@ export async function processDueFollowUps(limit = 40) {
 
     try {
       if (job.orderId && job.order) {
-        if (job.order.status !== "pending") {
+        const lateRecovery = job.type === "pix_recovery_late" && job.order.status === "expired";
+        if (job.order.status !== "pending" && !lateRecovery) {
           await prisma.followUp.update({
             where: { id: job.id },
             data: { status: "cancelled" },
@@ -96,7 +82,28 @@ export async function processDueFollowUps(limit = 40) {
       const tg = createTelegramClient(job.bot.tokenEnc);
       const chatId = Number(job.telegramUserId);
 
-      if (job.type === "pix_reminder" && job.order) {
+      if ((job.type === "pix_recovery" || job.type === "pix_recovery_late") && job.order) {
+        const { sendRecoveryStep, recoveryStepSchema } = await import("./pix-recovery");
+        const step = recoveryStepSchema.safeParse(JSON.parse(job.payloadJson || "{}").step);
+        const ok =
+          step.success &&
+          (await sendRecoveryStep({
+            tg: tg as never,
+            chatId,
+            botId: job.botId,
+            step: step.data,
+            order: job.order,
+          }));
+        if (!ok) {
+          await prisma.followUp.update({ where: { id: job.id }, data: { status: "cancelled" } });
+          skipped += 1;
+          continue;
+        }
+        await prisma.order.update({
+          where: { id: job.order.id },
+          data: step.success && step.data.discountPct ? { downsellSentAt: new Date() } : { reminderSentAt: new Date() },
+        });
+      } else if (job.type === "pix_reminder" && job.order) {
         const step = JSON.parse(job.payloadJson || "{}").step || 1;
         const kb = new InlineKeyboard()
           .text("🔎 Verificar pagamento", `verify:${job.order.id}`)

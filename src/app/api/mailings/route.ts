@@ -15,7 +15,10 @@ const schema = z.object({
   botId: z.string(),
   name: z.string().min(1),
   message: z.string().min(1),
-  audience: z.enum(["all", "customers", "active_members"]).default("all"),
+  audience: z
+    .string()
+    .regex(/^(all|customers|active_members|pix_unpaid:\d{1,3})$/)
+    .default("all"),
   sendType: z.enum(["once", "recurring"]).default("once"),
   speed: z.enum(["slow", "normal", "fast"]).default("normal"),
   scheduleAt: z.string().optional().nullable(),

@@ -1,0 +1,254 @@
+/**
+ * Recuperação de PIX: sequência de mensagens para quem gerou PIX e não pagou.
+ * A configuração de cada bot fica numa Automation com triggerType "pix_unpaid"
+ * (graphJson = config, isActive = ligada). Sem config salva, vale DEFAULT_RECOVERY,
+ * que reproduz o comportamento antigo (lembretes de 10/20 min + desconto ao vencer).
+ */
+import { z } from "zod";
+import { InlineKeyboard } from "grammy";
+import { prisma } from "./prisma";
+
+export const RECOVERY_TRIGGER = "pix_unpaid";
+/** Etapas antes do PIX vencer (canceladas quando ele vence ou é pago). */
+export const TYPE_BEFORE = "pix_recovery";
+/** Etapas depois do PIX vencer (continuam após o vencimento, param se pagar). */
+export const TYPE_AFTER = "pix_recovery_late";
+
+export const recoveryStepSchema = z.object({
+  id: z.string().min(1).max(40),
+  when: z.enum(["after_pix", "after_expiry"]),
+  delayMinutes: z.number().int().min(0).max(60 * 24 * 7),
+  text: z.string().max(3500).default(""),
+  mediaUrl: z.string().url().nullable().optional(),
+  mediaType: z.enum(["photo", "video"]).nullable().optional(),
+  pixButtons: z.boolean().default(false),
+  showPlans: z.boolean().default(false),
+  discountPct: z.number().int().min(0).max(90).nullable().optional(),
+});
+
+export const recoveryConfigSchema = z.object({
+  enabled: z.boolean(),
+  steps: z.array(recoveryStepSchema).max(10),
+});
+
+export type RecoveryStep = z.infer<typeof recoveryStepSchema>;
+export type RecoveryConfig = z.infer<typeof recoveryConfigSchema>;
+
+export const DEFAULT_RECOVERY: RecoveryConfig = {
+  enabled: true,
+  steps: [
+    {
+      id: "lembrete",
+      when: "after_pix",
+      delayMinutes: 10,
+      text: "⏰ Lembrete: seu PIX de {valor} ainda está pendente.\n\nPague agora para liberar o acesso.",
+      pixButtons: true,
+      showPlans: false,
+      discountPct: null,
+    },
+    {
+      id: "ultima",
+      when: "after_pix",
+      delayMinutes: 20,
+      text: "🔥 Última chance! O PIX de {valor} expira em breve.\n\nToque em Verificar após pagar.",
+      pixButtons: true,
+      showPlans: false,
+      discountPct: null,
+    },
+    {
+      id: "desconto",
+      when: "after_expiry",
+      delayMinutes: 0,
+      text: "😉 Seu PIX venceu, mas separei 10% de desconto pra você. Escolha:",
+      pixButtons: false,
+      showPlans: true,
+      discountPct: 10,
+    },
+  ],
+};
+
+export async function getRecovery(botId: string) {
+  const row = await prisma.automation.findFirst({
+    where: { botId, triggerType: RECOVERY_TRIGGER },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!row) return { config: DEFAULT_RECOVERY, saved: false as const };
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(row.graphJson || "{}");
+  } catch {
+    // config corrompida: volta ao padrão
+  }
+  const steps = recoveryConfigSchema.shape.steps.safeParse((parsed as { steps?: unknown })?.steps);
+  return {
+    config: { enabled: row.isActive, steps: steps.success ? steps.data : DEFAULT_RECOVERY.steps },
+    saved: true as const,
+  };
+}
+
+export async function saveRecovery(botId: string, config: RecoveryConfig) {
+  const existing = await prisma.automation.findFirst({
+    where: { botId, triggerType: RECOVERY_TRIGGER },
+    orderBy: { createdAt: "asc" },
+  });
+  const data = {
+    name: "Recuperação de PIX",
+    isActive: config.enabled,
+    graphJson: JSON.stringify({ steps: config.steps }),
+  };
+  if (existing) {
+    await prisma.automation.update({ where: { id: existing.id }, data });
+  } else {
+    await prisma.automation.create({ data: { ...data, botId, triggerType: RECOVERY_TRIGGER } });
+  }
+  return getRecovery(botId);
+}
+
+/** Agenda a sequência para um PIX recém-gerado e cancela a de PIX anteriores da mesma pessoa. */
+export async function scheduleRecovery(input: {
+  botId: string;
+  orderId: string;
+  telegramUserId: string;
+}) {
+  await prisma.followUp.updateMany({
+    where: {
+      botId: input.botId,
+      telegramUserId: input.telegramUserId,
+      status: "pending",
+      type: { in: [TYPE_BEFORE, TYPE_AFTER, "pix_reminder", "downsell"] },
+      NOT: { orderId: input.orderId },
+    },
+    data: { status: "cancelled" },
+  });
+
+  const { config } = await getRecovery(input.botId);
+  if (!config.enabled || !config.steps.length) return;
+
+  const order = await prisma.order.findUnique({ where: { id: input.orderId } });
+  if (!order) return;
+  const base = order.createdAt.getTime();
+  const expiry = (order.expiresAt || new Date(base + 30 * 60 * 1000)).getTime();
+
+  await prisma.followUp.createMany({
+    data: config.steps.map((s) => ({
+      botId: input.botId,
+      orderId: input.orderId,
+      telegramUserId: input.telegramUserId,
+      type: s.when === "after_expiry" ? TYPE_AFTER : TYPE_BEFORE,
+      runAt: new Date((s.when === "after_expiry" ? expiry : base) + s.delayMinutes * 60 * 1000),
+      payloadJson: JSON.stringify({ step: s }),
+    })),
+  });
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function fill(text: string, vars: Record<string, string>) {
+  return text.replace(/\{(valor|plano|nome)\}/g, (_, k: string) => escapeHtml(vars[k] ?? ""));
+}
+
+type Tg = {
+  api: {
+    sendMessage: (chatId: number, text: string, other?: Record<string, unknown>) => Promise<unknown>;
+    sendPhoto: (chatId: number, photo: string, other?: Record<string, unknown>) => Promise<unknown>;
+    sendVideo: (chatId: number, video: string, other?: Record<string, unknown>) => Promise<unknown>;
+  };
+};
+
+/** Envia uma etapa. Retorna false se a etapa não deve mais ser enviada. */
+export async function sendRecoveryStep(input: {
+  tg: Tg;
+  chatId: number;
+  botId: string;
+  step: RecoveryStep;
+  order: {
+    id: string;
+    status: string;
+    amountCents: number;
+    createdAt: Date;
+    pixCopyPaste: string | null;
+    plan: { name: string } | null;
+  };
+}) {
+  const { tg, chatId, step, order, botId } = input;
+
+  // Comprou algo depois deste PIX? Então não cobra mais.
+  const paidAfter = await prisma.order.count({
+    where: {
+      botId,
+      telegramUserId: String(chatId),
+      status: "paid",
+      createdAt: { gte: order.createdAt },
+    },
+  });
+  if (order.status === "paid" || paidAfter > 0) return false;
+  if (step.when === "after_pix" && order.status !== "pending") return false;
+
+  const { formatBRL } = await import("./amplopay");
+  const lead = await prisma.lead.findFirst({
+    where: { botId, telegramUserId: String(chatId) },
+    select: { firstName: true },
+  });
+  const text = fill(step.text || "", {
+    valor: formatBRL(order.amountCents),
+    plano: order.plan?.name || "",
+    nome: lead?.firstName || "",
+  });
+
+  const pixLive = step.pixButtons && order.status === "pending";
+  const kb = pixLive
+    ? new InlineKeyboard()
+        .text("🔎 Já paguei", `verify:${order.id}`)
+        .row()
+        .text("📋 Copiar PIX", `copypix:${order.id}`)
+    : undefined;
+  const extra = { parse_mode: "HTML", ...(kb ? { reply_markup: kb } : {}) };
+
+  // Planos sem mídia: o próprio texto vira o cabeçalho da lista de planos.
+  const textGoesInPlans = step.showPlans && !step.mediaUrl && !pixLive;
+
+  if (step.mediaUrl) {
+    const caption = text.slice(0, 1024) || undefined;
+    if (step.mediaType === "video") await tg.api.sendVideo(chatId, step.mediaUrl, { caption, ...extra });
+    else await tg.api.sendPhoto(chatId, step.mediaUrl, { caption, ...extra });
+  } else if (text && !textGoesInPlans) {
+    await tg.api.sendMessage(chatId, text, extra);
+  }
+
+  if (pixLive && order.pixCopyPaste) {
+    await tg.api.sendMessage(chatId, `<pre>${escapeHtml(order.pixCopyPaste)}</pre>`, { parse_mode: "HTML" });
+  }
+
+  if (step.showPlans) {
+    const { sendPlans } = await import("./funnel");
+    const plain = text.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    await sendPlans(botId, chatId, {
+      discountPct: step.discountPct || 0,
+      prefix: textGoesInPlans && plain ? plain : "Escolha um plano:",
+    });
+  }
+  return true;
+}
+
+/** Quem gerou PIX neste bot nos últimos `days` dias e não pagou nada desde então. */
+export async function pixUnpaidTargets(botId: string, days: number) {
+  const since = new Date(Date.now() - Math.max(1, days) * 24 * 60 * 60 * 1000);
+  const unpaid = await prisma.order.findMany({
+    where: { botId, status: { in: ["pending", "expired"] }, createdAt: { gte: since } },
+    select: { telegramUserId: true, telegramUsername: true, createdAt: true },
+    orderBy: { createdAt: "desc" },
+    take: 5000,
+  });
+  const paid = await prisma.order.findMany({
+    where: { botId, status: "paid", createdAt: { gte: since } },
+    select: { telegramUserId: true },
+  });
+  const paidSet = new Set(paid.map((p) => p.telegramUserId));
+  const seen = new Map<string, { telegramUserId: string; telegramUsername: string | null }>();
+  for (const o of unpaid) {
+    if (paidSet.has(o.telegramUserId) || seen.has(o.telegramUserId)) continue;
+    seen.set(o.telegramUserId, { telegramUserId: o.telegramUserId, telegramUsername: o.telegramUsername });
+  }
+  return [...seen.values()];
+}

@@ -678,8 +678,13 @@ export async function expirePendingOrdersAndDownsell() {
       if (claimed.count === 0) continue;
       expired += 1;
       const { cancelOrderFollowUps } = await import("./followups");
-      await cancelOrderFollowUps(o.id);
+      await cancelOrderFollowUps(o.id, { keepAfterExpiry: true });
       if (o.downsellSentAt) continue;
+      // Pedidos com a recuperação nova: o desconto (se houver) vem das etapas configuradas.
+      const hasRecovery = await prisma.followUp.count({
+        where: { orderId: o.id, type: { in: ["pix_recovery", "pix_recovery_late"] } },
+      });
+      if (hasRecovery > 0) continue;
       try {
         await sendDownsell(o.botId, Number(o.telegramUserId));
         await prisma.order.update({

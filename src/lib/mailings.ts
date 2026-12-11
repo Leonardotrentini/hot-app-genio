@@ -42,7 +42,11 @@ export async function processDueMailings(limit = 5) {
             : { botId: mailing.botId };
 
       let targets: { telegramUserId: string; telegramUsername?: string | null }[] = [];
-      if (mailing.audience === "active_members") {
+      const pixUnpaid = mailing.audience.startsWith("pix_unpaid:");
+      if (pixUnpaid) {
+        const { pixUnpaidTargets } = await import("./pix-recovery");
+        targets = await pixUnpaidTargets(mailing.botId, Number(mailing.audience.split(":")[1]) || 7);
+      } else if (mailing.audience === "active_members") {
         const members = await prisma.membership.findMany({
           where: {
             botId: mailing.botId,
@@ -62,8 +66,8 @@ export async function processDueMailings(limit = 5) {
         targets = leads;
       }
 
-      // fallback: conversas se não houver leads
-      if (!targets.length) {
+      // fallback: conversas se não houver leads (nunca para "PIX não pago")
+      if (!targets.length && !pixUnpaid) {
         const conv = await prisma.conversation.findMany({
           where: { botId: mailing.botId },
           select: { telegramUserId: true, telegramUsername: true },
@@ -80,6 +84,13 @@ export async function processDueMailings(limit = 5) {
           await tg.api.sendMessage(Number(t.telegramUserId), mailing.message, {
             parse_mode: "HTML",
           });
+          if (pixUnpaid && mailing.discountPct) {
+            const { sendPlans } = await import("./funnel");
+            await sendPlans(mailing.botId, Number(t.telegramUserId), {
+              discountPct: mailing.discountPct,
+              prefix: `🔥 ${mailing.discountPct}% de desconto só pra você:`,
+            });
+          }
           ok += 1;
           if (wait) await new Promise((r) => setTimeout(r, wait));
         } catch {

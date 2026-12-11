@@ -22,6 +22,9 @@ const AUDIENCES = [
   ["all", "Todos os leads"],
   ["customers", "Já compraram"],
   ["active_members", "Membros ativos"],
+  ["pix_unpaid:1", "Gerou PIX e não pagou (últimas 24h)"],
+  ["pix_unpaid:7", "Gerou PIX e não pagou (últimos 7 dias)"],
+  ["pix_unpaid:30", "Gerou PIX e não pagou (últimos 30 dias)"],
 ];
 
 export default function MailingsPage() {
@@ -150,7 +153,7 @@ export default function MailingsPage() {
             <Card key={m.id}>
               <div className="font-medium text-white">{m.name}</div>
               <div className="text-sm text-white/50">
-                {m.bot.name} · {m.audience} · {m.sendType} · {m.status}
+                {m.bot.name} · {AUDIENCES.find(([v]) => v === m.audience)?.[1] || m.audience} · {m.sendType} · {m.status}
               </div>
               <div className="mt-2 whitespace-pre-wrap text-xs text-white/40">{m.message}</div>
             </Card>

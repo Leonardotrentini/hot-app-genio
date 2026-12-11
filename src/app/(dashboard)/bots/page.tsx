@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, TextArea } from "@/components/ui";
 import { BotSetupGuide } from "@/components/setup-guide";
 import { BotFlowEditor } from "@/components/bot-flow-editor";
+import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
 import { PhotoButton } from "@/components/photo-button";
 import type { BotFlow } from "@/lib/bot-flow";
 
@@ -47,6 +48,7 @@ export default function BotsPage() {
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<BotDetail | null>(null);
+  const [editorTab, setEditorTab] = useState<"start" | "recovery">("start");
 
   async function load() {
     const res = await fetch("/api/bots");
@@ -57,7 +59,7 @@ export default function BotsPage() {
     load();
   }, []);
 
-  async function openEdit(botId: string) {
+  async function openEdit(botId: string, tab: "start" | "recovery" = "start") {
     setMsg("");
     const res = await fetch(`/api/bots/${botId}`);
     const data = await res.json();
@@ -66,6 +68,7 @@ export default function BotsPage() {
       return;
     }
     setEditing(data);
+    setEditorTab(tab);
   }
 
   async function onCreate(e: FormEvent) {
@@ -251,6 +254,42 @@ export default function BotsPage() {
       </div>
 
       {editing ? (
+        <div className="mt-8 flex gap-1 border-b border-white/10">
+          {(
+            [
+              ["start", "Cadência /start"],
+              ["recovery", "Recuperação de PIX"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setEditorTab(key)}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm ${
+                editorTab === key
+                  ? "border-[#9dff14] text-white"
+                  : "border-transparent text-white/50 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {editing && editorTab === "recovery" ? (
+        <div className="mt-4">
+          <PixRecoveryEditor
+            key={editing.id}
+            botId={editing.id}
+            botName={editing.name}
+            otherBots={bots.filter((b) => b.id !== editing.id).map((b) => ({ id: b.id, name: b.name }))}
+            onClose={() => setEditing(null)}
+          />
+        </div>
+      ) : null}
+
+      {editing && editorTab === "start" ? (
         <BotFlowEditor
           botId={editing.id}
           botName={editing.name}
@@ -261,7 +300,7 @@ export default function BotsPage() {
           onClose={() => setEditing(null)}
           onSaved={async () => {
             await load();
-            await openEdit(editing.id);
+            await openEdit(editing.id, "start");
           }}
         />
       ) : null}
