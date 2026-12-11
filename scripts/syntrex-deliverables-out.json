@@ -1,0 +1,1186 @@
+[
+  {
+    "id": 603,
+    "name": "Acesso |Fluxo BRUNA  FRONT 🎀",
+    "bot_id": 501,
+    "nodeCount": 23,
+    "nodeTypes": [
+      "start",
+      "message",
+      "payment",
+      "orderbump",
+      "downsell",
+      "delivery"
+    ],
+    "links": [],
+    "payments": [
+      {
+        "id": "payment-1789960550113-1hjd",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "gatewayChoice",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1789960997263
+          },
+          "plans": [
+            {
+              "id": "plan_1",
+              "name": "7 Dias fazendo Você Gozar 😈",
+              "style": "primary",
+              "value": "R$ 19,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1789961082742",
+              "name": "PLANO MENSAL + BÔNUS 🎁",
+              "style": "primary",
+              "value": "R$ 34,80",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "monthly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1789961118389",
+              "name": "CONTEÚDOS  EXCLUSIVO 🔥",
+              "style": "danger",
+              "value": "R$ 64,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "yearly",
+              "interval_count": 1
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "gatewayChoice": "omegapay",
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o aplicativo do seu banco.\n2️⃣ Selecione a opção \"Pagar\" ou \"PIX\".\n3️⃣ Escolha \"PIX Copia e Cola\".\n4️⃣ Cole a chave que está abaixo e finalize o pagamento com segurança.\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      },
+      {
+        "id": "payment-1791176329258-lcr2",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "gatewayChoice",
+          "paymentMessages",
+          "stripeCurrencies",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1789960997263
+          },
+          "plans": [
+            {
+              "id": "plan_1791212130065_0",
+              "name": "Esperienza VIP di 7 Giorni",
+              "style": "primary",
+              "value": "R$ 14,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1791212130065_1",
+              "name": "Piano Mensile + Bonus 🎁",
+              "style": "primary",
+              "value": "R$ 29,80",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "monthly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1791212130065_2",
+              "name": "Contenuti Esclusivi - Annuale⭐",
+              "style": "danger",
+              "value": "R$ 48,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "yearly",
+              "interval_count": 1
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "gatewayChoice": "stripe",
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o aplicativo do seu banco.\n2️⃣ Selecione a opção \"Pagar\" ou \"PIX\".\n3️⃣ Escolha \"PIX Copia e Cola\".\n4️⃣ Cole a chave que está abaixo e finalize o pagamento com segurança.\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "stripeCurrencies": [
+            "EUR"
+          ],
+          "showDiscountBadge": false
+        }
+      },
+      {
+        "id": "payment-1791176329266-gwyv",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "gatewayChoice",
+          "paymentMessages",
+          "stripeCurrencies",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1789960997263
+          },
+          "plans": [
+            {
+              "id": "plan_1791212733463_0",
+              "name": "7-Day VIP Experience",
+              "style": "primary",
+              "value": "R$ 14,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1791212733463_1",
+              "name": "Monthly Plan + Bonus 🎁",
+              "style": "primary",
+              "value": "R$ 29,80",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "monthly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1791212733463_2",
+              "name": "Access to Exclusive Content 🔥",
+              "style": "danger",
+              "value": "R$ 48,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "yearly",
+              "interval_count": 1
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "gatewayChoice": "stripe",
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o aplicativo do seu banco.\n2️⃣ Selecione a opção \"Pagar\" ou \"PIX\".\n3️⃣ Escolha \"PIX Copia e Cola\".\n4️⃣ Cole a chave que está abaixo e finalize o pagamento com segurança.\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "stripeCurrencies": [
+            "USD"
+          ],
+          "showDiscountBadge": false
+        }
+      }
+    ],
+    "delivers": [
+      {
+        "id": "delivery-1791319974745-u1az",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso I Dani Close - Preview💋🔥🔞",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791320086708
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1004417552824",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_group",
+          "deliveryMessage": "🎉 Congratulazioni per l'acquisto: sei a un passo dal diventare ancora più VICINO A ME 👀!\r\n\r\nManca solo un passo per accedere al gruppo che contiene tutti i contenuti.\r\nMa prima, per tutelare la tua privacy, clicca sul link qui sotto per accedere al gruppo."
+        }
+      },
+      {
+        "id": "delivery-1791320549373-621k",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso I Dani Close - Preview💋🔥🔞",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791320086708
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1004417552824",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_group",
+          "deliveryMessage": "🎉 Congratulazioni per l'acquisto: sei a un passo dal diventare ancora più VICINO A ME 👀!\r\n\r\nManca solo un passo per accedere al gruppo che contiene tutti i contenuti.\r\nMa prima, per tutelare la tua privacy, clicca sul link qui sotto per accedere al gruppo."
+        }
+      },
+      {
+        "id": "delivery-1791320549374-qqm8",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso Daily Bruna |Preview💋🔥",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791320086708
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1003869333546",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_channel",
+          "deliveryMessage": "🎉 Parabéns pela compra agora voce esta um passo de ficar mais PERTINHO DE MIM👀! \r\n\r\nVocê está um passo de ter acesso ao seu grupo com todos os conteúdos. \r\nMas antes para tua privacidade clique no link abaixo para ter acesso ao grupo"
+        }
+      },
+      {
+        "id": "delivery-1791320549375-at9l",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso Daily Bruna |Preview💋🔥",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791320086708
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1003869333546",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_channel",
+          "deliveryMessage": "🎉 Parabéns pela compra agora voce esta um passo de ficar mais PERTINHO DE MIM👀! \r\n\r\nVocê está um passo de ter acesso ao seu grupo com todos os conteúdos. \r\nMas antes para tua privacidade clique no link abaixo para ter acesso ao grupo"
+        }
+      },
+      {
+        "id": "delivery-1791344437210-xqsg",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso I Dani Close - Preview💋🔥🔞",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791320086708
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1004417552824",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_group",
+          "deliveryMessage": "🎉 Congratulations on your purchase—you're now just one step away from getting even CLOSER TO ME 👀!\r\n\r\nYou're one step away from accessing the group containing all the content.\r\nBut first, for the sake of your privacy, please click the link below to access the group."
+        }
+      },
+      {
+        "id": "delivery-1791344437211-guxl",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso I Dani Close - Preview💋🔥🔞",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791320086708
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1004417552824",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_group",
+          "deliveryMessage": "🎉 Congratulations on your purchase—you're now just one step away from getting even CLOSER TO ME 👀!\r\n\r\nYou're one step away from accessing the group containing all the content.\r\nBut first, for the sake of your privacy, please click the link below to access the group."
+        }
+      }
+    ]
+  },
+  {
+    "id": 604,
+    "name": "Acesso VIP | SECRETS 🔥",
+    "bot_id": 504,
+    "nodeCount": 13,
+    "nodeTypes": [
+      "start",
+      "message",
+      "payment",
+      "delivery"
+    ],
+    "links": [],
+    "payments": [
+      {
+        "id": "payment-1790293520965-0bqb",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "humanizedMode",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1790327712327
+          },
+          "plans": [
+            {
+              "id": "plan_1",
+              "name": "🔥 ENTRAR NO VIP – R$ 15,90",
+              "value": "R$ 15,90",
+              "_touched": true,
+              "description": null,
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "humanizedMode": false,
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o app do seu banco\n2️⃣ Escolha pagar via PIX\n3️⃣ Escaneie o QR Code acima ou use o código abaixo\n4️⃣ Confirme o pagamento\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      },
+      {
+        "id": "payment-1790792826152-rtld",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1790327712327
+          },
+          "plans": [
+            {
+              "id": "plan_1790792987899_0",
+              "name": "🔥 ENTRAR NO VIP – R$ 25,90",
+              "value": "R$ 25,90",
+              "_touched": true,
+              "description": null,
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o app do seu banco\n2️⃣ Escolha pagar via PIX\n3️⃣ Escaneie o QR Code acima ou use o código abaixo\n4️⃣ Confirme o pagamento\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      },
+      {
+        "id": "payment-1791330165329-j3i4",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "gatewayChoice",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791331239315
+          },
+          "plans": [
+            {
+              "id": "plan_1",
+              "name": "QUERO VER COMPLETO 🔥",
+              "value": "R$ 15,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_1791331536643",
+              "name": "SECRETS VIP  🔞🔥",
+              "value": "R$ 25,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "gatewayChoice": "omegapay",
+          "paymentMessages": {
+            "mainMsg": "💳 PIX - Pagamento\n\nPlano: {plan_name}\nValor: {amount}\n\n🧾 Como pagar:\n1️⃣ Abra o app do seu banco\n2️⃣ Escolha pagar via PIX\n3️⃣ Escaneie o QR Code acima ou use o código abaixo\n4️⃣ Confirme o pagamento\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      }
+    ],
+    "delivers": [
+      {
+        "id": "delivery-1791330165330-3e23",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso VIP | SECRETS EXCLUSIVO 🔥",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791331740250
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1004314838843",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_channel",
+          "deliveryMessage": null
+        }
+      }
+    ]
+  },
+  {
+    "id": 605,
+    "name": "Acesso | Bruna Close - EXCLUSIVO 🔥",
+    "bot_id": 505,
+    "nodeCount": 13,
+    "nodeTypes": [
+      "start",
+      "message",
+      "payment",
+      "delivery"
+    ],
+    "links": [],
+    "payments": [
+      {
+        "id": "payment_mwdwf2o4",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "humanizedMode",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1790327712327
+          },
+          "plans": [
+            {
+              "id": "plan_mwdwf2o5",
+              "name": "🔥 ENTRAR NO VIP – R$ 15,90",
+              "value": "R$ 15,90",
+              "_touched": true,
+              "description": null,
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "humanizedMode": false,
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o app do seu banco\n2️⃣ Escolha pagar via PIX\n3️⃣ Escaneie o QR Code acima ou use o código abaixo\n4️⃣ Confirme o pagamento\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      },
+      {
+        "id": "payment_mwdwf2oa",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1790327712327
+          },
+          "plans": [
+            {
+              "id": "plan_mwdwf2ob",
+              "name": "🔥 ENTRAR NO VIP – R$ 25,90",
+              "value": "R$ 25,90",
+              "_touched": true,
+              "description": null,
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "paymentMessages": {
+            "mainMsg": "🧾 Como pagar:\n\n1️⃣ Abra o app do seu banco\n2️⃣ Escolha pagar via PIX\n3️⃣ Escaneie o QR Code acima ou use o código abaixo\n4️⃣ Confirme o pagamento\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      },
+      {
+        "id": "payment_mwdwf2oh",
+        "keys": [
+          "_meta",
+          "plans",
+          "extras",
+          "gateway",
+          "messages",
+          "showQrCode",
+          "mediaFileId",
+          "socialProof",
+          "gatewayChoice",
+          "paymentMessages",
+          "showDiscountBadge"
+        ],
+        "data": {
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791331239315
+          },
+          "plans": [
+            {
+              "id": "plan_mwdwf2oi",
+              "name": "QUERO VER COMPLETO 🔥",
+              "value": "R$ 39,90",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            },
+            {
+              "id": "plan_mwdwf2oj",
+              "name": "SECRETS EXCLUSIVO 🔥",
+              "value": "R$ 49,80",
+              "_touched": true,
+              "description": null,
+              "billing_type": "subscription",
+              "discountType": "none",
+              "_touchedValue": true,
+              "discountValue": null,
+              "interval_type": "weekly",
+              "interval_count": 1
+            }
+          ],
+          "extras": [],
+          "gateway": "auto",
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "showQrCode": false,
+          "mediaFileId": null,
+          "socialProof": {
+            "enabled": false,
+            "messages": [
+              {
+                "id": 1,
+                "text": null
+              },
+              {
+                "id": 2,
+                "text": null
+              },
+              {
+                "id": 3,
+                "text": null
+              },
+              {
+                "id": 4,
+                "text": null
+              },
+              {
+                "id": 5,
+                "text": null
+              }
+            ]
+          },
+          "gatewayChoice": "omegapay",
+          "paymentMessages": {
+            "mainMsg": "💳 PIX - Pagamento\n\nPlano: {plan_name}\nValor: {amount}\n\n🧾 Como pagar:\n1️⃣ Abra o app do seu banco\n2️⃣ Escolha pagar via PIX\n3️⃣ Escaneie o QR Code acima ou use o código abaixo\n4️⃣ Confirme o pagamento\n\n⏰ Este código expira em {expires_in}",
+            "pixCodeMsg": "📋 Código PIX (Copia e Cola):\n\n{pix_code}",
+            "useDefault": false,
+            "preparationMsg": "⏳ Aguarde um momento enquanto preparamos seu pagamento...",
+            "verificationMsg": "✅ Após efetuar o pagamento, clique no botão abaixo para verificar o status:",
+            "verifyButtonText": "🔎 Verificar Pagamento"
+          },
+          "showDiscountBadge": false
+        }
+      }
+    ],
+    "delivers": [
+      {
+        "id": "delivery_mwdwf2ok",
+        "type": "delivery",
+        "keys": [
+          "name",
+          "_meta",
+          "messages",
+          "accessType",
+          "inviteLink",
+          "telegramId",
+          "deliveryUrl",
+          "mediaFileId",
+          "deliveryType",
+          "deliveryMessage"
+        ],
+        "data": {
+          "name": "Acesso VIP |  EXCLUSIVO 🔥",
+          "_meta": {
+            "version": 1,
+            "createdAt": 1791331740250
+          },
+          "messages": [
+            {
+              "id": "msg_0",
+              "text": null
+            }
+          ],
+          "accessType": "weekly",
+          "inviteLink": null,
+          "telegramId": "-1004469932342",
+          "deliveryUrl": null,
+          "mediaFileId": null,
+          "deliveryType": "telegram_channel",
+          "deliveryMessage": null
+        }
+      }
+    ]
+  }
+]

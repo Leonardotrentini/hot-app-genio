@@ -4,8 +4,11 @@ import bcrypt from "bcryptjs";
 const prisma = new PrismaClient();
 
 async function main() {
-  const email = process.env.ADMIN_EMAIL || "admin@local.dev";
-  const password = process.env.ADMIN_PASSWORD || "admin123";
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password || password.length < 8) {
+    throw new Error("Defina ADMIN_EMAIL e ADMIN_PASSWORD forte (mín. 8) no .env");
+  }
   const passwordHash = await bcrypt.hash(password, 10);
 
   await prisma.user.upsert({
@@ -17,7 +20,7 @@ async function main() {
   await prisma.paymentSettings.upsert({
     where: { id: "default" },
     update: {},
-    create: { id: "default", mockPayments: true },
+    create: { id: "default", mockPayments: false },
   });
 
   await prisma.pixSettings.upsert({
@@ -36,8 +39,8 @@ async function main() {
     });
   }
 
-  console.log(`Admin pronto: ${email} / ${password}`);
-  console.log("Pagamentos em modo MOCK (AmploPay). Configure em Pagamentos.");
+  console.log(`Admin pronto: ${email}`);
+  console.log("PaymentSettings default com mockPayments=false.");
 }
 
 main()

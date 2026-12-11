@@ -1,8 +1,15 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 
 function keyBytes() {
-  const raw = process.env.ENCRYPTION_KEY || "0123456789abcdef0123456789abcdef";
-  return createHash("sha256").update(raw).digest();
+  const raw = process.env.ENCRYPTION_KEY || "";
+  if (process.env.NODE_ENV === "production") {
+    if (!raw || raw.length < 16) {
+      throw new Error("ENCRYPTION_KEY obrigatória em produção");
+    }
+  }
+  return createHash("sha256")
+    .update(raw || "0123456789abcdef0123456789abcdef")
+    .digest();
 }
 
 export function encrypt(plain: string): string {

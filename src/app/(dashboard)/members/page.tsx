@@ -13,8 +13,8 @@ type Member = {
   telegramUsername: string | null;
   status: string;
   expiresAt: string;
-  channel: { title: string };
-  bot: { name: string };
+  channel: { id: string; title: string; botId: string };
+  bot: { id: string; name: string };
   plan: { name: string } | null;
 };
 
@@ -85,6 +85,30 @@ export default function MembersPage() {
   async function revoke(id: string) {
     if (!confirm("Revogar e kickar do canal?")) return;
     await fetch(`/api/members/${id}`, { method: "DELETE" });
+    load();
+  }
+
+  async function move(id: string, botId: string, currentChannelId: string) {
+    const options = channels.filter((c) => c.botId === botId && c.id !== currentChannelId);
+    if (!options.length) {
+      setMsg("Não há outro canal deste bot para mover.");
+      return;
+    }
+    const labels = options.map((c, i) => `${i + 1}) ${c.title}`).join("\n");
+    const pick = prompt(`Mover para qual canal?\n${labels}\nDigite o número:`);
+    const idx = Number(pick) - 1;
+    if (!options[idx]) return;
+    const res = await fetch(`/api/members/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetChannelId: options[idx].id, kickFromOld: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg(data.error || "Falha ao mover");
+      return;
+    }
+    setMsg(`Movido para ${options[idx].title}`);
     load();
   }
 
@@ -205,9 +229,17 @@ export default function MembersPage() {
                   </div>
                 </div>
                 {m.status === "active" ? (
-                  <Button variant="danger" onClick={() => revoke(m.id)}>
-                    Revogar
-                  </Button>
+                  <div className="flex flex-col gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={() => move(m.id, m.bot.id, m.channel.id)}
+                    >
+                      Mover
+                    </Button>
+                    <Button variant="danger" onClick={() => revoke(m.id)}>
+                      Revogar
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             </Card>

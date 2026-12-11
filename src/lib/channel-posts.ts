@@ -1,19 +1,51 @@
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
 
+/** Transforma @bot em link clicável que abre o bot com /start */
+export function ensureBotStartMention(message: string, botUsername: string | null | undefined) {
+  const text = message || "";
+  const u = (botUsername || "").replace(/^@/, "").trim();
+  if (!text || !u) return text;
+  if (text.includes(`t.me/${u}`)) return text;
+  const link = `<a href="https://t.me/${u}?start=previa">@${u}</a>`;
+  return text.replace(new RegExp(`@${u}\\b`, "gi"), link);
+}
+
 export async function publishChannelPost(postId: string) {
+  const claimed = await prisma.channelPost.updateMany({
+    where: { id: postId, status: { in: ["scheduled", "draft"] } },
+    data: { status: "processing" },
+  });
+  if (claimed.count === 0) {
+    const existing = await prisma.channelPost.findUnique({ where: { id: postId } });
+    if (existing?.status === "sent") return existing;
+    throw new Error("Post já em processamento ou inválido");
+  }
+
   const post = await prisma.channelPost.findUnique({
     where: { id: postId },
     include: { bot: true, channel: true },
   });
   if (!post) throw new Error("Post não encontrado");
+  if (post.channel.botId !== post.botId) {
+    await prisma.channelPost.update({
+      where: { id: postId },
+      data: { status: "failed", error: "Bot/canal incompatíveis" },
+    });
+    throw new Error("Bot/canal incompatíveis");
+  }
   if (post.channel.chatId.startsWith("pending:")) {
+    await prisma.channelPost.update({
+      where: { id: postId },
+      data: { status: "failed", error: "Canal sem Chat ID real" },
+    });
     throw new Error("Canal sem Chat ID real");
   }
 
   const tg = createTelegramClient(post.bot.tokenEnc);
   const chatId = post.channel.chatId;
-  const caption = post.message || undefined;
+  const message = ensureBotStartMention(post.message || "", post.bot.username);
+  const caption = message || undefined;
 
   try {
     if (post.mediaType === "photo" && post.mediaUrl) {
@@ -32,8 +64,8 @@ export async function publishChannelPost(postId: string) {
         parse_mode: "HTML",
       });
     } else {
-      if (!post.message) throw new Error("Mensagem vazia");
-      await tg.api.sendMessage(chatId, post.message, {
+      if (!message) throw new Error("Mensagem vazia");
+      await tg.api.sendMessage(chatId, message, {
         parse_mode: "HTML",
         link_preview_options: { is_disabled: false },
       });
@@ -61,6 +93,7 @@ export async function processDueChannelPosts(limit = 20) {
     },
     orderBy: { scheduledAt: "asc" },
     take: limit,
+    select: { id: true },
   });
 
   let sent = 0;

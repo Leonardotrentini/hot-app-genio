@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/expire-memberships",
-      "schedule": "*/15 * * * *"
+      "schedule": "*/5 * * * *"
     }
   ]
 }

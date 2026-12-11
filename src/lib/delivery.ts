@@ -2,6 +2,26 @@ import { prisma } from "./prisma";
 import { grantMembership } from "./memberships";
 import { createChannelInvite, createTelegramClient, kickMember } from "./telegram";
 
+function parseExtraChannelIds(raw: string | null | undefined): string[] {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === "string" && id.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function planDeliveryChannelIds(plan: {
+  channelId: string | null;
+  extraChannelIdsJson?: string | null;
+}): string[] {
+  const ids = [plan.channelId, ...parseExtraChannelIds(plan.extraChannelIdsJson)].filter(
+    (id): id is string => Boolean(id),
+  );
+  return [...new Set(ids)];
+}
+
 export async function deliverPlanAccess(input: {
   botId: string;
   planId: string;
@@ -28,62 +48,101 @@ export async function deliverPlanAccess(input: {
     return { type: "message" };
   }
 
-  if (!plan.channelId || !plan.channel) {
+  const channelIds = planDeliveryChannelIds(plan);
+  if (channelIds.length === 0) {
     await tg.api.sendMessage(chatId, `Pagamento confirmado: ${plan.name}. Configure o canal do plano.`);
     return { type: "none" };
   }
 
-  if (plan.channel.chatId.startsWith("pending:")) {
+  const channels = await prisma.channel.findMany({
+    where: { id: { in: channelIds }, botId: bot.id },
+  });
+  const byId = new Map(channels.map((c) => [c.id, c]));
+
+  const delivered: Array<{
+    channelId: string;
+    membershipId: string;
+    url: string;
+    title: string;
+  }> = [];
+  const skipped: Array<{ channelId: string; reason: string }> = [];
+
+  for (const id of channelIds) {
+    const channel = byId.get(id);
+    if (!channel) {
+      skipped.push({ channelId: id, reason: "Canal não encontrado neste bot" });
+      continue;
+    }
+    if (channel.chatId.startsWith("pending:")) {
+      skipped.push({ channelId: id, reason: "Canal sem Chat ID real" });
+      continue;
+    }
+
+    const membership = await grantMembership({
+      botId: bot.id,
+      channelId: channel.id,
+      planId: plan.id,
+      telegramUserId: input.telegramUserId,
+      telegramUsername: input.telegramUsername,
+      durationDays: plan.durationDays || 3650,
+    });
+
+    try {
+      await tg.api.unbanChatMember(channel.chatId, chatId);
+    } catch {
+      // ignore
+    }
+
+    const link = await createChannelInvite(bot.tokenEnc, channel.chatId, {
+      name: `plan-${plan.id.slice(0, 6)}-${channel.id.slice(0, 4)}-${Date.now().toString().slice(-4)}`,
+      memberLimit: 1,
+      expireDate: Math.floor(Date.now() / 1000) + 24 * 3600,
+    });
+
+    await prisma.inviteLink.create({
+      data: {
+        channelId: channel.id,
+        planId: plan.id,
+        inviteUrl: link.invite_link,
+        memberLimit: 1,
+        expireDate: new Date(Date.now() + 24 * 3600 * 1000),
+      },
+    });
+
+    delivered.push({
+      channelId: channel.id,
+      membershipId: membership.id,
+      url: link.invite_link,
+      title: channel.title,
+    });
+  }
+
+  if (delivered.length === 0) {
+    const reason = skipped.map((s) => s.reason).join("; ") || "Nenhum canal válido";
     await tg.api.sendMessage(
       chatId,
-      `Pagamento confirmado: ${plan.name}. Canal ainda não vinculado (Chat ID pendente).`,
+      `Pagamento confirmado: ${plan.name}. Não foi possível liberar o canal: ${reason}`,
     );
-    return { type: "none" };
+    return { type: "none", skipped };
   }
 
-  const membership = await grantMembership({
-    botId: bot.id,
-    channelId: plan.channelId,
-    planId: plan.id,
-    telegramUserId: input.telegramUserId,
-    telegramUsername: input.telegramUsername,
-    durationDays: plan.durationDays || 3650,
-  });
-
-  // tenta liberar bloqueio anterior
-  try {
-    await tg.api.unbanChatMember(plan.channel.chatId, chatId);
-  } catch {
-    // ignore
-  }
-
-  const link = await createChannelInvite(bot.tokenEnc, plan.channel.chatId, {
-    name: `plan-${plan.id.slice(0, 6)}-${Date.now().toString().slice(-4)}`,
-    memberLimit: 1,
-    expireDate: Math.floor(Date.now() / 1000) + 24 * 3600,
-  });
-
-  await prisma.inviteLink.create({
-    data: {
-      channelId: plan.channelId,
-      planId: plan.id,
-      inviteUrl: link.invite_link,
-      memberLimit: 1,
-      expireDate: new Date(Date.now() + 24 * 3600 * 1000),
-    },
-  });
+  const linksBlock = delivered
+    .map((d) => `• <b>${d.title}</b>\n${d.url}`)
+    .join("\n\n");
 
   await tg.api.sendMessage(
     chatId,
     plan.deliveryMessage ||
-      `Pagamento aprovado! ✅\nPlano: <b>${plan.name}</b>\n\nEntre no canal (entregável):\n${link.invite_link}`,
+      `Pagamento aprovado! ✅\nPlano: <b>${plan.name}</b>\n\nEntre no(s) canal(is) entregável(is):\n\n${linksBlock}`,
     { parse_mode: "HTML" },
   );
 
   return {
     type: plan.accessMethod === "invite_link" ? "invite" : "auto_invite",
-    membershipId: membership.id,
-    url: link.invite_link,
+    membershipIds: delivered.map((d) => d.membershipId),
+    urls: delivered.map((d) => d.url),
+    delivered,
+    skipped,
   };
 }
 
@@ -98,13 +157,15 @@ export async function notifySale(botId: string, text: string) {
   }
   if (bot.externalWebhookUrl) {
     try {
-      await fetch(bot.externalWebhookUrl, {
+      const { assertSafeExternalUrl } = await import("./security");
+      const safeUrl = assertSafeExternalUrl(bot.externalWebhookUrl);
+      await fetch(safeUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ event: "sale", text, botId }),
       });
     } catch {
-      // ignore
+      // ignore invalid/unsafe URL
     }
   }
 }

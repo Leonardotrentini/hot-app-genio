@@ -25,8 +25,11 @@ async function loadKeys(): Promise<GatewayKeys> {
   const cfg = await prisma.paymentSettings.upsert({
     where: { id: "default" },
     update: {},
-    create: { id: "default", mockPayments: true },
+    create: { id: "default", mockPayments: false },
   });
+  if (process.env.NODE_ENV === "production" && cfg.mockPayments) {
+    console.warn("[amplopay] mockPayments=true em produção — cobranças reais desabilitadas");
+  }
 
   let publicKey = cfg.amplopayPublicKey || process.env.AMPLOPAY_PUBLIC_KEY || "";
   let secretKey = "";
@@ -117,8 +120,11 @@ export async function createPixCharge(input: {
 
   const hasKeys = Boolean(keys.publicKey && keys.secretKey);
   if (!hasKeys || keys.mockPayments) {
+    if (process.env.NODE_ENV === "production" && keys.mockPayments) {
+      throw new Error("Pagamentos mock bloqueados em produção. Desative mock em Pagamentos.");
+    }
     const id = `mock_${randomBytes(8).toString("hex")}`;
-    const copyPaste = `00020126MOCKAMPLOPAY${input.amountCents}ID${id}`;
+    const copyPaste = `00020126MOCKAMPLOPAY${safeCents}ID${id}`;
     return {
       id,
       identifier,

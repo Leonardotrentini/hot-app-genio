@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { deleteBotWebhook, getWebhookInfo, setBotWebhook } from "@/lib/telegram";
+import { botFlowSchema, parseBotFlow, seedFlowFromBot } from "@/lib/bot-flow";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,13 +17,23 @@ const patchSchema = z.object({
   externalWebhookUrl: z.string().nullable().optional(),
   ignoreRepeatedStart: z.boolean().optional(),
   mode: z.enum(["guided", "flow"]).optional(),
+  flowGraph: z.union([z.string(), botFlowSchema]).optional().nullable(),
 });
 
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const bot = await prisma.bot.findUnique({
     where: { id },
-    include: { channels: true, _count: { select: { memberships: true } } },
+    include: {
+      channels: true,
+      automations: { orderBy: { updatedAt: "desc" } },
+      plans: {
+        where: { isActive: true },
+        orderBy: { priceCents: "asc" },
+        include: { channel: { select: { id: true, title: true } } },
+      },
+      _count: { select: { memberships: true } },
+    },
   });
   if (!bot) return NextResponse.json({ error: "Bot não encontrado" }, { status: 404 });
 
@@ -33,14 +44,50 @@ export async function GET(_req: Request, ctx: Ctx) {
     webhook = null;
   }
 
+  const plans = bot.plans.map((p) => ({
+    id: p.id,
+    name: p.name,
+    priceCents: p.priceCents,
+    durationDays: p.durationDays,
+    channelTitle: p.channel?.title || null,
+  }));
+
+  let flow = parseBotFlow(bot.flowGraph);
+  if (!flow) {
+    const activeAuto = bot.automations.find((a) => a.isActive) || bot.automations[0];
+    flow = seedFlowFromBot({
+      startMessage: activeAuto?.startMessage || bot.startMessage,
+      ctaText: activeAuto?.ctaText || bot.ctaText,
+      ctaEnabled: bot.ctaEnabled,
+      planIds: plans.map((p) => p.id),
+    });
+  }
+
   return NextResponse.json({
     id: bot.id,
     name: bot.name,
     username: bot.username,
     isActive: bot.isActive,
     startMessage: bot.startMessage,
+    ctaEnabled: bot.ctaEnabled,
+    ctaText: bot.ctaText,
+    mode: bot.mode,
+    flowGraph: bot.flowGraph,
+    flow,
     channels: bot.channels,
     memberships: bot._count.memberships,
+    automations: bot.automations.map((a) => ({
+      id: a.id,
+      name: a.name,
+      syntrexId: a.syntrexId,
+      isActive: a.isActive,
+      triggerType: a.triggerType,
+      executions: a.executions,
+      startMessage: a.startMessage,
+      ctaText: a.ctaText,
+      updatedAt: a.updatedAt,
+    })),
+    plans,
     webhook,
   });
 }
@@ -55,10 +102,18 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const bot = await prisma.bot.findUnique({ where: { id } });
   if (!bot) return NextResponse.json({ error: "Bot não encontrado" }, { status: 404 });
 
-  const { registerWebhook: _rw, ...data } = parsed.data;
+  const { registerWebhook: _rw, flowGraph, ...rest } = parsed.data;
+  let flowGraphStr: string | undefined | null = undefined;
+  if (flowGraph === null) flowGraphStr = null;
+  else if (typeof flowGraph === "string") flowGraphStr = flowGraph;
+  else if (flowGraph) flowGraphStr = JSON.stringify(flowGraph);
+
   const updated = await prisma.bot.update({
     where: { id },
-    data,
+    data: {
+      ...rest,
+      ...(flowGraph !== undefined ? { flowGraph: flowGraphStr } : {}),
+    },
   });
 
   const appUrl = process.env.APP_URL || "http://localhost:3000";
@@ -83,6 +138,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
     name: updated.name,
     isActive: updated.isActive,
     startMessage: updated.startMessage,
+    ctaEnabled: updated.ctaEnabled,
+    ctaText: updated.ctaText,
+    mode: updated.mode,
+    flowGraph: updated.flowGraph,
   });
 }
 

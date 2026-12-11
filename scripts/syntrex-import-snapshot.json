@@ -1,0 +1,59 @@
+{
+  "source": "syntrex",
+  "account": { "id": 615, "name": "Bruna Valente", "username": "brunavalente" },
+  "bots": [
+    { "syntrexId": 501, "name": "Brunavalent🎀", "username": "brunavalentbot" },
+    { "syntrexId": 504, "name": "Bruna |Acesso VIP 🔞", "username": "brunavalent_bot" },
+    { "syntrexId": 505, "name": "Bruna | Acesso Exclusivo🔥", "username": "brunavalenbot" }
+  ],
+  "automations": [
+    {
+      "syntrexId": 603,
+      "botSyntrexId": 501,
+      "name": "Acesso |Fluxo BRUNA  FRONT 🎀",
+      "trigger": "start",
+      "startMessage": "<b>Sua Nifetinha favorita chegou. 🎀🔥</b>\nVocê ainda não viu o meu lado mais perigoso… 👀\n\nAqui eu mostro o que não posso mostrar lá fora: <b>conteúdos exclusivos, momentos bem íntimos e muita provocação</b>.\n\nToque abaixo e entre agora.",
+      "ctaText": "VER TUDINHO AGORA MESMO! 😈",
+      "plans": [
+        { "name": "7 Dias fazendo Você Gozar 😈", "priceCents": 1990, "durationDays": 7, "billingType": "subscription", "billingCycle": "weekly" },
+        { "name": "PLANO MENSAL + BÔNUS 🎁", "priceCents": 3480, "durationDays": 30, "billingType": "subscription", "billingCycle": "monthly" },
+        { "name": "CONTEÚDOS  EXCLUSIVO 🔥", "priceCents": 6490, "durationDays": 365, "billingType": "subscription", "billingCycle": "yearly" }
+      ],
+      "orderBump": { "name": "Promoção", "priceCents": 890 },
+      "downsellPct": 15,
+      "localeVariants": ["pt", "it", "en"]
+    },
+    {
+      "syntrexId": 604,
+      "botSyntrexId": 504,
+      "name": "Acesso VIP | SECRETS 🔥",
+      "trigger": "start",
+      "startMessage": "me arrumando p ir almoçar... vou sem sutiã e vou mostrar lá no VIP PRO o que vou fazer no banheiro do restaurante...🙈😊",
+      "ctaText": "🔥 QUERO VER MAIS – R$ 15,90",
+      "plans": [
+        { "name": "🔥 ENTRAR NO VIP – R$ 15,90", "priceCents": 1590, "durationDays": 7, "billingType": "one_time" },
+        { "name": "🔥 ENTRAR NO VIP – R$ 25,90", "priceCents": 2590, "durationDays": 7, "billingType": "one_time" },
+        { "name": "QUERO VER COMPLETO 🔥", "priceCents": 1590, "durationDays": 7, "billingType": "subscription", "billingCycle": "weekly" },
+        { "name": "SECRETS VIP  🔞🔥", "priceCents": 2590, "durationDays": 7, "billingType": "subscription", "billingCycle": "weekly" }
+      ],
+      "orderBump": null,
+      "downsellPct": 10
+    },
+    {
+      "syntrexId": 605,
+      "botSyntrexId": 505,
+      "name": "Acesso | Bruna Close - EXCLUSIVO 🔥",
+      "trigger": "start",
+      "startMessage": "me arrumando p ir almoçar... vou sem sutiã e vou mostrar lá no VIP PRO o que vou fazer no banheiro do restaurante...🙈😊",
+      "ctaText": "🔥 QUERO VER MAIS – R$ 15,90",
+      "plans": [
+        { "name": "🔥 ENTRAR NO VIP – R$ 15,90", "priceCents": 1590, "durationDays": 7, "billingType": "one_time" },
+        { "name": "🔥 ENTRAR NO VIP – R$ 25,90", "priceCents": 2590, "durationDays": 7, "billingType": "one_time" },
+        { "name": "QUERO VER COMPLETO 🔥", "priceCents": 3990, "durationDays": 7, "billingType": "subscription", "billingCycle": "weekly" },
+        { "name": "SECRETS EXCLUSIVO 🔥", "priceCents": 4980, "durationDays": 7, "billingType": "subscription", "billingCycle": "weekly" }
+      ],
+      "orderBump": null,
+      "downsellPct": 10
+    }
+  ]
+}

@@ -6,7 +6,13 @@ import { prisma } from "./prisma";
 const COOKIE = "fh_session";
 
 function secret() {
-  return new TextEncoder().encode(process.env.AUTH_SECRET || "dev-secret");
+  const raw = process.env.AUTH_SECRET || "";
+  if (process.env.NODE_ENV === "production") {
+    if (!raw || raw.length < 24 || raw.includes("change-me") || raw === "dev-secret") {
+      throw new Error("AUTH_SECRET inválido em produção");
+    }
+  }
+  return new TextEncoder().encode(raw || "dev-secret-local-only");
 }
 
 export async function hashPassword(password: string) {

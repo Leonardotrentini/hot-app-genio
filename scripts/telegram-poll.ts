@@ -105,16 +105,18 @@ async function main() {
       try {
         const { processDueFollowUps } = await import("../src/lib/followups");
         const { processDueChannelPosts } = await import("../src/lib/channel-posts");
+        const { processDueMailings } = await import("../src/lib/mailings");
         const { expirePendingOrdersAndDownsell } = await import("../src/lib/funnel");
         const { expireDueMemberships } = await import("../src/lib/memberships");
-        const [f, p, o, m] = await Promise.all([
+        const [f, p, o, m, mail] = await Promise.all([
           processDueFollowUps(),
           processDueChannelPosts(),
           expirePendingOrdersAndDownsell(),
           expireDueMemberships(),
+          processDueMailings(),
         ]);
-        if (f.sent || p.sent || o.expired || m.processed) {
-          console.log("jobs:", { followUps: f, posts: p, orders: o, memberships: m });
+        if (f.sent || p.sent || o.expired || m.processed || mail.sent) {
+          console.log("jobs:", { followUps: f, posts: p, orders: o, memberships: m, mailings: mail });
         }
       } catch (e) {
         console.warn("jobs locais:", e instanceof Error ? e.message : e);

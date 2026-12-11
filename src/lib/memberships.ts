@@ -1,6 +1,6 @@
 import { addDays } from "date-fns";
 import { prisma } from "./prisma";
-import { kickMember } from "./telegram";
+import { createChannelInvite, createTelegramClient, kickMember } from "./telegram";
 
 export async function grantMembership(input: {
   botId: string;
@@ -10,7 +10,11 @@ export async function grantMembership(input: {
   planId?: string | null;
   durationDays: number;
 }) {
-  const expiresAt = addDays(new Date(), input.durationDays);
+  const channel = await prisma.channel.findUnique({ where: { id: input.channelId } });
+  if (!channel || channel.botId !== input.botId) {
+    throw new Error("Canal inválido para este bot");
+  }
+
   const existing = await prisma.membership.findUnique({
     where: {
       botId_channelId_telegramUserId: {
@@ -21,20 +25,23 @@ export async function grantMembership(input: {
     },
   });
 
+  const now = new Date();
+  let expiresAt = addDays(now, input.durationDays);
+  if (existing?.status === "active" && existing.expiresAt > now) {
+    // renovação: soma duração ao tempo remanescente
+    expiresAt = addDays(existing.expiresAt, input.durationDays);
+  }
+
   if (existing) {
-    const keepExpires =
-      existing.status === "active" && existing.expiresAt > expiresAt
-        ? existing.expiresAt
-        : expiresAt;
     return prisma.membership.update({
       where: { id: existing.id },
       data: {
         planId: input.planId || existing.planId,
         telegramUsername: input.telegramUsername || existing.telegramUsername,
         status: "active",
-        expiresAt: keepExpires,
+        expiresAt,
         revokedAt: null,
-        startsAt: existing.status === "active" ? existing.startsAt : new Date(),
+        startsAt: existing.status === "active" ? existing.startsAt : now,
       },
     });
   }
@@ -52,6 +59,113 @@ export async function grantMembership(input: {
   });
 }
 
+export async function deliverMembershipInvite(membershipId: string) {
+  const membership = await prisma.membership.findUnique({
+    where: { id: membershipId },
+    include: { bot: true, channel: true, plan: true },
+  });
+  if (!membership) throw new Error("Membership não encontrada");
+  if (membership.channel.chatId.startsWith("pending:")) {
+    throw new Error("Canal ainda não vinculado");
+  }
+
+  const tg = createTelegramClient(membership.bot.tokenEnc);
+  const chatId = Number(membership.telegramUserId);
+  try {
+    await tg.api.unbanChatMember(membership.channel.chatId, chatId);
+  } catch {
+    // ignore
+  }
+
+  const link = await createChannelInvite(membership.bot.tokenEnc, membership.channel.chatId, {
+    name: `mbr-${membership.id.slice(0, 6)}-${Date.now().toString().slice(-4)}`,
+    memberLimit: 1,
+    expireDate: Math.floor(Date.now() / 1000) + 24 * 3600,
+  });
+
+  await prisma.inviteLink.create({
+    data: {
+      channelId: membership.channelId,
+      planId: membership.planId,
+      inviteUrl: link.invite_link,
+      memberLimit: 1,
+      expireDate: new Date(Date.now() + 24 * 3600 * 1000),
+    },
+  });
+
+  await tg.api.sendMessage(
+    chatId,
+    membership.plan?.deliveryMessage ||
+      `Acesso liberado ✅\nCanal: <b>${membership.channel.title}</b>\n\nEntre pelo link:\n${link.invite_link}`,
+    { parse_mode: "HTML" },
+  );
+
+  return { inviteUrl: link.invite_link };
+}
+
+export async function moveMembership(input: {
+  membershipId: string;
+  targetChannelId: string;
+  kickFromOld?: boolean;
+}) {
+  const current = await prisma.membership.findUnique({
+    where: { id: input.membershipId },
+    include: { bot: true, channel: true, plan: true },
+  });
+  if (!current) throw new Error("Membership não encontrada");
+  if (current.status !== "active") throw new Error("Só membros ativos podem ser movidos");
+
+  const target = await prisma.channel.findUnique({ where: { id: input.targetChannelId } });
+  if (!target || target.botId !== current.botId) {
+    throw new Error("Canal destino inválido para este bot");
+  }
+  if (target.id === current.channelId) throw new Error("Membro já está neste canal");
+
+  const remainingMs = current.expiresAt.getTime() - Date.now();
+  const durationDays = Math.max(1, Math.ceil(remainingMs / (24 * 3600 * 1000)));
+
+  const next = await grantMembership({
+    botId: current.botId,
+    channelId: target.id,
+    telegramUserId: current.telegramUserId,
+    telegramUsername: current.telegramUsername,
+    planId: current.planId,
+    durationDays,
+  });
+
+  // preserva expiração exata remanescente
+  const moved = await prisma.membership.update({
+    where: { id: next.id },
+    data: { expiresAt: current.expiresAt },
+  });
+
+  await deliverMembershipInvite(moved.id);
+
+  if (input.kickFromOld !== false) {
+    await revokeMembership(current.id, true);
+  } else {
+    await prisma.membership.update({
+      where: { id: current.id },
+      data: { status: "revoked", revokedAt: new Date() },
+    });
+  }
+
+  await prisma.auditLog.create({
+    data: {
+      botId: current.botId,
+      action: "membership.moved",
+      meta: JSON.stringify({
+        from: current.channelId,
+        to: target.id,
+        telegramUserId: current.telegramUserId,
+        membershipId: moved.id,
+      }),
+    },
+  });
+
+  return moved;
+}
+
 export async function revokeMembership(id: string, kick = true) {
   const membership = await prisma.membership.findUnique({
     where: { id },
@@ -59,6 +173,7 @@ export async function revokeMembership(id: string, kick = true) {
   });
   if (!membership) throw new Error("Membership não encontrada");
 
+  let kickOk = true;
   if (kick && membership.bot.isActive && !membership.channel.chatId.startsWith("pending:")) {
     try {
       await kickMember(
@@ -67,13 +182,15 @@ export async function revokeMembership(id: string, kick = true) {
         Number(membership.telegramUserId),
       );
     } catch {
-      // canal pode não permitir kick; ainda revogamos no banco
+      kickOk = false;
     }
   }
 
   return prisma.membership.update({
     where: { id },
-    data: { status: "revoked", revokedAt: new Date() },
+    data: kickOk
+      ? { status: "revoked", revokedAt: new Date() }
+      : { status: "revoke_pending", revokedAt: new Date() },
   });
 }
 
@@ -83,6 +200,7 @@ export async function expireDueMemberships() {
       OR: [
         { status: "active", expiresAt: { lte: new Date() } },
         { status: "expire_pending" },
+        { status: "revoke_pending" },
       ],
     },
     include: { bot: true, channel: true },
@@ -92,22 +210,40 @@ export async function expireDueMemberships() {
   let kicked = 0;
   let pendingKick = 0;
   for (const m of due) {
-    let kickOk = true;
-    if (m.bot.isActive && !m.channel.chatId.startsWith("pending:")) {
-      try {
-        await kickMember(m.bot.tokenEnc, m.channel.chatId, Number(m.telegramUserId));
-        kicked += 1;
-      } catch {
-        kickOk = false;
-        pendingKick += 1;
-      }
+    if (!m.bot.isActive || m.channel.chatId.startsWith("pending:")) {
+      await prisma.membership.update({
+        where: { id: m.id },
+        data: {
+          status: m.status === "revoke_pending" ? "revoke_pending" : "expire_pending",
+        },
+      });
+      pendingKick += 1;
+      continue;
     }
+
+    let kickOk = true;
+    try {
+      await kickMember(m.bot.tokenEnc, m.channel.chatId, Number(m.telegramUserId));
+      kicked += 1;
+    } catch {
+      kickOk = false;
+      pendingKick += 1;
+    }
+
+    const nextStatus = m.status === "revoke_pending" || m.status === "revoked"
+      ? kickOk
+        ? "revoked"
+        : "revoke_pending"
+      : kickOk
+        ? "expired"
+        : "expire_pending";
 
     await prisma.membership.update({
       where: { id: m.id },
-      data: kickOk
-        ? { status: "expired", revokedAt: new Date() }
-        : { status: "expire_pending" },
+      data: {
+        status: nextStatus,
+        revokedAt: kickOk ? new Date() : m.revokedAt,
+      },
     });
 
     await prisma.auditLog.create({

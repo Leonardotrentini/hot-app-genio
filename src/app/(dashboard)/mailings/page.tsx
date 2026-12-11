@@ -20,12 +20,8 @@ type Mailing = {
 
 const AUDIENCES = [
   ["all", "Todos os leads"],
-  ["non_buyers", "Não compraram"],
-  ["buyers", "Já compraram"],
-  ["recent", "Leads recentes (7d)"],
-  ["inactive", "Inativos (30d)"],
-  ["pix_unpaid", "PIX gerado sem pagar"],
-  ["vip_expired", "VIP expirado"],
+  ["customers", "Já compraram"],
+  ["active_members", "Membros ativos"],
 ];
 
 export default function MailingsPage() {
@@ -70,7 +66,8 @@ export default function MailingsPage() {
         durationDays: form.sendType === "recurring" ? form.durationDays : null,
         discountPct: form.discountPct || null,
         scheduleAt: form.scheduleAt || null,
-        status: form.scheduleAt ? "scheduled" : "active",
+        sendNow: !form.scheduleAt,
+        status: form.scheduleAt ? "scheduled" : "scheduled",
       }),
     });
     const data = await res.json();
@@ -78,14 +75,17 @@ export default function MailingsPage() {
       setMsg(data.error || "Erro");
       return;
     }
-    setMsg("Disparo criado");
+    setMsg(form.scheduleAt ? "Disparo agendado (horário de Brasília)" : "Disparo enfileirado para envio");
     setForm((f) => ({ ...f, name: "", message: "" }));
     load();
   }
 
   return (
     <div>
-      <PageHeader title="Disparos" subtitle="Campanhas para leads: único, agendado ou recorrente" />
+      <PageHeader
+        title="Disparos / Agenda"
+        subtitle="Programe envios do bot (horário de Brasília). Posts de canal ficam em Canais."
+      />
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <h2 className="mb-4 text-lg text-white">Novo disparo</h2>

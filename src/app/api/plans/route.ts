@@ -23,6 +23,7 @@ const schema = z.object({
   buttonColor: z.string().optional(),
   deliveryType: z.enum(["channel", "link", "message"]).default("channel"),
   channelId: z.string().optional().nullable(),
+  extraChannelIds: z.array(z.string()).optional(),
   accessMethod: z.enum(["auto_add", "invite_link"]).default("auto_add"),
   deliveryLink: z.string().optional().nullable(),
   deliveryMessage: z.string().optional().nullable(),
@@ -35,11 +36,12 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
   }
-  const { syncAmploPay: shouldSync = true, ...data } = parsed.data;
+  const { syncAmploPay: shouldSync = true, extraChannelIds, ...data } = parsed.data;
   let plan = await prisma.plan.create({
     data: {
       ...data,
       botId: data.botId || null,
+      extraChannelIdsJson: JSON.stringify(extraChannelIds || []),
       amplopayExternalId: undefined,
     },
   });

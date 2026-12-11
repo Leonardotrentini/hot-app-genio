@@ -13,7 +13,9 @@ const createSchema = z.object({
 export async function GET() {
   const bots = await prisma.bot.findMany({
     orderBy: { createdAt: "desc" },
-    include: { _count: { select: { channels: true, memberships: true } } },
+    include: {
+      _count: { select: { channels: true, memberships: true, automations: true } },
+    },
   });
   return NextResponse.json(
     bots.map((b) => ({
@@ -25,6 +27,7 @@ export async function GET() {
       startMessage: b.startMessage,
       channels: b._count.channels,
       memberships: b._count.memberships,
+      automations: b._count.automations,
       createdAt: b.createdAt,
     })),
   );

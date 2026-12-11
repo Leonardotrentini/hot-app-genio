@@ -3,6 +3,8 @@ import { expireDueMemberships } from "@/lib/memberships";
 import { expirePendingOrdersAndDownsell } from "@/lib/funnel";
 import { processDueChannelPosts } from "@/lib/channel-posts";
 import { processDueFollowUps } from "@/lib/followups";
+import { processDueMailings } from "@/lib/mailings";
+import { retryMissingDeliveries, syncPendingAmploPayPayments } from "@/lib/payment-sync";
 
 export async function GET(req: Request) {
   const auth = req.headers.get("authorization");
@@ -14,12 +16,26 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [memberships, orders, posts, followUps] = await Promise.all([
+  // Sync AmploPay primeiro para liberar canais na hora (sem clique no painel)
+  const amplopaySync = await syncPendingAmploPayPayments();
+  const deliveryRetry = await retryMissingDeliveries();
+
+  const [memberships, orders, posts, followUps, mailings] = await Promise.all([
     expireDueMemberships(),
     expirePendingOrdersAndDownsell(),
     processDueChannelPosts(),
     processDueFollowUps(),
+    processDueMailings(),
   ]);
 
-  return NextResponse.json({ ok: true, memberships, orders, posts, followUps });
+  return NextResponse.json({
+    ok: true,
+    amplopaySync,
+    deliveryRetry,
+    memberships,
+    orders,
+    posts,
+    followUps,
+    mailings,
+  });
 }

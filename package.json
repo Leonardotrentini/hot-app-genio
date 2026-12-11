@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.119.2",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",
     "grammy": "^1.48.0",

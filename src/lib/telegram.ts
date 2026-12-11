@@ -1,4 +1,4 @@
-import { Bot as GrammyBot, InlineKeyboard } from "grammy";
+import { Bot as GrammyBot, InlineKeyboard, InputFile } from "grammy";
 import { decrypt } from "./crypto";
 
 export function createTelegramClient(tokenEnc: string) {
@@ -21,9 +21,35 @@ export async function setBotWebhook(tokenEnc: string, url: string, secret: strin
       "channel_post",
       "callback_query",
       "chat_join_request",
+      "chat_member",
       "my_chat_member",
     ],
   });
+}
+
+/** Troca a foto do canal/grupo. O bot precisa ser admin com "Alterar dados do canal". */
+export async function setChannelPhoto(tokenEnc: string, chatId: string, jpeg: Uint8Array) {
+  const bot = createTelegramClient(tokenEnc);
+  await bot.api.setChatPhoto(chatId, new InputFile(jpeg, "photo.jpg"));
+}
+
+/** Troca a foto de perfil do próprio bot (precisa ser JPG). */
+export async function setBotProfilePhoto(tokenEnc: string, jpeg: Uint8Array) {
+  const bot = createTelegramClient(tokenEnc);
+  await bot.api.setMyProfilePhoto({ type: "static", photo: new InputFile(jpeg, "photo.jpg") });
+}
+
+/** Troca o nome de exibição do bot no Telegram (o que aparece no topo da conversa). */
+export async function setBotDisplayName(tokenEnc: string, name: string) {
+  const bot = createTelegramClient(tokenEnc);
+  await bot.api.setMyName(name);
+}
+
+/** Nome de exibição atual do bot no Telegram. */
+export async function getBotDisplayName(tokenEnc: string) {
+  const bot = createTelegramClient(tokenEnc);
+  const me = await bot.api.getMe();
+  return me.first_name;
 }
 
 export async function deleteBotWebhook(tokenEnc: string) {
@@ -77,6 +103,11 @@ export async function declineJoinRequest(
 export async function getChat(tokenEnc: string, chatId: string) {
   const bot = createTelegramClient(tokenEnc);
   return bot.api.getChat(chatId);
+}
+
+export async function getChatMemberCount(tokenEnc: string, chatId: string) {
+  const bot = createTelegramClient(tokenEnc);
+  return bot.api.getChatMemberCount(chatId);
 }
 
 export function startKeyboard(appUrl: string) {

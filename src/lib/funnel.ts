@@ -135,6 +135,7 @@ export async function createAndSendPix(input: {
     productId: plan.amplopayExternalId || plan.id,
     callbackUrl: `${appUrl}/api/webhooks/amplopay`,
   });
+  amount = charge.amountCents;
 
   const order = await prisma.order.create({
     data: {
@@ -221,45 +222,81 @@ async function sendDownsell(botId: string, chatId: number) {
 }
 
 export async function markOrderPaid(orderId: string) {
+  const claimed = await prisma.order.updateMany({
+    where: { id: orderId, status: { not: "paid" } },
+    data: { status: "paid", paidAt: new Date() },
+  });
+  if (claimed.count === 0) {
+    return prisma.order.findUnique({ where: { id: orderId }, include: { plan: true, bot: true } });
+  }
+
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: { plan: true, bot: true },
   });
-  if (!order || order.status === "paid") return order;
-
-  const updated = await prisma.order.update({
-    where: { id: orderId },
-    data: { status: "paid", paidAt: new Date() },
-  });
+  if (!order) return null;
 
   const { cancelOrderFollowUps } = await import("./followups");
   await cancelOrderFollowUps(orderId);
 
-  await deliverPlanAccess({
-    botId: order.botId,
-    planId: order.planId,
-    telegramUserId: order.telegramUserId,
-    telegramUsername: order.telegramUsername,
+  let deliveryError: string | null = null;
+  try {
+    await deliverPlanAccess({
+      botId: order.botId,
+      planId: order.planId,
+      telegramUserId: order.telegramUserId,
+      telegramUsername: order.telegramUsername,
+    });
+  } catch (e) {
+    deliveryError = e instanceof Error ? e.message : String(e);
+    console.error("[markOrderPaid] entrega falhou", order.id, deliveryError);
+  }
+
+  await prisma.lead.updateMany({
+    where: { botId: order.botId, telegramUserId: order.telegramUserId },
+    data: { status: "customer" },
   });
 
   await notifySale(
     order.botId,
-    `💰 Venda aprovada\nBot: ${order.bot.name}\nPlano: ${order.plan.name}\nValor: ${formatBRL(order.amountCents)}\nTipo: ${order.type}\nUser: ${order.telegramUsername || order.telegramUserId}`,
+    `💰 Venda aprovada\nBot: ${order.bot.name}\nPlano: ${order.plan.name}\nValor: ${formatBRL(order.amountCents)}\nTipo: ${order.type}\nUser: ${order.telegramUsername || order.telegramUserId}${
+      deliveryError ? `\n⚠️ Entrega: ${deliveryError.slice(0, 120)}` : ""
+    }`,
   );
 
-  // upsell after paid
   const upsell = await prisma.offer.findFirst({
     where: { botId: order.botId, type: "upsell", isActive: true },
   });
   if (upsell) {
     const tg = createTelegramClient(order.bot.tokenEnc);
-    const kb = new InlineKeyboard().text("Ver oferta", "show_upsell");
-    await tg.api.sendMessage(Number(order.telegramUserId), upsell.message || "Oferta especial pós-compra!", {
-      reply_markup: kb,
-    });
+    let planIds: string[] = [];
+    try {
+      planIds = JSON.parse(upsell.planIdsJson || "[]");
+    } catch {
+      planIds = [];
+    }
+    const kb = new InlineKeyboard();
+    if (planIds.length) {
+      const plans = await prisma.plan.findMany({
+        where: { id: { in: planIds }, isActive: true },
+      });
+      for (const p of plans) {
+        const price = upsell.discountPct
+          ? Math.round(p.priceCents * (1 - upsell.discountPct / 100))
+          : upsell.priceCents || p.priceCents;
+        kb.text(`${p.name} — ${formatBRL(price)}`, `buy:${p.id}:${upsell.discountPct || 0}`).row();
+      }
+    } else {
+      kb.text("Ver oferta", "show_upsell");
+    }
+    await tg.api.sendMessage(
+      Number(order.telegramUserId),
+      upsell.message || "Oferta especial pós-compra!",
+      { reply_markup: kb },
+    );
   }
 
-  return updated;
+  return order;
 }
 
 export async function handleBotUpdate(botId: string, update: any) {
@@ -282,21 +319,35 @@ export async function handleBotUpdate(botId: string, update: any) {
 
     // já existe com chatId real + tem pending → funde (mantém invite/título do pending)
     if (pending && existing && pending.id !== existing.id) {
-      await prisma.plan.updateMany({
-        where: { channelId: pending.id },
-        data: { channelId: existing.id },
-      });
-      const merged = await prisma.channel.update({
-        where: { id: existing.id },
-        data: {
-          title: c.title || pending.title || existing.title,
-          type: c.type,
-          isActive: true,
-          inviteLink: pending.inviteLink || existing.inviteLink,
-        },
-      });
-      await prisma.channel.delete({ where: { id: pending.id } });
-      return merged;
+      await prisma.$transaction([
+        prisma.plan.updateMany({
+          where: { channelId: pending.id },
+          data: { channelId: existing.id },
+        }),
+        prisma.membership.updateMany({
+          where: { channelId: pending.id },
+          data: { channelId: existing.id },
+        }),
+        prisma.inviteLink.updateMany({
+          where: { channelId: pending.id },
+          data: { channelId: existing.id },
+        }),
+        prisma.channelPost.updateMany({
+          where: { channelId: pending.id },
+          data: { channelId: existing.id },
+        }),
+        prisma.channel.update({
+          where: { id: existing.id },
+          data: {
+            title: c.title || pending.title || existing.title,
+            type: c.type,
+            isActive: true,
+            inviteLink: pending.inviteLink || existing.inviteLink,
+          },
+        }),
+        prisma.channel.delete({ where: { id: pending.id } }),
+      ]);
+      return prisma.channel.findUnique({ where: { id: existing.id } });
     }
 
     if (pending && !existing) {
@@ -364,7 +415,9 @@ export async function handleBotUpdate(botId: string, update: any) {
     });
 
     if (msg.text?.startsWith("/start")) {
-      await sendWelcome(botId, chatId, username);
+      const { startBotFlow } = await import("./flow-runtime");
+      const ran = await startBotFlow(botId, chatId, username);
+      if (!ran) await sendWelcome(botId, chatId, username);
       return;
     }
   }
@@ -383,8 +436,26 @@ export async function handleBotUpdate(botId: string, update: any) {
       text: `[callback] ${data}`,
     });
 
-    if (data === "show_plans" || data === "show_upsell") {
-      await sendPlans(botId, chatId);
+    if (data.startsWith("flow:")) {
+      const { handleFlowCallback } = await import("./flow-runtime");
+      const handled = await handleFlowCallback({ botId, chatId, data, username });
+      if (handled) return;
+    }
+
+    if (data === "show_plans") {
+      const { handleFlowCallback } = await import("./flow-runtime");
+      const handled = await handleFlowCallback({ botId, chatId, data: "flow:plans", username });
+      if (!handled) await sendPlans(botId, chatId);
+      return;
+    }
+    if (data === "show_upsell") {
+      const upsell = await prisma.offer.findFirst({
+        where: { botId, type: "upsell", isActive: true },
+      });
+      await sendPlans(botId, chatId, {
+        discountPct: upsell?.discountPct || undefined,
+        prefix: upsell?.message || "🔥 Oferta exclusiva pós-compra:",
+      });
       return;
     }
 
@@ -437,7 +508,9 @@ export async function handleBotUpdate(botId: string, update: any) {
 
     if (data.startsWith("verify:")) {
       const orderId = data.split(":")[1];
-      const order = await prisma.order.findUnique({ where: { id: orderId } });
+      const order = await prisma.order.findFirst({
+        where: { id: orderId, botId, telegramUserId: String(chatId) },
+      });
       if (!order) return;
       if (order.status === "paid") {
         await tg.api.sendMessage(chatId, "Pagamento já confirmado ✅");
@@ -464,7 +537,9 @@ export async function handleBotUpdate(botId: string, update: any) {
 
     if (data.startsWith("copypix:")) {
       const orderId = data.split(":")[1];
-      const order = await prisma.order.findUnique({ where: { id: orderId } });
+      const order = await prisma.order.findFirst({
+        where: { id: orderId, botId, telegramUserId: String(chatId) },
+      });
       if (order?.pixCopyPaste) {
         await tg.api.sendMessage(chatId, `<pre>${order.pixCopyPaste}</pre>`, { parse_mode: "HTML" });
       }
@@ -502,8 +577,62 @@ export async function handleBotUpdate(botId: string, update: any) {
     }
   }
 
-  // /paguei só libera pedido mock (nunca AmploPay real)
+  // entra/sai do canal → sincroniza membership automaticamente
+  if (update.chat_member) {
+    const m = update.chat_member;
+    const userId = String(m.new_chat_member?.user?.id || "");
+    const channelChatId = String(m.chat?.id || "");
+    const status = String(m.new_chat_member?.status || "");
+    const username = m.new_chat_member?.user?.username || null;
+    if (userId && channelChatId) {
+      const channel = await prisma.channel.findFirst({
+        where: { botId, chatId: channelChatId },
+      });
+      if (channel) {
+        const existing = await prisma.membership.findUnique({
+          where: {
+            botId_channelId_telegramUserId: {
+              botId,
+              channelId: channel.id,
+              telegramUserId: userId,
+            },
+          },
+        });
+        if (["member", "administrator", "restricted"].includes(status)) {
+          if (existing && existing.status !== "active") {
+            await prisma.membership.update({
+              where: { id: existing.id },
+              data: {
+                status: "active",
+                telegramUsername: username || existing.telegramUsername,
+                revokedAt: null,
+              },
+            });
+          } else if (existing && username && username !== existing.telegramUsername) {
+            await prisma.membership.update({
+              where: { id: existing.id },
+              data: { telegramUsername: username },
+            });
+          }
+        } else if (["left", "kicked"].includes(status) && existing?.status === "active") {
+          await prisma.membership.update({
+            where: { id: existing.id },
+            data: { status: "revoked", revokedAt: new Date() },
+          });
+        }
+      }
+    }
+  }
+
+  // /paguei só em desenvolvimento + pedido mock
   if (msg?.text === "/paguei" && msg.chat?.type === "private") {
+    if (process.env.NODE_ENV === "production") {
+      await tg.api.sendMessage(
+        msg.chat.id,
+        "Use o botão Verificar pagamento ou aguarde a confirmação automática.",
+      );
+      return;
+    }
     const pending = await prisma.order.findFirst({
       where: { botId, telegramUserId: String(msg.chat.id), status: "pending", provider: "mock" },
       orderBy: { createdAt: "desc" },
@@ -523,7 +652,6 @@ export async function handleBotUpdate(botId: string, update: any) {
 export async function expirePendingOrdersAndDownsell() {
   let expired = 0;
   let downsells = 0;
-  // processa em lotes até esvaziar (cap 5 ciclos)
   for (let cycle = 0; cycle < 5; cycle++) {
     const due = await prisma.order.findMany({
       where: { status: "pending", expiresAt: { lte: new Date() } },
@@ -531,7 +659,23 @@ export async function expirePendingOrdersAndDownsell() {
     });
     if (!due.length) break;
     for (const o of due) {
-      await prisma.order.update({ where: { id: o.id }, data: { status: "expired" } });
+      if (o.amplopayId && !o.amplopayId.startsWith("mock_")) {
+        try {
+          const tx = await getTransactionStatus(o.amplopayId);
+          if (tx && isPaidStatus(tx.status)) {
+            await markOrderPaid(o.id);
+            continue;
+          }
+        } catch {
+          // segue para expirar
+        }
+      }
+
+      const claimed = await prisma.order.updateMany({
+        where: { id: o.id, status: "pending" },
+        data: { status: "expired" },
+      });
+      if (claimed.count === 0) continue;
       expired += 1;
       const { cancelOrderFollowUps } = await import("./followups");
       await cancelOrderFollowUps(o.id);

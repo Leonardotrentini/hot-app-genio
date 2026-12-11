@@ -1,8 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
-import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
 import { ChannelSetupGuide } from "@/components/setup-guide";
+import { PhotoButton } from "@/components/photo-button";
+import { hiddenBotLinkHtml, telegramHtmlPreview } from "@/lib/tg-html";
+import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 
 type Bot = { id: string; name: string; username: string | null };
 type Channel = {
@@ -15,6 +18,35 @@ type Channel = {
   _count: { memberships: number };
 };
 
+type CadenceItem = {
+  key: string;
+  message: string;
+  mediaUrl: string;
+  mediaType: string;
+  scheduledAt: string;
+  sendNow: boolean;
+  uploadName: string;
+  /** @username do bot para onde o link camuflado leva (normalmente o bot de venda) */
+  linkBot: string;
+  /** texto que aparece no lugar do @bot */
+  linkText: string;
+};
+
+function newCadenceItem(partial?: Partial<CadenceItem>): CadenceItem {
+  return {
+    key: crypto.randomUUID(),
+    message: "",
+    mediaUrl: "",
+    mediaType: "photo",
+    scheduledAt: "",
+    sendNow: false,
+    uploadName: "",
+    linkBot: "",
+    linkText: "",
+    ...partial,
+  };
+}
+
 export default function ChannelsPage() {
   const [bots, setBots] = useState<Bot[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -23,14 +55,17 @@ export default function ChannelsPage() {
   const [inviteLink, setInviteLink] = useState("");
   const [title, setTitle] = useState("");
   const [msg, setMsg] = useState("");
-  const [postForm, setPostForm] = useState({
-    channelId: "",
-    message: "",
-    mediaUrl: "",
-    mediaType: "photo",
-    scheduledAt: "",
-    sendNow: true,
-  });
+  const [cadenceChannelId, setCadenceChannelId] = useState("");
+  const [cadenceItems, setCadenceItems] = useState<CadenceItem[]>([
+    newCadenceItem({ sendNow: true }),
+  ]);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [savingCadence, setSavingCadence] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ title: "", inviteLink: "", chatId: "" });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const cadenceRef = useRef<HTMLDivElement>(null);
+  const messageRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
   const [posts, setPosts] = useState<
     Array<{
       id: string;
@@ -42,6 +77,79 @@ export default function ChannelsPage() {
     }>
   >([]);
 
+  function patchCadenceItem(key: string, patch: Partial<CadenceItem>) {
+    setCadenceItems((items) => items.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+  }
+
+  /** Bot padrão do link: o do canal selecionado, se tiver @username. */
+  function defaultLinkBot() {
+    const ch = channels.find((c) => c.id === cadenceChannelId);
+    return ch?.bot.username || bots.find((b) => b.username)?.username || "";
+  }
+
+  /**
+   * Insere o link camuflado onde está o cursor. Se houver texto selecionado,
+   * ele vira o texto do link (ex.: selecione "Minha Rosinha 🔥" e clique).
+   */
+  function insertHiddenLink(item: CadenceItem) {
+    const username = item.linkBot || defaultLinkBot();
+    if (!username) {
+      setMsg("Nenhum bot com @username — conecte um bot primeiro");
+      return;
+    }
+    const box = messageRefs.current[item.key];
+    const start = box?.selectionStart ?? item.message.length;
+    const end = box?.selectionEnd ?? item.message.length;
+    const selected = item.message.slice(start, end);
+    const html = hiddenBotLinkHtml(username, selected || item.linkText || "Clique aqui 🔥");
+    const next = item.message.slice(0, start) + html + item.message.slice(end);
+    patchCadenceItem(item.key, { message: next });
+    requestAnimationFrame(() => {
+      const el = messageRefs.current[item.key];
+      if (!el) return;
+      el.focus();
+      const pos = start + html.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
+  async function uploadMedia(file: File, itemKey: string) {
+    setUploadingKey(itemKey);
+    setMsg("");
+    try {
+      const mime = file.type || "application/octet-stream";
+      const signRes = await fetch("/api/uploads/media", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, mime, size: file.size }),
+      });
+      const sign = await signRes.json();
+      if (!signRes.ok) {
+        setMsg(sign.error || "Falha ao preparar upload");
+        return;
+      }
+
+      const supabase = createSupabaseBrowser();
+      const { error: upErr } = await supabase.storage
+        .from("previas-media")
+        .uploadToSignedUrl(sign.path, sign.token, file, { contentType: mime, upsert: false });
+      if (upErr) {
+        setMsg(upErr.message || "Falha ao enviar arquivo");
+        return;
+      }
+
+      patchCadenceItem(itemKey, {
+        uploadName: file.name,
+        mediaUrl: sign.url,
+        mediaType: sign.mediaType || "photo",
+      });
+    } catch {
+      setMsg("Falha no upload da mídia");
+    } finally {
+      setUploadingKey(null);
+    }
+  }
+
   async function load() {
     const [b, c, p] = await Promise.all([
       fetch("/api/bots").then((r) => r.json()),
@@ -52,10 +160,10 @@ export default function ChannelsPage() {
     setChannels(c);
     setPosts(p);
     if (!botId && b[0]) setBotId(b[0].id);
-    setPostForm((f) => ({
-      ...f,
-      channelId: f.channelId || c.find((x: Channel) => !x.chatId.startsWith("pending:"))?.id || "",
-    }));
+    setCadenceChannelId((prev) => {
+      if (prev) return prev;
+      return c.find((x: Channel) => !x.chatId.startsWith("pending:"))?.id || "";
+    });
   }
 
   useEffect(() => {
@@ -129,7 +237,56 @@ export default function ChannelsPage() {
   async function remove(id: string) {
     if (!confirm("Remover vínculo do canal?")) return;
     await fetch(`/api/channels/${id}`, { method: "DELETE" });
+    if (editingId === id) setEditingId(null);
+    if (cadenceChannelId === id) setCadenceChannelId("");
     load();
+  }
+
+  function startEdit(ch: Channel) {
+    setEditingId(ch.id);
+    setEditForm({
+      title: ch.title || "",
+      inviteLink: ch.inviteLink || "",
+      chatId: ch.chatId.startsWith("pending:") ? "" : ch.chatId,
+    });
+  }
+
+  async function saveEdit(id: string) {
+    setSavingEdit(true);
+    setMsg("");
+    try {
+      const res = await fetch(`/api/channels/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: editForm.title.trim() || undefined,
+          inviteLink: editForm.inviteLink.trim() || null,
+          chatId: editForm.chatId.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg(data.error || "Falha ao editar canal");
+        return;
+      }
+      setEditingId(null);
+      setMsg("Canal atualizado");
+      load();
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function openCadence(ch: Channel) {
+    if (ch.chatId.startsWith("pending:")) {
+      setMsg("Finalize o vínculo (Chat ID) antes de programar prévias neste canal");
+      return;
+    }
+    setCadenceChannelId(ch.id);
+    setMsg(`Cadência pronta para: ${ch.title}`);
+    requestAnimationFrame(() => {
+      cadenceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   return (
@@ -190,6 +347,7 @@ export default function ChannelsPage() {
         <div className="space-y-3">
           {channels.map((ch) => {
             const pending = ch.chatId.startsWith("pending:");
+            const isEditing = editingId === ch.id;
             return (
               <Card key={ch.id}>
                 <div className="flex items-start justify-between gap-3">
@@ -214,6 +372,16 @@ export default function ChannelsPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    <Button variant="secondary" onClick={() => startEdit(ch)}>
+                      Editar
+                    </Button>
+                    <Button
+                      onClick={() => openCadence(ch)}
+                      disabled={pending}
+                      title={pending ? "Finalize o Chat ID primeiro" : "Programar prévias"}
+                    >
+                      Cadência
+                    </Button>
                     <Button
                       variant="secondary"
                       onClick={() => postToChannel(ch.id, ch.title)}
@@ -224,11 +392,64 @@ export default function ChannelsPage() {
                     <Button variant="secondary" onClick={() => invite(ch.id)} disabled={pending}>
                       Invite
                     </Button>
+                    {!pending ? (
+                      <PhotoButton
+                        endpoint={`/api/channels/${ch.id}/photo`}
+                        label="Foto"
+                        confirmText={`Usar esta foto no canal “${ch.title}”?`}
+                        onDone={(m) => setMsg(`${ch.title}: ${m}`)}
+                      />
+                    ) : null}
                     <Button variant="danger" onClick={() => remove(ch.id)}>
                       Remover
                     </Button>
                   </div>
                 </div>
+
+                {isEditing ? (
+                  <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+                    <div>
+                      <Label>Título</Label>
+                      <Input
+                        value={editForm.title}
+                        onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                      />
+                    </div>
+                    <div>
+                      <Label>Link de convite</Label>
+                      <Input
+                        value={editForm.inviteLink}
+                        onChange={(e) => setEditForm({ ...editForm, inviteLink: e.target.value })}
+                        placeholder="https://t.me/+..."
+                      />
+                    </div>
+                    <div>
+                      <Label>Chat ID</Label>
+                      <Input
+                        value={editForm.chatId}
+                        onChange={(e) => setEditForm({ ...editForm, chatId: e.target.value })}
+                        placeholder="-1001234567890"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        onClick={() => void saveEdit(ch.id)}
+                        disabled={savingEdit}
+                      >
+                        {savingEdit ? "Salvando..." : "Salvar"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => setEditingId(null)}
+                        disabled={savingEdit}
+                      >
+                        Cancelar
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </Card>
             );
           })}
@@ -240,43 +461,87 @@ export default function ChannelsPage() {
         </div>
       </div>
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-2">
+      <div ref={cadenceRef} className="mt-8 grid gap-6 lg:grid-cols-2 scroll-mt-4">
         <Card>
-          <h2 className="mb-4 text-lg font-medium text-white">Prévias programadas</h2>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-medium text-white">Cadência de prévias</h2>
+              <p className="text-xs text-white/45">
+                Clique em <span className="text-white/70">Cadência</span> no canal ou selecione abaixo.
+                Monte várias mensagens com data/hora (São Paulo).
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setCadenceItems((items) => [...items, newCadenceItem()])}
+            >
+              + Mensagem
+            </Button>
+          </div>
+
           <form
-            className="space-y-3"
+            className="space-y-4"
             onSubmit={async (e) => {
               e.preventDefault();
-              const ch = channels.find((c) => c.id === postForm.channelId);
-              if (!ch) return;
-              const res = await fetch("/api/channel-posts", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  botId: ch.bot.id,
-                  channelId: postForm.channelId,
-                  message: postForm.message,
-                  mediaUrl: postForm.mediaUrl || null,
-                  mediaType: postForm.mediaUrl ? postForm.mediaType : "none",
-                  scheduledAt: postForm.sendNow ? null : postForm.scheduledAt,
-                  sendNow: postForm.sendNow,
-                }),
-              });
-              const data = await res.json();
-              if (!res.ok) {
-                setMsg(data.error || data.detail || "Erro ao agendar/postar");
+              if (uploadingKey || savingCadence) return;
+              const ch = channels.find((c) => c.id === cadenceChannelId);
+              if (!ch) {
+                setMsg("Selecione um canal vinculado");
                 return;
               }
-              setMsg(postForm.sendNow ? "Prévia publicada no canal" : "Prévia agendada");
-              setPostForm((f) => ({ ...f, message: "", mediaUrl: "" }));
-              load();
+              for (const item of cadenceItems) {
+                if (!item.message && !item.mediaUrl) {
+                  setMsg("Cada mensagem precisa de texto ou mídia");
+                  return;
+                }
+                if (!item.sendNow && !item.scheduledAt) {
+                  setMsg("Defina data/hora ou marque Enviar agora em cada mensagem");
+                  return;
+                }
+              }
+
+              setSavingCadence(true);
+              setMsg("");
+              try {
+                const res = await fetch("/api/channel-posts", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    botId: ch.bot.id,
+                    channelId: cadenceChannelId,
+                    posts: cadenceItems.map((item) => ({
+                      message: item.message,
+                      mediaUrl: item.mediaUrl || null,
+                      mediaType: item.mediaUrl ? item.mediaType : "none",
+                      scheduledAt: item.sendNow ? null : item.scheduledAt,
+                      sendNow: item.sendNow,
+                    })),
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  setMsg(data.error || data.detail || "Erro ao agendar/postar");
+                  return;
+                }
+                const parts = [
+                  data.sentNow ? `${data.sentNow} enviada(s)` : null,
+                  data.scheduled ? `${data.scheduled} agendada(s)` : null,
+                  data.failed ? `${data.failed} com falha` : null,
+                ].filter(Boolean);
+                setMsg(`Cadência salva · ${parts.join(" · ") || `${data.count} post(s)`}`);
+                setCadenceItems([newCadenceItem({ sendNow: true })]);
+                load();
+              } finally {
+                setSavingCadence(false);
+              }
             }}
           >
             <div>
               <Label>Canal</Label>
               <Select
-                value={postForm.channelId}
-                onChange={(e) => setPostForm({ ...postForm, channelId: e.target.value })}
+                value={cadenceChannelId}
+                onChange={(e) => setCadenceChannelId(e.target.value)}
                 required
               >
                 <option value="">Selecione</option>
@@ -289,58 +554,229 @@ export default function ChannelsPage() {
                   ))}
               </Select>
             </div>
-            <div>
-              <Label>Texto / legenda</Label>
-              <Input
-                value={postForm.message}
-                onChange={(e) => setPostForm({ ...postForm, message: e.target.value })}
-                placeholder="🔥 Novidade de hoje..."
-              />
+
+            <div className="space-y-3">
+              {cadenceItems.map((item, idx) => {
+                const uploading = uploadingKey === item.key;
+                return (
+                  <div
+                    key={item.key}
+                    className="space-y-3 rounded-xl border border-white/10 bg-black/20 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-medium uppercase tracking-wide text-[#9dff14]/90">
+                        {idx + 1}. Mensagem
+                      </div>
+                      <button
+                        type="button"
+                        className="text-xs text-red-300 hover:underline disabled:opacity-40"
+                        disabled={cadenceItems.length <= 1}
+                        onClick={() =>
+                          setCadenceItems((items) => items.filter((it) => it.key !== item.key))
+                        }
+                      >
+                        Remover
+                      </button>
+                    </div>
+
+                    <div>
+                      <Label>Texto / legenda (HTML ok)</Label>
+                      <TextArea
+                        ref={(el) => {
+                          messageRefs.current[item.key] = el;
+                        }}
+                        rows={5}
+                        value={item.message}
+                        onChange={(e) => patchCadenceItem(item.key, { message: e.target.value })}
+                        placeholder={"Amor, você ainda não assinou meu exclusivo? 🥺❤️\n\n👇 ASSINE AGORA E GARANTA SEU PRESENTINHO!"}
+                      />
+
+                      <div className="mt-2 space-y-2 rounded-lg border border-white/10 bg-black/30 p-2">
+                        <div className="text-[11px] font-medium uppercase tracking-wide text-white/50">
+                          🔗 Link camuflado (sem @bot)
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <Select
+                            value={item.linkBot || defaultLinkBot()}
+                            onChange={(e) => patchCadenceItem(item.key, { linkBot: e.target.value })}
+                            title="Bot que abre quando a pessoa clica"
+                          >
+                            {bots
+                              .filter((b) => b.username)
+                              .map((b) => (
+                                <option key={b.id} value={b.username || ""}>
+                                  Abre @{b.username} ({b.name})
+                                </option>
+                              ))}
+                          </Select>
+                          <Input
+                            value={item.linkText}
+                            onChange={(e) => patchCadenceItem(item.key, { linkText: e.target.value })}
+                            placeholder="Texto do link (ex.: Minha Rosinha ta pegando fogo 🔥✨)"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            className="rounded-md bg-[#9dff14]/15 px-2.5 py-1 text-xs font-medium text-[#9dff14] hover:bg-[#9dff14]/25"
+                            onClick={() => insertHiddenLink(item)}
+                          >
+                            Inserir link camuflado
+                          </button>
+                          <span className="text-[11px] text-white/40">
+                            Dica: selecione um trecho do texto e clique — ele vira o link.
+                          </span>
+                        </div>
+                      </div>
+
+                      {item.message.trim() ? (
+                        <div className="mt-2">
+                          <div className="mb-1 text-[11px] uppercase tracking-wide text-white/40">
+                            Como vai aparecer no canal
+                          </div>
+                          <div
+                            className="rounded-xl rounded-bl-sm bg-white px-3 py-2 text-sm leading-relaxed text-[#0b1220]"
+                            dangerouslySetInnerHTML={{ __html: telegramHtmlPreview(item.message) }}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div>
+                      <Label>Upload de imagem / vídeo</Label>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,application/pdf"
+                        disabled={Boolean(uploadingKey)}
+                        className="block w-full cursor-pointer rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white/80 file:mr-3 file:rounded-md file:border-0 file:bg-[#9dff14] file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-black hover:file:bg-[#b8ff4d]"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void uploadMedia(file, item.key);
+                          e.target.value = "";
+                        }}
+                      />
+                      <p className="mt-1 text-xs text-white/40">
+                        JPG, PNG, WEBP, GIF, MP4 ou WEBM · até 50MB
+                      </p>
+                      {uploading ? (
+                        <p className="mt-2 text-sm text-[#9dff14]">Enviando mídia...</p>
+                      ) : null}
+                      {item.mediaUrl ? (
+                        <div className="mt-3 space-y-2">
+                          {item.mediaType === "photo" ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={item.mediaUrl}
+                              alt="Prévia"
+                              className="max-h-40 rounded-lg border border-white/10 object-contain"
+                            />
+                          ) : item.mediaType === "video" ? (
+                            <video
+                              src={item.mediaUrl}
+                              controls
+                              className="max-h-40 w-full rounded-lg border border-white/10"
+                            />
+                          ) : null}
+                          <div className="flex items-center justify-between gap-2 text-xs text-white/50">
+                            <span className="truncate">{item.uploadName || item.mediaUrl}</span>
+                            <button
+                              type="button"
+                              className="shrink-0 text-red-300 hover:underline"
+                              onClick={() =>
+                                patchCadenceItem(item.key, { mediaUrl: "", uploadName: "" })
+                              }
+                            >
+                              Remover mídia
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div>
+                      <Label>Ou cole uma URL (opcional)</Label>
+                      <Input
+                        value={item.mediaUrl}
+                        onChange={(e) =>
+                          patchCadenceItem(item.key, {
+                            mediaUrl: e.target.value,
+                            uploadName: "",
+                          })
+                        }
+                        placeholder="https://..."
+                      />
+                    </div>
+
+                    <div>
+                      <Label>Tipo de mídia</Label>
+                      <Select
+                        value={item.mediaType}
+                        onChange={(e) =>
+                          patchCadenceItem(item.key, { mediaType: e.target.value })
+                        }
+                      >
+                        <option value="photo">Foto</option>
+                        <option value="video">Vídeo</option>
+                        <option value="document">Documento</option>
+                      </Select>
+                    </div>
+
+                    <div className="rounded-lg border border-white/10 bg-[#0b1220] p-3 space-y-3">
+                      <Label>Quando enviar</Label>
+                      <label className="flex items-center gap-2 text-sm text-white/70">
+                        <input
+                          type="checkbox"
+                          checked={item.sendNow}
+                          onChange={(e) =>
+                            patchCadenceItem(item.key, { sendNow: e.target.checked })
+                          }
+                        />
+                        Enviar agora
+                      </label>
+                      {!item.sendNow ? (
+                        <div>
+                          <Label>Dia e hora (São Paulo)</Label>
+                          <Input
+                            type="datetime-local"
+                            value={item.scheduledAt}
+                            onChange={(e) =>
+                              patchCadenceItem(item.key, { scheduledAt: e.target.value })
+                            }
+                            required={!item.sendNow}
+                          />
+                          <p className="mt-1 text-[11px] text-white/40">
+                            Ex.: 05/04/2026 às 09:00 · o cron publica no horário.
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-            <div>
-              <Label>URL da mídia (foto/vídeo/arquivo)</Label>
-              <Input
-                value={postForm.mediaUrl}
-                onChange={(e) => setPostForm({ ...postForm, mediaUrl: e.target.value })}
-                placeholder="https://..."
-              />
-            </div>
-            <div>
-              <Label>Tipo de mídia</Label>
-              <Select
-                value={postForm.mediaType}
-                onChange={(e) => setPostForm({ ...postForm, mediaType: e.target.value })}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setCadenceItems((items) => [...items, newCadenceItem()])}
               >
-                <option value="photo">Foto</option>
-                <option value="video">Vídeo</option>
-                <option value="document">Documento</option>
-              </Select>
+                + Mensagem
+              </Button>
+              <Button type="submit" disabled={Boolean(uploadingKey) || savingCadence}>
+                {uploadingKey
+                  ? "Enviando mídia..."
+                  : savingCadence
+                    ? "Salvando..."
+                    : `Agendar cadência (${cadenceItems.length})`}
+              </Button>
             </div>
-            <label className="flex items-center gap-2 text-sm text-white/70">
-              <input
-                type="checkbox"
-                checked={postForm.sendNow}
-                onChange={(e) => setPostForm({ ...postForm, sendNow: e.target.checked })}
-              />
-              Enviar agora
-            </label>
-            {!postForm.sendNow ? (
-              <div>
-                <Label>Agendar para</Label>
-                <Input
-                  type="datetime-local"
-                  value={postForm.scheduledAt}
-                  onChange={(e) => setPostForm({ ...postForm, scheduledAt: e.target.value })}
-                  required
-                />
-              </div>
-            ) : null}
-            <Button type="submit">{postForm.sendNow ? "Publicar prévia" : "Agendar prévia"}</Button>
           </form>
         </Card>
 
         <div className="space-y-3">
-          {posts.slice(0, 8).map((p) => (
+          <h3 className="text-sm font-medium text-white/70">Fila recente</h3>
+          {posts.slice(0, 12).map((p) => (
             <Card key={p.id}>
               <div className="text-sm text-white">{p.channel?.title || "Canal"}</div>
               <div className="mt-1 text-xs text-white/50">

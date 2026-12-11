@@ -4,7 +4,17 @@ import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   const now = new Date();
-  const today = startOfDay(now);
+  // "Hoje" em America/Sao_Paulo
+  const brParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const y = brParts.find((p) => p.type === "year")?.value;
+  const m = brParts.find((p) => p.type === "month")?.value;
+  const d = brParts.find((p) => p.type === "day")?.value;
+  const today = y && m && d ? new Date(`${y}-${m}-${d}T00:00:00-03:00`) : startOfDay(now);
   const in7 = addDays(now, 7);
 
   const [

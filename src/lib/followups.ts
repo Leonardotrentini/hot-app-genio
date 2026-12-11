@@ -42,18 +42,33 @@ export async function processDueFollowUps(limit = 40) {
   const { markOrderPaid, sendPlans } = await import("./funnel");
   const due = await prisma.followUp.findMany({
     where: { status: "pending", runAt: { lte: new Date() } },
-    include: {
-      bot: true,
-      order: { include: { plan: true } },
-    },
     orderBy: { runAt: "asc" },
     take: limit,
+    select: { id: true },
   });
 
   let sent = 0;
   let skipped = 0;
 
-  for (const job of due) {
+  for (const row of due) {
+    const claimed = await prisma.followUp.updateMany({
+      where: { id: row.id, status: "pending" },
+      data: { status: "processing" },
+    });
+    if (claimed.count === 0) {
+      skipped += 1;
+      continue;
+    }
+
+    const job = await prisma.followUp.findUnique({
+      where: { id: row.id },
+      include: {
+        bot: true,
+        order: { include: { plan: true } },
+      },
+    });
+    if (!job) continue;
+
     try {
       if (job.orderId && job.order) {
         if (job.order.status !== "pending") {
@@ -116,6 +131,26 @@ export async function processDueFollowUps(limit = 40) {
             data: { downsellSentAt: new Date() },
           });
         }
+      } else if (job.type === "flow_step") {
+        const payload = JSON.parse(job.payloadJson || "{}") as {
+          stepId?: string;
+          journeyStartedAt?: string;
+        };
+        if (!payload.stepId) {
+          await prisma.followUp.update({
+            where: { id: job.id },
+            data: { status: "cancelled" },
+          });
+          skipped += 1;
+          continue;
+        }
+        const { runFlowStep } = await import("./flow-runtime");
+        await runFlowStep({
+          botId: job.botId,
+          chatId,
+          stepId: payload.stepId,
+          journeyStartedAt: payload.journeyStartedAt || undefined,
+        });
       }
 
       await prisma.followUp.update({

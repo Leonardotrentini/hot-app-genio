@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { grantMembership } from "@/lib/memberships";
+import { deliverMembershipInvite, grantMembership } from "@/lib/memberships";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
         : undefined,
     },
     include: {
-      channel: { select: { id: true, title: true } },
+      channel: { select: { id: true, title: true, botId: true } },
       bot: { select: { id: true, name: true, username: true } },
       plan: { select: { id: true, name: true } },
     },
@@ -39,6 +39,7 @@ const grantSchema = z.object({
   telegramUsername: z.string().optional(),
   planId: z.string().optional(),
   durationDays: z.number().int().positive().default(30),
+  sendInvite: z.boolean().default(true),
 });
 
 export async function POST(req: Request) {
@@ -47,17 +48,51 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
 
-  const membership = await grantMembership(parsed.data);
-  await prisma.auditLog.create({
-    data: {
-      botId: parsed.data.botId,
-      action: "membership.granted",
-      meta: JSON.stringify({
-        membershipId: membership.id,
-        telegramUserId: membership.telegramUserId,
-      }),
-    },
-  });
+  try {
+    const membership = await grantMembership(parsed.data);
+    let inviteUrl: string | undefined;
+    if (parsed.data.sendInvite) {
+      try {
+        const delivered = await deliverMembershipInvite(membership.id);
+        inviteUrl = delivered.inviteUrl;
+      } catch (e) {
+        await prisma.auditLog.create({
+          data: {
+            botId: parsed.data.botId,
+            action: "membership.granted_no_invite",
+            meta: JSON.stringify({
+              membershipId: membership.id,
+              error: e instanceof Error ? e.message : String(e),
+            }),
+          },
+        });
+        return NextResponse.json(
+          {
+            ...membership,
+            warning: e instanceof Error ? e.message : String(e),
+          },
+          { status: 201 },
+        );
+      }
+    }
 
-  return NextResponse.json(membership);
+    await prisma.auditLog.create({
+      data: {
+        botId: parsed.data.botId,
+        action: "membership.granted",
+        meta: JSON.stringify({
+          membershipId: membership.id,
+          telegramUserId: membership.telegramUserId,
+          inviteUrl,
+        }),
+      },
+    });
+
+    return NextResponse.json({ ...membership, inviteUrl });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : String(e) },
+      { status: 400 },
+    );
+  }
 }

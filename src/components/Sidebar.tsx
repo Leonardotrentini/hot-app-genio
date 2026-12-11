@@ -16,9 +16,11 @@ const groups = [
   {
     title: "Automação",
     links: [
+      { href: "/automations", label: "Automações" },
       { href: "/bots", label: "Bots" },
       { href: "/channels", label: "Canais" },
       { href: "/plans", label: "Planos" },
+      { href: "/deliveries", label: "Entregas" },
       { href: "/funnel", label: "Funil / Ofertas" },
       { href: "/members", label: "Membros" },
     ],
@@ -26,7 +28,8 @@ const groups = [
   {
     title: "Marketing",
     links: [
-      { href: "/mailings", label: "Disparos" },
+      { href: "/mailings", label: "Disparos / Agenda" },
+      { href: "/channels", label: "Posts de Canal" },
       { href: "/segments", label: "Segmentos" },
       { href: "/links", label: "Links e Leads" },
     ],

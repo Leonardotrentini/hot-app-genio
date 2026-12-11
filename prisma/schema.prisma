@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -48,7 +49,26 @@ model Bot {
   smartLinks    SmartLink[]
   channelPosts  ChannelPost[]
   followUps     FollowUp[]
+  automations   Automation[]
   flowGraph     String? // JSON do editor visual
+}
+
+model Automation {
+  id            String   @id @default(cuid())
+  botId         String
+  bot           Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  name          String
+  syntrexId     Int?
+  triggerType   String   @default("start")
+  isActive      Boolean  @default(true)
+  graphJson     String   @default("{}")
+  startMessage  String?
+  ctaText       String?
+  executions    Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([botId, isActive])
 }
 
 model Channel {
@@ -84,6 +104,7 @@ model Plan {
   deliveryType    String   @default("channel") // channel | link | message
   channelId       String?
   channel         Channel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  extraChannelIdsJson String @default("[]") // canais extras liberados no mesmo pagamento
   accessMethod    String   @default("auto_add") // auto_add | invite_link
   deliveryLink    String?
   deliveryMessage String?

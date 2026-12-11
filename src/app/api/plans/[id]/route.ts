@@ -1,12 +1,92 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { syncPlanToAmploPay } from "@/lib/amplopay";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+const patchSchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    priceCents: z.number().int().nonnegative().optional(),
+    billingType: z.string().optional(),
+    durationDays: z.number().int().positive().optional(),
+    billingCycle: z.string().nullable().optional(),
+    buttonColor: z.string().optional(),
+    deliveryType: z.string().optional(),
+    channelId: z.string().nullable().optional(),
+    extraChannelIds: z.array(z.string()).optional(),
+    accessMethod: z.string().optional(),
+    deliveryLink: z.string().nullable().optional(),
+    deliveryMessage: z.string().nullable().optional(),
+    customBumpJson: z.string().nullable().optional(),
+    isActive: z.boolean().optional(),
+    botId: z.string().nullable().optional(),
+  })
+  .strict();
+
 export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const body = await req.json();
-  const plan = await prisma.plan.update({ where: { id }, data: body });
+  const parsed = patchSchema.safeParse(await req.json());
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
+  }
+
+  const { extraChannelIds, ...rest } = parsed.data;
+
+  if (rest.channelId) {
+    const channel = await prisma.channel.findUnique({ where: { id: rest.channelId } });
+    if (!channel) {
+      return NextResponse.json({ error: "Canal inválido" }, { status: 400 });
+    }
+    if (rest.botId && channel.botId !== rest.botId) {
+      return NextResponse.json({ error: "Canal não pertence ao bot" }, { status: 400 });
+    }
+  }
+
+  if (extraChannelIds) {
+    const existing = await prisma.plan.findUnique({ where: { id } });
+    const botId = rest.botId ?? existing?.botId;
+    if (extraChannelIds.length && botId) {
+      const channels = await prisma.channel.findMany({
+        where: { id: { in: extraChannelIds }, botId },
+      });
+      if (channels.length !== extraChannelIds.length) {
+        return NextResponse.json({ error: "Canal extra inválido para este bot" }, { status: 400 });
+      }
+    }
+  }
+
+  let plan = await prisma.plan.update({
+    where: { id },
+    data: {
+      ...rest,
+      ...(extraChannelIds !== undefined
+        ? { extraChannelIdsJson: JSON.stringify(extraChannelIds) }
+        : {}),
+    },
+  });
+
+  if (parsed.data.name !== undefined || parsed.data.priceCents !== undefined) {
+    const synced = await syncPlanToAmploPay({
+      planId: plan.id,
+      name: plan.name,
+      priceCents: plan.priceCents,
+    });
+    if (synced.ok) {
+      plan = await prisma.plan.update({
+        where: { id: plan.id },
+        data: {
+          amplopayExternalId: synced.externalId,
+          amplopayCheckoutUrl: synced.checkoutUrl || plan.amplopayCheckoutUrl,
+          amplopaySyncedAt: new Date(),
+        },
+      });
+    } else if (!synced.skipped) {
+      return NextResponse.json({ ...plan, warning: synced.error }, { status: 200 });
+    }
+  }
+
   return NextResponse.json(plan);
 }
 
