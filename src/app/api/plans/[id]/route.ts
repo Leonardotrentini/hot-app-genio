@@ -92,6 +92,16 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
 export async function DELETE(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
+  const orders = await prisma.order.count({ where: { planId: id } });
+  if (orders > 0) {
+    return NextResponse.json(
+      {
+        error: `Este plano tem ${orders} pedido(s) e não pode ser apagado (o histórico de vendas depende dele). Desative-o para tirar da venda.`,
+        orders,
+      },
+      { status: 409 },
+    );
+  }
   await prisma.plan.delete({ where: { id } });
   return NextResponse.json({ ok: true });
 }
