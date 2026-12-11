@@ -14,7 +14,7 @@ export const maxDuration = 60;
 
 const server = createMcpServer({
   name: "hot-ops",
-  version: "1.3.0",
+  version: "1.4.0",
   instructions:
     "HOT Ops: painel de bots do Telegram que vendem acesso a canais via PIX. " +
     "Use listar_* para descobrir ids antes de alterar algo. Preços sempre em centavos (R$ 15,90 = 1590). " +
@@ -28,7 +28,11 @@ const server = createMcpServer({
     "mostrados depois da mensagem. Para muitas etapas use criar_etapas_fluxo_lote (até 200, tudo ou nada). Etapas criadas pelo MCP " +
     "entram publicadas; com publicar:false ficam em rascunho até publicar_fluxo (o painel também cria rascunhos). Confira com listar_fluxo. " +
     "Para refazer um fluxo: excluir_fluxo_bot (por gatilho ou tudo, confirmar: true) e criar de novo. O motor manda no máximo 1 etapa " +
-    "por minuto por lead e cancela tudo de quem bloqueou o bot. " +
+    "por minuto por lead e cancela tudo de quem bloqueou o bot. Horário de silêncio por bot (padrão 00:00–08:00 BRT, " +
+    "definir_horario_silencio): o que cairia nele sai às 08:00, 1 a cada 5 min. Texto das etapas aceita {nome} (fallback \"amor\"), " +
+    "{plano} e {valor}. Bots do mesmo funil (definir_funil): compra em um cancela apos_start/sem_compra nos outros. " +
+    "Bot sem planos: atualizar_bot botaoPlanosAtivo:false ou urlBotao. Plano sem canal: deliveryMessage é enviada após o pagamento; " +
+    "order bump: mensagemEntrega em criar_oferta/atualizar_oferta. Recuperação de PIX: listar_recuperacao_pix / salvar_recuperacao_pix. " +
     "Envios imediatos a clientes (enviarAgora, testar_fluxo, marcar_pedido_pago, liberar_acesso com convite) exigem confirmar: true; " +
     "chame primeiro sem confirmar, mostre a prévia ao usuário e só confirme com o OK dele. Confirme também antes de remover membro ou excluir algo (excluir_fluxo_bot só com OK explícito).",
   tools,

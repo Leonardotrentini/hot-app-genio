@@ -27,7 +27,10 @@ export async function sendWelcome(botId: string, chatId: number, username?: stri
   if (!bot) return;
   const tg = createTelegramClient(bot.tokenEnc);
   const kb = new InlineKeyboard();
-  if (bot.ctaEnabled) kb.text(bot.ctaText || "Ver planos", "show_plans");
+  if (bot.ctaEnabled) {
+    if (bot.ctaUrl) kb.url(bot.ctaText || "Abrir", bot.ctaUrl);
+    else kb.text(bot.ctaText || "Ver planos", "show_plans");
+  }
   let sentWithMedia = false;
   if (bot.startMediaId) {
     try {
@@ -132,6 +135,7 @@ export async function createAndSendPix(input: {
   type?: string;
   discountPct?: number;
   extraCents?: number;
+  offerId?: string;
 }) {
   const plan = await prisma.plan.findUnique({ where: { id: input.planId }, include: { bot: true } });
   if (!plan?.bot) return;
@@ -159,6 +163,7 @@ export async function createAndSendPix(input: {
       telegramUsername: input.username || null,
       amountCents: amount,
       type: input.type || "principal",
+      offerId: input.offerId ?? null,
       status: "pending",
       provider: charge.mock ? "mock" : "amplopay",
       amplopayId: charge.id,
@@ -235,6 +240,18 @@ async function sendDownsell(botId: string, chatId: number) {
   await sendPlans(botId, chatId, { discountPct: discount, prefix });
 }
 
+/** Entrega do order bump: mensagem própria da oferta (pedidos antigos sem offerId usam o bump ativo do bot). */
+async function deliverBump(order: { id: string; botId: string; telegramUserId: string; offerId?: string | null; bot: { tokenEnc: string } }) {
+  const offer = order.offerId
+    ? await prisma.offer.findUnique({ where: { id: order.offerId } })
+    : await prisma.offer.findFirst({ where: { botId: order.botId, type: "order_bump", stage: "initial" }, orderBy: { updatedAt: "desc" } });
+  if (!offer?.deliveryMessage) return false;
+  const tg = createTelegramClient(order.bot.tokenEnc);
+  await tg.api.sendMessage(Number(order.telegramUserId), offer.deliveryMessage, { parse_mode: "HTML" });
+  await logMessage({ botId: order.botId, telegramUserId: order.telegramUserId, direction: "bot", text: offer.deliveryMessage });
+  return true;
+}
+
 export async function markOrderPaid(orderId: string) {
   const claimed = await prisma.order.updateMany({
     where: { id: orderId, status: { not: "paid" } },
@@ -270,6 +287,14 @@ export async function markOrderPaid(orderId: string) {
   } catch (e) {
     deliveryError = e instanceof Error ? e.message : String(e);
     console.error("[markOrderPaid] entrega falhou", order.id, deliveryError);
+  }
+
+  if (order.type === "order_bump") {
+    try {
+      await deliverBump(order);
+    } catch (e) {
+      console.error("[markOrderPaid] entrega do order bump falhou", order.id, e);
+    }
   }
 
   await prisma.lead.updateMany({
@@ -438,6 +463,8 @@ export async function handleBotUpdate(botId: string, update: any) {
       botId,
       telegramUserId: String(chatId),
       telegramUsername: username,
+      firstName: msg.from.first_name,
+      lastName: msg.from.last_name,
       direction: "in",
       text: msg.text || msg.caption || "[mídia]",
       mediaType: msg.photo ? "photo" : msg.video ? "video" : undefined,
@@ -526,14 +553,16 @@ export async function handleBotUpdate(botId: string, update: any) {
       const planId = data.split(":")[1];
       const type = data.startsWith("bump_yes:") ? "order_bump" : "principal";
       let extraCents = 0;
+      let offerId: string | undefined;
       if (type === "order_bump") {
         const bump = await prisma.offer.findFirst({
           where: { botId, type: "order_bump", stage: "initial", isActive: true },
         });
         extraCents = bump?.priceCents || 0;
+        offerId = bump?.id;
       }
       try {
-        await createAndSendPix({ botId, planId, chatId, username, type, extraCents });
+        await createAndSendPix({ botId, planId, chatId, username, type, extraCents, offerId });
       } catch (e) {
         const err = e instanceof Error ? e.message : String(e);
         await tg.api.sendMessage(chatId, `⚠️ Falha ao gerar PIX: ${err.slice(0, 180)}`);

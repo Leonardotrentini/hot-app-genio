@@ -85,6 +85,10 @@ export async function processDueFollowUps(limit = 40) {
       if (job.type === "flow_v2") {
         const { runFlowJob } = await import("./flow-steps");
         const r = await runFlowJob(job);
+        if (r === "rescheduled") {
+          skipped += 1;
+          continue;
+        }
         if (r === "deferred") {
           // outra etapa saiu para esse lead há menos de 1 min: tenta de novo no próximo minuto
           await prisma.followUp.update({

@@ -15,6 +15,8 @@ import {
   resolveLibraryMedia,
 } from "@/lib/media/library";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
+import { setFunnel, setQuietHours } from "@/lib/funnels";
+import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
 import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
 import {
   GATILHOS,
@@ -130,7 +132,15 @@ export const tools: McpTool[] = [
       const b = (await call(botRoute.GET as Handler, { params: { id: botId } })) as Row;
       const extra = await prisma.bot.findUnique({
         where: { id: botId },
-        select: { startMediaId: true, _count: { select: { media: true, flowSteps: true } } },
+        select: {
+          startMediaId: true,
+          ctaUrl: true,
+          quietEnabled: true,
+          quietStart: true,
+          quietEnd: true,
+          funnel: { select: { name: true, bots: { select: { id: true, name: true } } } },
+          _count: { select: { media: true, flowSteps: true } },
+        },
       });
       const v = await vaultInfo(botId);
       // sem URLs de mídia nem o grafo do fluxo antigo (regra: só metadados)
@@ -141,6 +151,11 @@ export const tools: McpTool[] = [
         ativo: b.isActive,
         mensagemStart: b.startMessage,
         botaoPlanos: b.ctaEnabled ? b.ctaText : null,
+        botaoLink: b.ctaEnabled && extra?.ctaUrl ? extra.ctaUrl : null,
+        horarioSilencio: extra
+          ? { ativo: extra.quietEnabled, inicio: extra.quietStart, fim: extra.quietEnd, fuso: "America/Sao_Paulo" }
+          : null,
+        funil: extra?.funnel ? { nome: extra.funnel.name, bots: extra.funnel.bots.filter((x) => x.id !== botId) } : null,
         modo: b.mode,
         canais: b.channels,
         membros: b.memberships,
@@ -392,20 +407,24 @@ export const tools: McpTool[] = [
   tool({
     name: "atualizar_bot",
     description:
-      "Altera um bot: mensagem do /start, mídia do /start (midiaStartId da biblioteca; null remove), ativar/pausar e texto do botão de planos. Pausar desliga as vendas desse bot.",
+      "Altera um bot: mensagem do /start, mídia do /start (midiaStartId da biblioteca; null remove), ativar/pausar e o botão " +
+      "do /start: textoBotaoPlanos, botaoPlanosAtivo:false (sem botão — use em bot sem planos) ou urlBotao (o botão vira link; " +
+      "null volta a mostrar os planos). Pausar desliga as vendas desse bot.",
     input: z.object({
       botId: id,
       mensagemStart: z.string().optional(),
       midiaStartId: z.string().nullable().optional(),
       ativo: z.boolean().optional(),
       textoBotaoPlanos: z.string().optional(),
+      botaoPlanosAtivo: z.boolean().optional().describe("ctaEnabled: false = /start sem botão"),
+      urlBotao: z.string().url().nullable().optional().describe("ctaUrl: botão do /start abre este link em vez dos planos"),
     }),
     annotations: { destructiveHint: false, idempotentHint: true },
-    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos }) => {
+    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao }) => {
       if (midiaStartId !== undefined) {
         if (midiaStartId) await resolveLibraryMedia(botId, [midiaStartId]);
         await prisma.bot.update({ where: { id: botId }, data: { startMediaId: midiaStartId } });
-        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined) {
+        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined && botaoPlanosAtivo === undefined && urlBotao === undefined) {
           return { ok: true, botId, midiaStartId };
         }
       }
@@ -416,6 +435,8 @@ export const tools: McpTool[] = [
           ...(mensagemStart !== undefined ? { startMessage: mensagemStart } : {}),
           ...(ativo !== undefined ? { isActive: ativo, ...(ativo ? { registerWebhook: true } : {}) } : {}),
           ...(textoBotaoPlanos !== undefined ? { ctaText: textoBotaoPlanos } : {}),
+          ...(botaoPlanosAtivo !== undefined ? { ctaEnabled: botaoPlanosAtivo } : {}),
+          ...(urlBotao !== undefined ? { ctaUrl: urlBotao, ...(urlBotao ? { ctaEnabled: true } : {}) } : {}),
         },
       });
     },
@@ -435,7 +456,10 @@ export const tools: McpTool[] = [
     name: "criar_plano",
     description:
       "Cria um plano (produto). O canal de entrega precisa ser do MESMO bot que vende. Preço em centavos. " +
-      "Sem canal o plano vira entrega manual (deliveryType manual) — acompanhe em listar_pedidos_para_entrega.",
+      "Sem canal o plano vira entrega manual (deliveryType manual) — acompanhe em listar_pedidos_para_entrega. " +
+      "Plano sem canal com deliveryMessage manda essa mensagem logo após o pagamento (ex.: link do pack). " +
+      "deliveryType: channel | link (manda deliveryLink) | message (manda deliveryMessage) | manual. " +
+      "billingType: one_time | subscription (+ billingCycle).",
     input: z.object({
       botId: id,
       nome: z.string().min(1),
@@ -474,7 +498,8 @@ export const tools: McpTool[] = [
   tool({
     name: "atualizar_plano",
     description:
-      "Altera um plano: nome, preço (centavos), duração, ativo, bot que vende e canal de entrega (bot e canal precisam combinar).",
+      "Altera um plano: nome, preço (centavos), duração, ativo, bot que vende, canal de entrega (bot e canal precisam combinar), " +
+      "deliveryType, deliveryMessage (HTML, enviada após o pagamento), deliveryLink, billingType e billingCycle.",
     input: z.object({
       planId: id,
       nome: z.string().optional(),
@@ -530,9 +555,10 @@ export const tools: McpTool[] = [
       descontoPct: z.number().int().min(1).max(95).optional(),
       planIds: z.array(z.string()).optional().describe("Planos onde a oferta aparece (vazio = todos)"),
       etapa: z.enum(["initial", "upsell", "downsell", "renewal"]).optional().describe("Padrão = a etapa do tipo (downsell → downsell...)"),
+      mensagemEntrega: z.string().max(4000).optional().describe("Order bump: mensagem (HTML) enviada após o pagamento com a entrega do item extra"),
       ativo: z.boolean().default(true),
     }),
-    run: ({ botId, tipo, nome, mensagem, precoCentavos, descontoPct, planIds, etapa, ativo }) =>
+    run: ({ botId, tipo, nome, mensagem, precoCentavos, descontoPct, planIds, etapa, mensagemEntrega, ativo }) =>
       call(offersRoute.POST as Handler, {
         method: "POST",
         body: {
@@ -544,6 +570,7 @@ export const tools: McpTool[] = [
           discountPct: descontoPct ?? null,
           ...(planIds ? { planIdsJson: JSON.stringify(planIds) } : {}),
           ...(etapa ? { stage: etapa } : {}),
+          ...(mensagemEntrega !== undefined ? { deliveryMessage: mensagemEntrega } : {}),
           isActive: ativo,
         },
       }),
@@ -551,7 +578,7 @@ export const tools: McpTool[] = [
 
   tool({
     name: "atualizar_oferta",
-    description: "Altera uma oferta (nome, mensagem, preço, desconto, etapa, ativo, bot).",
+    description: "Altera uma oferta (nome, mensagem, preço, desconto, etapa, ativo, bot, mensagemEntrega do order bump).",
     input: z.object({
       offerId: id,
       nome: z.string().optional(),
@@ -561,9 +588,10 @@ export const tools: McpTool[] = [
       etapa: z.enum(["initial", "upsell", "downsell", "renewal"]).optional(),
       ativo: z.boolean().optional(),
       botId: z.string().optional(),
+      mensagemEntrega: z.string().max(4000).nullable().optional(),
     }),
     annotations: { idempotentHint: true },
-    run: ({ offerId, nome, mensagem, precoCentavos, descontoPct, etapa, ativo, botId }) =>
+    run: ({ offerId, nome, mensagem, precoCentavos, descontoPct, etapa, ativo, botId, mensagemEntrega }) =>
       call(offerRoute.PATCH as Handler, {
         method: "PATCH",
         params: { id: offerId },
@@ -575,6 +603,7 @@ export const tools: McpTool[] = [
           ...(etapa !== undefined ? { stage: etapa } : {}),
           ...(ativo !== undefined ? { isActive: ativo } : {}),
           ...(botId !== undefined ? { botId } : {}),
+          ...(mensagemEntrega !== undefined ? { deliveryMessage: mensagemEntrega } : {}),
         },
       }),
   }),
@@ -902,6 +931,113 @@ export const tools: McpTool[] = [
     }),
     annotations: { openWorldHint: true },
     run: (input) => testFlow(input),
+  }),
+
+  tool({
+    name: "definir_horario_silencio",
+    description:
+      "Horário de silêncio do fluxo de um bot (fuso America/Sao_Paulo, padrão 00:00–08:00 ligado). Etapas que cairiam " +
+      "nesse intervalo saem no fim dele, uma a cada 5 min, na ordem. Não afeta a resposta imediata ao /start.",
+    input: z.object({
+      botId: id,
+      inicio: z.string().optional().describe("HH:MM, ex.: 00:00"),
+      fim: z.string().optional().describe("HH:MM, ex.: 08:00"),
+      ativo: z.boolean().optional(),
+    }),
+    annotations: { idempotentHint: true },
+    run: (input) => setQuietHours(input),
+  }),
+
+  tool({
+    name: "definir_funil",
+    description:
+      "Agrupa bots num funil (ex.: \"Thayna\" com os 4 bots). Se o lead comprar em qualquer bot do funil, as etapas " +
+      "apos_start/sem_compra pendentes dele nos outros bots são canceladas. Os bots listados substituem a lista anterior; " +
+      "botIds vazio apaga o funil. Um bot só fica em um funil.",
+    input: z.object({ nome: z.string().min(1), botIds: z.array(z.string()).max(50) }),
+    annotations: { idempotentHint: true },
+    run: (input) => setFunnel(input),
+  }),
+
+  // ───────────── Recuperação de PIX (mesma config da tela do painel) ─────────────
+  tool({
+    name: "listar_recuperacao_pix",
+    description:
+      "Mostra a recuperação de PIX do bot (mensagens para quem gerou PIX e não pagou): ativo e etapas. " +
+      "padrao:true = o bot ainda usa a sequência padrão (nada salvo).",
+    input: z.object({ botId: id }),
+    annotations: { readOnlyHint: true },
+    run: async ({ botId }) => {
+      const { config, saved } = await getRecovery(botId);
+      return {
+        botId,
+        ativo: config.enabled,
+        padrao: !saved,
+        etapas: config.steps.map((s) => ({
+          quando: s.when === "after_expiry" ? "apos_vencer_pix" : "apos_gerar_pix",
+          esperarMinutos: s.delayMinutes,
+          texto: s.text,
+          midiaId: s.mediaId ?? null,
+          temMidiaDoPainel: Boolean(s.mediaUrl),
+          botoesPix: s.pixButtons,
+          mostrarPlanos: s.showPlans,
+          descontoPct: s.discountPct ?? null,
+        })),
+      };
+    },
+  }),
+
+  tool({
+    name: "salvar_recuperacao_pix",
+    description:
+      "Substitui a recuperação de PIX do bot (até 10 etapas). quando: apos_gerar_pix (cancelada se pagar ou o PIX vencer) " +
+      "ou apos_vencer_pix. Texto aceita {nome}, {plano} e {valor}. botoesPix = botões Já paguei/Copiar PIX (só antes de vencer). " +
+      "mostrarPlanos + descontoPct = lista de planos com desconto. midiaId = mídia pronta da Biblioteca do bot. " +
+      "Vale para os próximos PIX gerados.",
+    input: z.object({
+      botId: id,
+      ativo: z.boolean(),
+      etapas: z
+        .array(
+          z.object({
+            quando: z.enum(["apos_gerar_pix", "apos_vencer_pix"]),
+            esperarMinutos: z.number().int().min(0).max(60 * 24 * 7),
+            texto: z.string().max(3500).default(""),
+            midiaId: z.string().nullable().optional(),
+            botoesPix: z.boolean().default(false),
+            mostrarPlanos: z.boolean().default(false),
+            descontoPct: z.number().int().min(0).max(90).nullable().optional(),
+          }),
+        )
+        .max(10),
+    }),
+    annotations: { idempotentHint: true },
+    run: async ({ botId, ativo, etapas }) => {
+      const bot = await prisma.bot.findUnique({ where: { id: botId }, select: { id: true } });
+      if (!bot) throw new Error("Bot não encontrado");
+      const ids = etapas.map((e) => e.midiaId).filter((x): x is string => Boolean(x));
+      if (ids.length) await resolveLibraryMedia(botId, ids);
+      etapas.forEach((e, i) => {
+        if (!e.texto.trim() && !e.midiaId && !e.mostrarPlanos) throw new Error(`Etapa ${i + 1}: precisa de texto, mídia ou planos`);
+      });
+      const config = recoveryConfigSchema.parse({
+        enabled: ativo,
+        steps: etapas.map((e, i) => ({
+          id: `mcp${i + 1}`,
+          when: e.quando === "apos_vencer_pix" ? "after_expiry" : "after_pix",
+          delayMinutes: e.esperarMinutos,
+          text: e.texto,
+          mediaId: e.midiaId ?? null,
+          mediaUrl: null,
+          mediaType: null,
+          pixButtons: e.botoesPix,
+          showPlans: e.mostrarPlanos,
+          discountPct: e.descontoPct ?? null,
+        })),
+      });
+      const saved = await saveRecovery(botId, config);
+      return { ok: true, botId, ativo: saved.config.enabled, etapas: saved.config.steps.length };
+    },
   }),
 
   // ───────────── Entregas manuais ─────────────

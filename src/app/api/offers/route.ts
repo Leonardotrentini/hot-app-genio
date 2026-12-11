@@ -24,6 +24,7 @@ const schema = z.object({
   discountPct: z.number().int().optional().nullable(),
   planIdsJson: z.string().optional(),
   isActive: z.boolean().optional(),
+  deliveryMessage: z.string().max(4000).nullable().optional(),
 });
 
 export async function POST(req: Request) {

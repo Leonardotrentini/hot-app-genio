@@ -54,13 +54,18 @@ export async function deliverPlanAccess(input: {
   }
 
   if (plan.deliveryType === "message") {
-    await tg.api.sendMessage(chatId, plan.deliveryMessage || `Acesso liberado: ${plan.name}`);
+    await tg.api.sendMessage(chatId, plan.deliveryMessage || `Acesso liberado: ${plan.name}`, { parse_mode: "HTML" });
     return { type: "message" };
   }
 
   const channelIds = planDeliveryChannelIds(plan);
   if (channelIds.length === 0) {
-    await tg.api.sendMessage(chatId, `Pagamento confirmado: ${plan.name}. Configure o canal do plano.`);
+    // plano sem canal: a própria mensagem de entrega é o produto
+    if (plan.deliveryMessage) {
+      await tg.api.sendMessage(chatId, plan.deliveryMessage, { parse_mode: "HTML" });
+      return { type: "message" };
+    }
+    await tg.api.sendMessage(chatId, `Pagamento confirmado ✅\n${plan.name}\n\nSeu conteúdo vai ser enviado aqui em breve.`);
     return { type: "none" };
   }
 

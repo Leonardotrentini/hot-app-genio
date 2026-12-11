@@ -31,6 +31,15 @@ model Bot {
   startMediaUrl     String?
   ctaEnabled        Boolean  @default(true)
   ctaText           String   @default("Ver planos")
+  /// Se preenchido, o botão do /start vira um link (em vez de mostrar os planos)
+  ctaUrl            String?
+  /// Horário de silêncio do motor de fluxo (fuso America/Sao_Paulo, "HH:MM")
+  quietEnabled      Boolean  @default(true)
+  quietStart        String   @default("00:00")
+  quietEnd          String   @default("08:00")
+  /// Funil (grupo de bots): compra em qualquer bot cancela apos_start/sem_compra nos outros
+  funnelId          String?
+  funnel            Funnel?  @relation(fields: [funnelId], references: [id], onDelete: SetNull)
   notifyChatId      String?
   externalWebhookUrl String?
   ignoreRepeatedStart Boolean @default(false)
@@ -61,6 +70,17 @@ model Bot {
   mediaImportJobs MediaImportJob[]
   flowSteps     FlowStep[]
   detectedChats DetectedChat[]
+}
+
+/// Grupo de bots do mesmo funil (ex.: "Thayna" com os 4 bots).
+model Funnel {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  bots      Bot[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("funnels")
 }
 
 /// Canais/grupos onde o bot foi adicionado (via my_chat_member ou backfill).
@@ -236,6 +256,8 @@ model Offer {
   priceCents   Int?
   discountPct  Int?
   planIdsJson  String   @default("[]")
+  /// Order bump: mensagem enviada depois do pagamento (entrega do item extra)
+  deliveryMessage String?
   isActive     Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -285,6 +307,7 @@ model Order {
   telegramUsername String?
   amountCents     Int
   type            String    @default("principal") // principal | order_bump | upsell | downsell
+  offerId         String?   // order bump aceito neste pedido
   status          String    @default("pending") // pending | paid | expired | refunded
   provider        String    @default("amplopay")
   amplopayId      String?

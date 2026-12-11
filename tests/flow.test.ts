@@ -20,7 +20,7 @@ describe("fluxo sem_compra", () => {
     const r = await onPaidFlow("b1", "555");
     expect(db.followUp.findMany.mock.calls[0][0].where).toMatchObject({ botId: "b1", telegramUserId: "555", type: "flow_v2", status: "pending" });
     expect(db.followUp.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["f1", "f3"] } }, data: { status: "cancelled" } });
-    expect(r).toEqual({ cancelled: 2, scheduled: 1 });
+    expect(r).toEqual({ cancelled: 2, cancelledFunnel: 0, scheduled: 1 });
     const created = db.followUp.createMany.mock.calls[0][0].data[0];
     expect(JSON.parse(created.payloadJson)).toMatchObject({ stepId: "pc", gatilho: "apos_compra" });
   });
@@ -152,6 +152,7 @@ describe("fluxo unificado", () => {
     db.followUp.count.mockResolvedValue(1);
     const r = await runFlowJob({ id: "f", botId: "b1", telegramUserId: "555", createdAt: new Date(), payloadJson: JSON.stringify({ stepId: "s", gatilho: "apos_start" }) });
     expect(r).toBe("deferred");
-    expect(db.bot.findUnique).not.toHaveBeenCalled();
+    // não chegou a criar o cliente do Telegram (só leu funil/silêncio do bot)
+    for (const c of db.bot.findUnique.mock.calls) expect(c[0].select).toBeDefined();
   });
 });

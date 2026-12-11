@@ -14,6 +14,7 @@ const patchSchema = z
     discountPct: z.number().int().nullable().optional(),
     planIdsJson: z.string().optional(),
     isActive: z.boolean().optional(),
+    deliveryMessage: z.string().max(4000).nullable().optional(),
     botId: z.string().optional(),
   })
   .strict();

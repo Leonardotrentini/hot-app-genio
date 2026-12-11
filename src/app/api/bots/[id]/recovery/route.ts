@@ -22,7 +22,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     );
   }
   for (const s of parsed.data.steps) {
-    if (!s.text.trim() && !s.mediaUrl && !s.showPlans) {
+    if (!s.text.trim() && !s.mediaUrl && !s.mediaId && !s.showPlans) {
       return NextResponse.json({ error: "Cada etapa precisa de texto, mídia ou planos" }, { status: 400 });
     }
   }

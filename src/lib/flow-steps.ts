@@ -11,12 +11,15 @@
  * Rascunho/publicação: só etapas com publicado=true são enviadas. Alterações feitas no editor em etapas já
  * publicadas ficam em rascunhoJson (e exclusões em excluirAoPublicar) até publishFlow().
  * Proteções: 1 msg/s por chat (throttle), nunca 2 etapas no mesmo minuto para o mesmo lead, 403 → lead
- * bloqueado e todos os envios pendentes dele cancelados.
+ * bloqueado e todos os envios pendentes dele cancelados, horário de silêncio por bot (padrão 00:00–08:00 BRT).
+ * Funil (grupo de bots): compra em um bot cancela apos_start/sem_compra pendentes do lead nos outros.
+ * Variáveis no texto: {nome} (first_name, fallback "amor"), {plano} e {valor}.
  */
 import { z } from "zod";
 import { InlineKeyboard, type Api } from "grammy";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
+import { QUIET_GAP_MS, quietEndFor, shiftQuiet, type QuietCfg } from "./quiet-hours";
 
 export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
 export type Gatilho = (typeof GATILHOS)[number];
@@ -160,21 +163,30 @@ async function cancelPending(where: { botId: string; telegramUserId: string; gat
  * Espaça os horários para nunca ficarem a menos de 1 min entre si nem de horários já ocupados
  * (outras etapas pendentes do mesmo lead). Mantém a ordem relativa. Função pura.
  */
-export function spaceRunAts(times: number[], taken: number[] = [], gap = MIN_GAP_MS) {
-  const used = [...taken];
+export function spaceRunAts(times: number[], taken: number[] = [], gap = MIN_GAP_MS, gaps?: number[]) {
+  const used = taken.map((t) => ({ t, g: gap }));
   const order = times.map((t, i) => ({ t, i })).sort((a, b) => a.t - b.t || a.i - b.i);
   const out = new Array<number>(times.length);
   for (const { t, i } of order) {
+    const g = gaps?.[i] ?? gap;
     let at = t;
     for (;;) {
-      const clash = used.find((u) => Math.abs(u - at) < gap);
+      const clash = used.find((u) => Math.abs(u.t - at) < Math.max(g, u.g));
       if (clash === undefined) break;
-      at = clash + gap;
+      at = clash.t + Math.max(g, clash.g);
     }
-    used.push(at);
+    used.push({ t: at, g });
     out[i] = at;
   }
   return out;
+}
+
+async function quietCfg(botId: string): Promise<QuietCfg | null> {
+  const b = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { quietEnabled: true, quietStart: true, quietEnd: true },
+  });
+  return b && typeof b.quietEnabled === "boolean" ? b : null;
 }
 
 async function takenTimes(botId: string, telegramUserId: string) {
@@ -196,7 +208,13 @@ async function schedule(
 ) {
   if (!steps.length) return 0;
   const raw = steps.map((s) => base.getTime() + sign * s.atrasoMinutos * 60_000);
-  const spaced = spaceRunAts(raw, [...(await takenTimes(botId, telegramUserId)), ...alsoTaken]);
+  const shifted = shiftQuiet(raw, await quietCfg(botId));
+  const spaced = spaceRunAts(
+    shifted.map((x) => x.at),
+    [...(await takenTimes(botId, telegramUserId)), ...alsoTaken],
+    MIN_GAP_MS,
+    shifted.map((x) => (x.quiet ? QUIET_GAP_MS : MIN_GAP_MS)),
+  );
   await prisma.followUp.createMany({
     data: steps.map((s, i) => ({
       botId,
@@ -238,9 +256,21 @@ export async function onStartFlow(botId: string, chatId: number, opts: { sendImm
 /** Chamado quando um pedido é pago: cancela "sem_compra" e agenda "apos_compra". */
 export async function onPaidFlow(botId: string, telegramUserId: string) {
   const cancelled = await cancelPending({ botId, telegramUserId, gatilhos: ["sem_compra"] });
+  let cancelledFunnel = 0;
+  for (const other of await funnelSiblings(botId)) {
+    cancelledFunnel += await cancelPending({ botId: other, telegramUserId, gatilhos: ["apos_start", "sem_compra"] });
+  }
   const steps = await activeSteps(botId, ["apos_compra"]);
   const scheduled = await schedule(botId, telegramUserId, steps, new Date());
-  return { cancelled, scheduled };
+  return { cancelled, cancelledFunnel, scheduled };
+}
+
+/** Outros bots do mesmo funil (vazio se o bot não está em funil). */
+export async function funnelSiblings(botId: string) {
+  const b = await prisma.bot.findUnique({ where: { id: botId }, select: { funnelId: true } });
+  if (!b?.funnelId) return [];
+  const rows = await prisma.bot.findMany({ where: { funnelId: b.funnelId, id: { not: botId } }, select: { id: true } });
+  return (rows || []).map((r) => r.id);
 }
 
 /** Chamado quando um acesso é criado/renovado: (re)agenda "vencendo" e "vencido". */
@@ -297,18 +327,61 @@ async function sendProducts(api: Api, botId: string, chatId: number, planIds: st
   await api.sendMessage(chatId, "Escolha um plano:", { reply_markup: kb });
 }
 
+const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const VAR_RE = /\{(nome|plano|valor)\}/g;
+
+/** Substitui {nome}, {plano} e {valor} (valores escapados para HTML). Função pura. */
+export function fillVars(text: string, vars: { nome?: string | null; plano?: string | null; valor?: string | null }) {
+  return text.replace(VAR_RE, (_, k: "nome" | "plano" | "valor") => {
+    const v = (vars[k] || "").trim();
+    return escapeHtml(k === "nome" ? v || "amor" : v);
+  });
+}
+
+/**
+ * Valores das variáveis para um lead: nome = first_name; plano/valor = do acesso (vencendo/vencido),
+ * senão do último pedido pago, senão do último PIX gerado. Sem nada, ficam vazios.
+ */
+async function varsFor(botId: string, telegramUserId: string, ctx: { membershipId?: string } = {}) {
+  const lead = await prisma.lead.findFirst({ where: { botId, telegramUserId }, select: { firstName: true } });
+  let plano = "";
+  let valor = "";
+  const { formatBRL } = await import("./amplopay");
+  if (ctx.membershipId) {
+    const m = await prisma.membership.findUnique({ where: { id: ctx.membershipId }, include: { plan: true } });
+    if (m?.plan) {
+      plano = m.plan.name;
+      valor = formatBRL(m.plan.priceCents);
+    }
+  }
+  if (!plano) {
+    const order =
+      (await prisma.order.findFirst({ where: { botId, telegramUserId, status: "paid" }, orderBy: { paidAt: "desc" }, include: { plan: true } })) ||
+      (await prisma.order.findFirst({ where: { botId, telegramUserId }, orderBy: { createdAt: "desc" }, include: { plan: true } }));
+    if (order) {
+      plano = order.plan?.name || "";
+      valor = formatBRL(order.amountCents);
+    }
+  }
+  return { nome: lead?.firstName || "", plano, valor };
+}
+
 /** Envia uma etapa (mídia/texto, áudio, produtos) respeitando 1 msg/s. Retorna false se o usuário bloqueou o bot. */
-export async function sendStep(api: Api, botId: string, chatId: number, step: StepRow) {
+export async function sendStep(api: Api, botId: string, chatId: number, step: StepRow, ctx: { membershipId?: string } = {}) {
   const reply_markup = keyboard(step.botoesJson);
   try {
+    const texto = VAR_RE.test(step.texto)
+      ? fillVars(step.texto, await varsFor(botId, String(chatId), ctx))
+      : step.texto;
+    VAR_RE.lastIndex = 0;
     await throttleSend(chatId);
     if (step.midiaId) {
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(botId, [step.midiaId]);
-      await sendLibraryMedia(api, chatId, items, { text: step.texto, replyMarkup: reply_markup });
-    } else if (step.texto) {
-      await api.sendMessage(chatId, step.texto, { parse_mode: "HTML", reply_markup });
+      await sendLibraryMedia(api, chatId, items, { text: texto, replyMarkup: reply_markup });
+    } else if (texto) {
+      await api.sendMessage(chatId, texto, { parse_mode: "HTML", reply_markup });
     }
     if (step.audioUrl) {
       await throttleSend(chatId);
@@ -327,8 +400,9 @@ export async function sendStep(api: Api, botId: string, chatId: number, step: St
 }
 
 /**
- * Executa um FollowUp flow_v2. "sent" | "skipped" | "blocked" | "deferred"
- * (deferred = outra etapa saiu para o mesmo lead há menos de 1 min: reagendar).
+ * Executa um FollowUp flow_v2. "sent" | "skipped" | "blocked" | "deferred" | "rescheduled"
+ * (deferred = outra etapa saiu para o mesmo lead há menos de 1 min: reagendar;
+ *  rescheduled = horário de silêncio, o próprio job já foi reagendado).
  */
 export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date }) {
   const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean }>(
@@ -345,6 +419,16 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
     });
     if (paid) return "skipped" as const;
   }
+  if (!payload.teste && (payload.gatilho === "sem_compra" || payload.gatilho === "apos_start")) {
+    // comprou em outro bot do mesmo funil depois de entrar neste
+    const siblings = await funnelSiblings(job.botId);
+    if (siblings.length) {
+      const paidElsewhere = await prisma.order.count({
+        where: { botId: { in: siblings }, telegramUserId: job.telegramUserId, status: "paid", paidAt: { gte: job.createdAt } },
+      });
+      if (paidElsewhere) return "skipped" as const;
+    }
+  }
   if (!payload.teste && payload.membershipId && (payload.gatilho === "vencendo" || payload.gatilho === "vencido")) {
     const m = await prisma.membership.findUnique({ where: { id: payload.membershipId } });
     // renovou (data mudou) ou foi removido: não manda
@@ -357,6 +441,28 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
     select: { status: true },
   });
   if (lead?.status === "blocked") return "skipped" as const;
+
+  // horário de silêncio: reagenda para o fim dele (1 a cada 5 min por lead)
+  if (!payload.teste) {
+    const end = quietEndFor(Date.now(), await quietCfg(job.botId));
+    if (end !== null) {
+      const queued = await prisma.followUp.count({
+        where: {
+          botId: job.botId,
+          telegramUserId: job.telegramUserId,
+          type: FLOW_TYPE,
+          status: "pending",
+          id: { not: job.id },
+          runAt: { gte: new Date(end), lt: new Date(end + 3 * 3600_000) },
+        },
+      });
+      await prisma.followUp.update({
+        where: { id: job.id },
+        data: { status: "pending", runAt: new Date(end + queued * QUIET_GAP_MS) },
+      });
+      return "rescheduled" as const;
+    }
+  }
 
   // nunca duas etapas no mesmo minuto para o mesmo lead
   const recent = await prisma.followUp.count({
@@ -375,7 +481,7 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   if (!bot || !bot.isActive) return "skipped" as const;
   const { createTelegramClient } = await import("./telegram");
   const tg = createTelegramClient(bot.tokenEnc);
-  const ok = await sendStep(tg.api, job.botId, Number(job.telegramUserId), step);
+  const ok = await sendStep(tg.api, job.botId, Number(job.telegramUserId), step, { membershipId: payload.membershipId });
   return ok ? ("sent" as const) : ("blocked" as const);
 }
 

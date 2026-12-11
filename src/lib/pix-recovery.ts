@@ -21,6 +21,8 @@ export const recoveryStepSchema = z.object({
   text: z.string().max(3500).default(""),
   mediaUrl: z.string().url().nullable().optional(),
   mediaType: z.enum(["photo", "video"]).nullable().optional(),
+  /** Mídia da Biblioteca do bot (alternativa ao upload do painel) */
+  mediaId: z.string().nullable().optional(),
   pixButtons: z.boolean().default(false),
   showPlans: z.boolean().default(false),
   discountPct: z.number().int().min(0).max(90).nullable().optional(),
@@ -193,7 +195,7 @@ export async function sendRecoveryStep(input: {
   const text = fill(step.text || "", {
     valor: formatBRL(order.amountCents),
     plano: order.plan?.name || "",
-    nome: lead?.firstName || "",
+    nome: lead?.firstName || "amor",
   });
 
   const pixLive = step.pixButtons && order.status === "pending";
@@ -206,9 +208,24 @@ export async function sendRecoveryStep(input: {
   const extra = { parse_mode: "HTML", ...(kb ? { reply_markup: kb } : {}) };
 
   // Planos sem mídia: o próprio texto vira o cabeçalho da lista de planos.
-  const textGoesInPlans = step.showPlans && !step.mediaUrl && !pixLive;
+  const textGoesInPlans = step.showPlans && !step.mediaUrl && !step.mediaId && !pixLive;
 
-  if (step.mediaUrl) {
+  let sentLibrary = false;
+  if (step.mediaId) {
+    try {
+      const { resolveLibraryMedia } = await import("./media/library");
+      const { sendLibraryMedia } = await import("./media/send");
+      const items = await resolveLibraryMedia(botId, [step.mediaId]);
+      await sendLibraryMedia(tg.api as never, chatId, items, { text, replyMarkup: kb });
+      sentLibrary = true;
+    } catch (e) {
+      console.error("[pix-recovery] mídia da biblioteca falhou, enviando só texto", e);
+    }
+  }
+
+  if (sentLibrary) {
+    // já foi com a legenda
+  } else if (step.mediaUrl) {
     const caption = text.slice(0, 1024) || undefined;
     if (step.mediaType === "video") await tg.api.sendVideo(chatId, step.mediaUrl, { caption, ...extra });
     else await tg.api.sendPhoto(chatId, step.mediaUrl, { caption, ...extra });

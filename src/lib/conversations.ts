@@ -35,6 +35,8 @@ export async function logMessage(input: {
   botId: string;
   telegramUserId: string;
   telegramUsername?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
   direction: "in" | "out" | "bot";
   text?: string;
   mediaType?: string;
@@ -43,6 +45,8 @@ export async function logMessage(input: {
     botId: input.botId,
     telegramUserId: input.telegramUserId,
     telegramUsername: input.telegramUsername,
+    firstName: input.firstName,
+    lastName: input.lastName,
   });
 
   const conversation = await prisma.conversation.upsert({
