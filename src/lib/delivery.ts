@@ -43,6 +43,16 @@ export async function deliverPlanAccess(input: {
     return { type: "link", url: plan.deliveryLink };
   }
 
+  if (plan.deliveryType === "manual") {
+    // entrega feita à mão pela equipe (listar_pedidos_para_entrega / marcar_entregue)
+    await tg.api.sendMessage(
+      chatId,
+      plan.deliveryMessage || `Pagamento confirmado ✅\n${plan.name}\n\nSeu conteúdo vai ser enviado aqui em breve.`,
+      { parse_mode: "HTML" },
+    );
+    return { type: "manual" };
+  }
+
   if (plan.deliveryType === "message") {
     await tg.api.sendMessage(chatId, plan.deliveryMessage || `Acesso liberado: ${plan.name}`);
     return { type: "message" };

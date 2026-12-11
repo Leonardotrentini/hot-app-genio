@@ -5,6 +5,19 @@
 import { z } from "zod";
 import { tool, type McpTool } from "./protocol";
 import { hiddenBotLinkHtml } from "@/lib/tg-html";
+import { prisma } from "@/lib/prisma";
+import {
+  importFromUrl,
+  importStatus,
+  kickMediaQueue,
+  listMedia,
+  processMediaQueue,
+  resolveLibraryMedia,
+  setVaultChannel,
+} from "@/lib/media/library";
+import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
+import { GATILHOS, botaoSchema, listFlow, stepView, testFlow } from "@/lib/flow-steps";
+import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
 
 import * as statsRoute from "@/app/api/stats/route";
 import * as botsRoute from "@/app/api/bots/route";
@@ -103,7 +116,31 @@ export const tools: McpTool[] = [
       "Detalhes de um bot: mensagem do /start, modo, planos que ele vende e status do webhook do Telegram.",
     input: z.object({ botId: id }),
     annotations: { readOnlyHint: true },
-    run: ({ botId }) => call(botRoute.GET as Handler, { params: { id: botId } }),
+    run: async ({ botId }) => {
+      const b = (await call(botRoute.GET as Handler, { params: { id: botId } })) as Row;
+      const extra = await prisma.bot.findUnique({
+        where: { id: botId },
+        select: { vaultChatId: true, startMediaId: true, _count: { select: { media: true, flowSteps: true } } },
+      });
+      // sem URLs de mídia nem o grafo do fluxo antigo (regra: só metadados)
+      return {
+        id: b.id,
+        nome: b.name,
+        username: b.username ? `@${b.username}` : null,
+        ativo: b.isActive,
+        mensagemStart: b.startMessage,
+        botaoPlanos: b.ctaEnabled ? b.ctaText : null,
+        modo: b.mode,
+        canais: b.channels,
+        membros: b.memberships,
+        planos: b.plans,
+        webhook: b.webhook ?? b.webhookInfo ?? null,
+        canalCofreDefinido: Boolean(extra?.vaultChatId),
+        midiaStartId: extra?.startMediaId ?? null,
+        midiasNaBiblioteca: extra?._count.media ?? 0,
+        etapasDeFluxo: extra?._count.flowSteps ?? 0,
+      };
+    },
   }),
 
   tool({
@@ -218,21 +255,32 @@ export const tools: McpTool[] = [
 
   tool({
     name: "listar_posts_canal",
-    description: "Fila de posts de canal (agendados, enviados, com falha).",
-    input: z.object({ limite: z.number().int().min(1).max(100).default(20) }),
+    description:
+      "Fila de posts de canal (agendados, enviados, com falha, cancelados). Filtre por canal e status (ex.: scheduled para ver o que ainda vai sair).",
+    input: z.object({
+      channelId: z.string().optional(),
+      status: z.enum(["scheduled", "processing", "sent", "failed", "cancelled", "draft"]).optional(),
+      limite: z.number().int().min(1).max(500).default(50),
+    }),
     annotations: { readOnlyHint: true },
-    run: async ({ limite }) =>
-      asList(await call(channelPostsRoute.GET as Handler))
-        .slice(0, limite)
-        .map((p) => ({
+    run: async ({ channelId, status, limite }) =>
+      (
+        await prisma.channelPost.findMany({
+          where: { ...(channelId ? { channelId } : {}), ...(status ? { status } : {}) },
+          include: { channel: { select: { title: true } } },
+          orderBy: status === "scheduled" ? { scheduledAt: "asc" } : { createdAt: "desc" },
+          take: limite,
+        })
+      ).map((p) => ({
           id: p.id,
-          canal: ((p.channel || {}) as Row).title,
+          canal: p.channel?.title,
           status: p.status,
           agendadoPara: p.scheduledAt,
           enviadoEm: p.sentAt,
           midia: p.mediaType,
+          midiasDaBiblioteca: (JSON.parse(p.mediaIdsJson || "[]") as string[]).length,
           texto: String(p.message || "").slice(0, 200),
-          erro: p.error || p.lastError || null,
+          erro: p.error || null,
         })),
   }),
 
@@ -262,15 +310,17 @@ export const tools: McpTool[] = [
   tool({
     name: "agendar_post_canal",
     description:
-      "Publica agora ou agenda um ou mais posts num canal (texto em HTML do Telegram + foto/vídeo opcional por URL). " +
-      "Horários em ISO 8601 com fuso, ex.: 2026-12-12T20:00 (sem fuso = horário de Brasília). O envio agendado sai em até 5 min do horário. " +
-      "ATENÇÃO: com enviarAgora=true o post vai na hora para os inscritos do canal.",
+      "Publica agora ou agenda um ou mais posts num canal (texto em HTML do Telegram). Mídia: midiaId (1 item da biblioteca), " +
+      "midiaIds (2 a 10 = álbum) ou midiaUrl. Horários em ISO 8601, ex.: 2026-12-12T20:00:00-03:00 (sem fuso = Brasília). " +
+      "O agendado sai em até 5 min do horário. enviarAgora=true exige confirmar=true; sem confirmar devolve só a prévia.",
     input: z.object({
       channelId: id.describe("id do canal (de listar_canais)"),
       posts: z
         .array(
           z.object({
             texto: z.string().default(""),
+            midiaId: z.string().optional().describe("id de listar_midias (mídia pronta do MESMO bot do canal)"),
+            midiaIds: z.array(z.string()).min(2).max(10).optional().describe("álbum (sendMediaGroup); legenda vai no 1º item"),
             midiaUrl: z.string().url().optional(),
             tipoMidia: z.enum(["photo", "video", "document"]).optional(),
             agendarPara: z.string().optional().describe("ISO 8601 com fuso; omita se enviarAgora"),
@@ -279,15 +329,33 @@ export const tools: McpTool[] = [
         )
         .min(1)
         .max(40),
+      confirmar: z.boolean().default(false).describe("Obrigatório true para posts com enviarAgora"),
     }),
     annotations: { destructiveHint: false, openWorldHint: true, title: "Postar/agendar no canal" },
-    run: async ({ channelId, posts }) => {
+    run: async ({ channelId, posts, confirmar }) => {
       const channels = asList(await call(channelsRoute.GET as Handler));
       const ch = channels.find((c) => c.id === channelId);
       if (!ch) throw new Error("Canal não encontrado — use listar_canais");
       for (const p of posts) {
         if (!p.enviarAgora && !p.agendarPara) throw new Error("Cada post precisa de agendarPara ou enviarAgora");
-        if (!p.texto && !p.midiaUrl) throw new Error("Cada post precisa de texto ou mídia");
+        if (!p.texto && !p.midiaUrl && !p.midiaId && !p.midiaIds) throw new Error("Cada post precisa de texto ou mídia");
+        if ([p.midiaUrl, p.midiaId, p.midiaIds].filter(Boolean).length > 1) {
+          throw new Error("Use só um de midiaId, midiaIds ou midiaUrl por post");
+        }
+        const ids = p.midiaIds || (p.midiaId ? [p.midiaId] : null);
+        if (ids) await resolveLibraryMedia(String(ch.botId), ids);
+      }
+      const agora = posts.filter((p) => p.enviarAgora);
+      if (agora.length && !confirmar) {
+        return {
+          preview: true,
+          aviso: `${agora.length} post(s) seriam publicados AGORA no canal "${ch.title}". Chame de novo com confirmar: true.`,
+          posts: posts.map((p) => ({
+            quando: p.enviarAgora ? "agora" : p.agendarPara,
+            texto: p.texto.slice(0, 200),
+            midias: p.midiaIds?.length || (p.midiaId || p.midiaUrl ? 1 : 0),
+          })),
+        };
       }
       return call(channelPostsRoute.POST as Handler, {
         method: "POST",
@@ -298,6 +366,7 @@ export const tools: McpTool[] = [
             message: p.texto,
             mediaUrl: p.midiaUrl || null,
             mediaType: p.midiaUrl ? p.tipoMidia || "photo" : "none",
+            ...(p.midiaIds || p.midiaId ? { mediaIds: p.midiaIds || [p.midiaId] } : {}),
             scheduledAt: p.enviarAgora ? null : p.agendarPara,
             sendNow: p.enviarAgora,
           })),
@@ -310,16 +379,24 @@ export const tools: McpTool[] = [
   tool({
     name: "atualizar_bot",
     description:
-      "Altera um bot: mensagem do /start, ativar/pausar (isActive) e texto do botão de planos. Pausar desliga as vendas desse bot.",
+      "Altera um bot: mensagem do /start, mídia do /start (midiaStartId da biblioteca; null remove), ativar/pausar e texto do botão de planos. Pausar desliga as vendas desse bot.",
     input: z.object({
       botId: id,
       mensagemStart: z.string().optional(),
+      midiaStartId: z.string().nullable().optional(),
       ativo: z.boolean().optional(),
       textoBotaoPlanos: z.string().optional(),
     }),
     annotations: { destructiveHint: false, idempotentHint: true },
-    run: ({ botId, mensagemStart, ativo, textoBotaoPlanos }) =>
-      call(botRoute.PATCH as Handler, {
+    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos }) => {
+      if (midiaStartId !== undefined) {
+        if (midiaStartId) await resolveLibraryMedia(botId, [midiaStartId]);
+        await prisma.bot.update({ where: { id: botId }, data: { startMediaId: midiaStartId } });
+        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined) {
+          return { ok: true, botId, midiaStartId };
+        }
+      }
+      return call(botRoute.PATCH as Handler, {
         method: "PATCH",
         params: { id: botId },
         body: {
@@ -327,7 +404,8 @@ export const tools: McpTool[] = [
           ...(ativo !== undefined ? { isActive: ativo, ...(ativo ? { registerWebhook: true } : {}) } : {}),
           ...(textoBotaoPlanos !== undefined ? { ctaText: textoBotaoPlanos } : {}),
         },
-      }),
+      });
+    },
   }),
 
   tool({
@@ -343,16 +421,23 @@ export const tools: McpTool[] = [
   tool({
     name: "criar_plano",
     description:
-      "Cria um plano (produto). O canal de entrega precisa ser do MESMO bot que vende (regra da ferramenta). Preço em centavos.",
+      "Cria um plano (produto). O canal de entrega precisa ser do MESMO bot que vende. Preço em centavos. " +
+      "Sem canal o plano vira entrega manual (deliveryType manual) — acompanhe em listar_pedidos_para_entrega.",
     input: z.object({
       botId: id,
       nome: z.string().min(1),
       precoCentavos: z.number().int().nonnegative(),
       duracaoDias: z.number().int().positive().default(30),
+      billingType: z.enum(["one_time", "subscription"]).default("one_time"),
+      billingCycle: z.string().optional().describe("Ex.: monthly, weekly (para assinatura)"),
+      deliveryType: z.enum(["channel", "link", "message", "manual"]).optional().describe("Padrão: channel se tiver canal, senão manual"),
       channelId: z.string().optional().describe("Canal liberado após o pagamento"),
+      extraChannelIds: z.array(z.string()).optional().describe("Canais extras liberados juntos"),
+      deliveryMessage: z.string().optional().describe("Mensagem enviada após o pagamento (HTML)"),
+      deliveryLink: z.string().optional().describe("Link entregue (deliveryType link)"),
       ativo: z.boolean().default(true),
     }),
-    run: ({ botId, nome, precoCentavos, duracaoDias, channelId, ativo }) =>
+    run: ({ botId, nome, precoCentavos, duracaoDias, billingType, billingCycle, deliveryType, channelId, extraChannelIds, deliveryMessage, deliveryLink, ativo }) =>
       call(plansRoute.POST as Handler, {
         method: "POST",
         body: {
@@ -360,8 +445,13 @@ export const tools: McpTool[] = [
           name: nome,
           priceCents: precoCentavos,
           durationDays: duracaoDias,
+          billingType,
+          billingCycle: billingCycle ?? null,
           channelId: channelId ?? null,
-          deliveryType: "channel",
+          extraChannelIds: extraChannelIds ?? [],
+          deliveryType: deliveryType ?? (channelId ? "channel" : "manual"),
+          deliveryMessage: deliveryMessage ?? null,
+          deliveryLink: deliveryLink ?? null,
           accessMethod: "invite_link",
           isActive: ativo,
         },
@@ -380,9 +470,15 @@ export const tools: McpTool[] = [
       ativo: z.boolean().optional(),
       botId: z.string().optional(),
       channelId: z.string().nullable().optional(),
+      billingType: z.enum(["one_time", "subscription"]).optional(),
+      billingCycle: z.string().nullable().optional(),
+      deliveryType: z.enum(["channel", "link", "message", "manual"]).optional(),
+      deliveryMessage: z.string().nullable().optional(),
+      deliveryLink: z.string().nullable().optional(),
+      extraChannelIds: z.array(z.string()).optional(),
     }),
     annotations: { idempotentHint: true },
-    run: ({ planId, nome, precoCentavos, duracaoDias, ativo, botId, channelId }) =>
+    run: ({ planId, nome, precoCentavos, duracaoDias, ativo, botId, channelId, billingType, billingCycle, deliveryType, deliveryMessage, deliveryLink, extraChannelIds }) =>
       call(planRoute.PATCH as Handler, {
         method: "PATCH",
         params: { id: planId },
@@ -393,6 +489,16 @@ export const tools: McpTool[] = [
           ...(ativo !== undefined ? { isActive: ativo } : {}),
           ...(botId !== undefined ? { botId } : {}),
           ...(channelId !== undefined ? { channelId } : {}),
+          ...(billingType !== undefined ? { billingType } : {}),
+          ...(billingCycle !== undefined ? { billingCycle } : {}),
+          ...(deliveryType !== undefined
+            ? { deliveryType }
+            : channelId === null
+              ? { deliveryType: "manual" }
+              : {}),
+          ...(deliveryMessage !== undefined ? { deliveryMessage } : {}),
+          ...(deliveryLink !== undefined ? { deliveryLink } : {}),
+          ...(extraChannelIds !== undefined ? { extraChannelIds } : {}),
         },
       }),
   }),
@@ -410,9 +516,10 @@ export const tools: McpTool[] = [
       precoCentavos: z.number().int().optional(),
       descontoPct: z.number().int().min(1).max(95).optional(),
       planIds: z.array(z.string()).optional().describe("Planos onde a oferta aparece (vazio = todos)"),
+      etapa: z.enum(["initial", "upsell", "downsell", "renewal"]).optional().describe("Padrão = a etapa do tipo (downsell → downsell...)"),
       ativo: z.boolean().default(true),
     }),
-    run: ({ botId, tipo, nome, mensagem, precoCentavos, descontoPct, planIds, ativo }) =>
+    run: ({ botId, tipo, nome, mensagem, precoCentavos, descontoPct, planIds, etapa, ativo }) =>
       call(offersRoute.POST as Handler, {
         method: "POST",
         body: {
@@ -423,6 +530,7 @@ export const tools: McpTool[] = [
           priceCents: precoCentavos ?? null,
           discountPct: descontoPct ?? null,
           ...(planIds ? { planIdsJson: JSON.stringify(planIds) } : {}),
+          ...(etapa ? { stage: etapa } : {}),
           isActive: ativo,
         },
       }),
@@ -430,18 +538,19 @@ export const tools: McpTool[] = [
 
   tool({
     name: "atualizar_oferta",
-    description: "Altera uma oferta (nome, mensagem, preço, desconto, ativo, bot).",
+    description: "Altera uma oferta (nome, mensagem, preço, desconto, etapa, ativo, bot).",
     input: z.object({
       offerId: id,
       nome: z.string().optional(),
       mensagem: z.string().optional(),
       precoCentavos: z.number().int().nullable().optional(),
       descontoPct: z.number().int().nullable().optional(),
+      etapa: z.enum(["initial", "upsell", "downsell", "renewal"]).optional(),
       ativo: z.boolean().optional(),
       botId: z.string().optional(),
     }),
     annotations: { idempotentHint: true },
-    run: ({ offerId, nome, mensagem, precoCentavos, descontoPct, ativo, botId }) =>
+    run: ({ offerId, nome, mensagem, precoCentavos, descontoPct, etapa, ativo, botId }) =>
       call(offerRoute.PATCH as Handler, {
         method: "PATCH",
         params: { id: offerId },
@@ -450,6 +559,7 @@ export const tools: McpTool[] = [
           ...(mensagem !== undefined ? { message: mensagem } : {}),
           ...(precoCentavos !== undefined ? { priceCents: precoCentavos } : {}),
           ...(descontoPct !== undefined ? { discountPct: descontoPct } : {}),
+          ...(etapa !== undefined ? { stage: etapa } : {}),
           ...(ativo !== undefined ? { isActive: ativo } : {}),
           ...(botId !== undefined ? { botId } : {}),
         },
@@ -469,10 +579,23 @@ export const tools: McpTool[] = [
     name: "marcar_pedido_pago",
     description:
       "Marca um pedido como PAGO manualmente e libera o acesso (envia o convite do canal ao cliente). Use só quando o pagamento foi confirmado por fora.",
-    input: z.object({ orderId: id }),
+    input: z.object({ orderId: id, confirmar: z.boolean().default(false).describe("true para executar (envia o acesso ao cliente)") }),
     annotations: { destructiveHint: true, openWorldHint: true },
-    run: ({ orderId }) =>
-      call(ordersRoute.PATCH as Handler, { method: "PATCH", body: { action: "mark_paid", id: orderId } }),
+    run: async ({ orderId, confirmar }) => {
+      if (!confirmar) {
+        const o = await prisma.order.findUnique({
+          where: { id: orderId },
+          select: { status: true, amountCents: true, telegramUsername: true, plan: { select: { name: true } } },
+        });
+        if (!o) throw new Error("Pedido não encontrado");
+        return {
+          preview: true,
+          aviso: "Isso marca o pedido como pago e envia o acesso ao cliente AGORA. Chame de novo com confirmar: true.",
+          pedido: { status: o.status, valor: reais(o.amountCents), plano: o.plan.name, cliente: o.telegramUsername ? `@${o.telegramUsername}` : null },
+        };
+      }
+      return call(ordersRoute.PATCH as Handler, { method: "PATCH", body: { action: "mark_paid", id: orderId } });
+    },
   }),
 
   tool({
@@ -486,11 +609,18 @@ export const tools: McpTool[] = [
       planId: z.string().optional(),
       duracaoDias: z.number().int().positive().default(30),
       enviarConvite: z.boolean().default(true),
+      confirmar: z.boolean().default(false).describe("Obrigatório true quando enviarConvite (mensagem vai ao cliente na hora)"),
     }),
     annotations: { openWorldHint: true },
-    run: async ({ channelId, telegramUserId, telegramUsername, planId, duracaoDias, enviarConvite }) => {
+    run: async ({ channelId, telegramUserId, telegramUsername, planId, duracaoDias, enviarConvite, confirmar }) => {
       const ch = asList(await call(channelsRoute.GET as Handler)).find((c) => c.id === channelId);
       if (!ch) throw new Error("Canal não encontrado — use listar_canais");
+      if (enviarConvite && !confirmar) {
+        return {
+          preview: true,
+          aviso: `Isso libera ${duracaoDias} dia(s) no canal "${ch.title}" e envia o convite AGORA para o Telegram ${telegramUserId}. Chame de novo com confirmar: true.`,
+        };
+      }
       return call(membersRoute.POST as Handler, {
         method: "POST",
         body: {
@@ -537,5 +667,209 @@ export const tools: McpTool[] = [
           ...(linkConvite !== undefined ? { inviteLink: linkConvite } : {}),
         },
       }),
+  }),
+
+  // ───────────── Biblioteca de mídia ─────────────
+  tool({
+    name: "definir_canal_cofre",
+    description:
+      "Define o canal-cofre PRIVADO do bot, onde as mídias importadas ficam guardadas (o bot precisa ser admin). Passo 1 antes de importar.",
+    input: z.object({
+      botId: id,
+      chatId: z.string().min(1).describe("Chat ID do canal privado, ex.: -1001234567890"),
+    }),
+    annotations: { idempotentHint: true, openWorldHint: true },
+    run: ({ botId, chatId }) => setVaultChannel(botId, chatId),
+  }),
+
+  tool({
+    name: "importar_pasta_midia",
+    description:
+      "Importa uma pasta (com subpastas) ou arquivo do Google Drive ou Dropbox para a biblioteca do bot. Cada subpasta vira uma 'pasta'; " +
+      "a ordem é natural pelo nome (1, 2, 10). Roda em fila: devolve jobId — acompanhe com status_importacao. Arquivos > 50 MB viram erro.",
+    input: z.object({
+      botId: id,
+      url: z.string().url().describe("Link compartilhado do Drive ou Dropbox"),
+      pasta: z.string().optional().describe("Nome da pasta para arquivos da raiz do link"),
+    }),
+    annotations: { openWorldHint: true },
+    run: async ({ botId, url, pasta }) => {
+      const r = await importFromUrl({ botId, url, pasta });
+      if (r.total) await kickMediaQueue(r.jobId);
+      return r;
+    },
+  }),
+
+  tool({
+    name: "status_importacao",
+    description: "Progresso de uma importação: prontos, pendentes, erros (com o motivo). Também processa mais um lote da fila.",
+    input: z.object({ jobId: id }),
+    annotations: { readOnlyHint: false },
+    run: async ({ jobId }) => {
+      await processMediaQueue({ budgetMs: 25_000, jobId }).catch(() => undefined);
+      return importStatus(jobId);
+    },
+  }),
+
+  tool({
+    name: "listar_midias",
+    description: "Lista a biblioteca de um bot (só metadados: id, pasta, nome, tipo, ordem, status). Filtre por pasta e status (ready, pending, error).",
+    input: z.object({
+      botId: id,
+      pasta: z.string().optional(),
+      status: z.enum(["pending", "processing", "ready", "error"]).optional(),
+      limite: z.number().int().min(1).max(2000).default(500),
+    }),
+    annotations: { readOnlyHint: true },
+    run: ({ botId, pasta, status, limite }) => listMedia({ botId, pasta, status, limite }),
+  }),
+
+  tool({
+    name: "agendar_lote_pasta",
+    description:
+      "Distribui as mídias prontas de uma pasta, em ordem, nos horários do canal (ex.: 3 por dia às 09:00, 14:00, 21:00) a partir de 'inicio'. " +
+      "Sem limite de quantidade. Use dryRun=true primeiro para ver o calendário; dryRun=false grava os agendamentos.",
+    input: z.object({
+      channelId: id,
+      botId: id,
+      pasta: z.string(),
+      inicio: z.string().describe("ISO com fuso de Brasília, ex.: 2026-12-12T00:00:00-03:00"),
+      postsPorDia: z.number().int().min(1).max(48),
+      horarios: z.array(z.string()).min(1).max(48).describe('Horários HH:MM, ex.: ["09:00","14:00","21:00"]'),
+      legendas: z.array(z.string()).optional().describe("Legendas (HTML) usadas em rodízio"),
+      dryRun: z.boolean().default(true),
+    }),
+    annotations: { openWorldHint: true },
+    run: (input) => scheduleFolderBatch(input),
+  }),
+
+  tool({
+    name: "cancelar_post",
+    description: "Cancela um post de canal agendado (status scheduled) para ele não sair.",
+    input: z.object({ postId: id }),
+    annotations: { idempotentHint: true },
+    run: ({ postId }) => cancelChannelPost(postId),
+  }),
+
+  // ───────────── Fluxos do bot ─────────────
+  tool({
+    name: "criar_etapa_fluxo",
+    description:
+      "Cria uma etapa do fluxo do bot. gatilho: start (no /start; atraso 0 substitui as boas-vindas), apos_start, sem_compra " +
+      "(cancelada se comprar), apos_compra, vencendo (X min ANTES do acesso acabar), vencido (X min depois). Texto em HTML. " +
+      'Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?}.',
+    input: z.object({
+      botId: id,
+      gatilho: z.enum(GATILHOS),
+      atrasoMinutos: z.number().int().min(0).default(0),
+      texto: z.string().default(""),
+      midiaId: z.string().optional(),
+      botoes: z.array(botaoSchema).max(8).default([]),
+      ordem: z.number().int().min(0).default(0),
+      ativo: z.boolean().default(true),
+    }),
+    run: async ({ botId, midiaId, botoes, ...rest }) => {
+      if (!rest.texto && !midiaId) throw new Error("A etapa precisa de texto ou mídia");
+      if (midiaId) await resolveLibraryMedia(botId, [midiaId]);
+      const step = await prisma.flowStep.create({
+        data: { botId, ...rest, midiaId: midiaId ?? null, botoesJson: JSON.stringify(botoes) },
+      });
+      return stepView(step);
+    },
+  }),
+
+  tool({
+    name: "atualizar_etapa_fluxo",
+    description: "Altera uma etapa do fluxo (gatilho, atraso, texto, mídia, botões, ordem, ativo). Vale para os próximos agendamentos.",
+    input: z.object({
+      stepId: id,
+      gatilho: z.enum(GATILHOS).optional(),
+      atrasoMinutos: z.number().int().min(0).optional(),
+      texto: z.string().optional(),
+      midiaId: z.string().nullable().optional(),
+      botoes: z.array(botaoSchema).max(8).optional(),
+      ordem: z.number().int().min(0).optional(),
+      ativo: z.boolean().optional(),
+    }),
+    annotations: { idempotentHint: true },
+    run: async ({ stepId, midiaId, botoes, ...rest }) => {
+      const cur = await prisma.flowStep.findUnique({ where: { id: stepId } });
+      if (!cur) throw new Error("Etapa não encontrada");
+      if (midiaId) await resolveLibraryMedia(cur.botId, [midiaId]);
+      const data = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+      const step = await prisma.flowStep.update({
+        where: { id: stepId },
+        data: {
+          ...data,
+          ...(midiaId !== undefined ? { midiaId } : {}),
+          ...(botoes !== undefined ? { botoesJson: JSON.stringify(botoes) } : {}),
+        },
+      });
+      return stepView(step);
+    },
+  }),
+
+  tool({
+    name: "listar_fluxo",
+    description: "Lista as etapas do fluxo de um bot, na ordem dos gatilhos.",
+    input: z.object({ botId: id }),
+    annotations: { readOnlyHint: true },
+    run: ({ botId }) => listFlow(botId),
+  }),
+
+  tool({
+    name: "excluir_etapa_fluxo",
+    description: "Exclui uma etapa do fluxo e cancela os envios dela que ainda estavam agendados.",
+    input: z.object({ stepId: id }),
+    annotations: { destructiveHint: true },
+    run: async ({ stepId }) => {
+      const step = await prisma.flowStep.findUnique({ where: { id: stepId } });
+      if (!step) throw new Error("Etapa não encontrada");
+      const cancelados = await prisma.followUp.updateMany({
+        where: { botId: step.botId, type: "flow_v2", status: "pending", payloadJson: { contains: stepId } },
+        data: { status: "cancelled" },
+      });
+      await prisma.flowStep.delete({ where: { id: stepId } });
+      return { ok: true, stepId, enviosCancelados: cancelados.count };
+    },
+  }),
+
+  tool({
+    name: "testar_fluxo",
+    description:
+      "Envia as etapas ativas do fluxo (todas ou de um gatilho) AGORA para um usuário do Telegram, ignorando os atrasos. " +
+      "Sem confirmar=true devolve só a prévia. O usuário precisa ter dado /start no bot.",
+    input: z.object({
+      botId: id,
+      telegramUserId: z.string().min(1),
+      gatilho: z.enum(GATILHOS).optional(),
+      confirmar: z.boolean().default(false),
+    }),
+    annotations: { openWorldHint: true },
+    run: (input) => testFlow(input),
+  }),
+
+  // ───────────── Entregas manuais ─────────────
+  tool({
+    name: "listar_pedidos_para_entrega",
+    description:
+      "Pedidos PAGOS que precisam de entrega manual (planos manuais e order bumps): cliente, @, item, valor e se já foi entregue.",
+    input: z.object({
+      botId: z.string().optional(),
+      planId: z.string().optional(),
+      desde: z.string().optional().describe("ISO, ex.: 2026-12-01T00:00:00-03:00"),
+      incluirEntregues: z.boolean().default(false),
+      limite: z.number().int().min(1).max(500).default(100),
+    }),
+    annotations: { readOnlyHint: true },
+    run: (input) => listOrdersForDelivery(input),
+  }),
+
+  tool({
+    name: "marcar_entregue",
+    description: "Marca um pedido pago como entregue (só registra no painel; não envia nada ao cliente).",
+    input: z.object({ orderId: id }),
+    annotations: { idempotentHint: true },
+    run: ({ orderId }) => markOrderDelivered(orderId),
   }),
 ];

@@ -33,7 +33,7 @@ export async function grantMembership(input: {
   }
 
   if (existing) {
-    return prisma.membership.update({
+    return withFlow(await prisma.membership.update({
       where: { id: existing.id },
       data: {
         planId: input.planId || existing.planId,
@@ -43,10 +43,10 @@ export async function grantMembership(input: {
         revokedAt: null,
         startsAt: existing.status === "active" ? existing.startsAt : now,
       },
-    });
+    }));
   }
 
-  return prisma.membership.create({
+  return withFlow(await prisma.membership.create({
     data: {
       botId: input.botId,
       channelId: input.channelId,
@@ -56,7 +56,18 @@ export async function grantMembership(input: {
       status: "active",
       expiresAt,
     },
-  });
+  }));
+}
+
+/** Agenda as etapas "vencendo"/"vencido" do fluxo para este acesso. */
+async function withFlow<T extends { id: string; botId: string; telegramUserId: string; expiresAt: Date }>(m: T) {
+  try {
+    const { onMembershipFlow } = await import("./flow-steps");
+    await onMembershipFlow(m);
+  } catch (e) {
+    console.error("[flow_steps] acesso", e);
+  }
+  return m;
 }
 
 export async function deliverMembershipInvite(membershipId: string) {

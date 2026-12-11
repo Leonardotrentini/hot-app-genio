@@ -21,7 +21,7 @@ const schema = z.object({
   durationDays: z.number().int().positive().default(30),
   billingCycle: z.string().optional().nullable(),
   buttonColor: z.string().optional(),
-  deliveryType: z.enum(["channel", "link", "message"]).default("channel"),
+  deliveryType: z.enum(["channel", "link", "message", "manual"]).default("channel"),
   channelId: z.string().optional().nullable(),
   extraChannelIds: z.array(z.string()).optional(),
   accessMethod: z.enum(["auto_add", "invite_link"]).default("auto_add"),

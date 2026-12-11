@@ -1,0 +1,33 @@
+import { vi } from "vitest";
+
+export function json(body: unknown, init: ResponseInit = {}) {
+  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" }, ...init });
+}
+
+/** Prisma falso: cada model.método é um vi.fn configurável no teste. */
+export function fakePrisma() {
+  const model = () => ({
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn().mockResolvedValue([]),
+    create: vi.fn(),
+    createMany: vi.fn().mockResolvedValue({ count: 0 }),
+    update: vi.fn(),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    count: vi.fn().mockResolvedValue(0),
+    groupBy: vi.fn().mockResolvedValue([]),
+    delete: vi.fn(),
+  });
+  return {
+    bot: model(),
+    media: model(),
+    mediaImportJob: model(),
+    channel: model(),
+    channelPost: model(),
+    flowStep: model(),
+    followUp: model(),
+    order: model(),
+    lead: model(),
+    membership: model(),
+  };
+}

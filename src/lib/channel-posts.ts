@@ -48,7 +48,13 @@ export async function publishChannelPost(postId: string) {
   const caption = message || undefined;
 
   try {
-    if (post.mediaType === "photo" && post.mediaUrl) {
+    const libraryIds = JSON.parse(post.mediaIdsJson || "[]") as string[];
+    if (libraryIds.length) {
+      const { resolveLibraryMedia } = await import("./media/library");
+      const { sendLibraryMedia } = await import("./media/send");
+      const items = await resolveLibraryMedia(post.botId, libraryIds);
+      await sendLibraryMedia(tg.api, chatId, items, { text: message });
+    } else if (post.mediaType === "photo" && post.mediaUrl) {
       await tg.api.sendPhoto(chatId, post.mediaUrl, {
         caption,
         parse_mode: "HTML",

@@ -14,7 +14,8 @@
     "smoke:e2e": "tsx --env-file=.env scripts/smoke-e2e.ts",
     "smoke:pix": "tsx --env-file=.env scripts/create-pix-once.ts",
     "telegram:poll": "tsx --env-file=.env scripts/telegram-poll.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test": "vitest run"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
@@ -41,6 +42,7 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

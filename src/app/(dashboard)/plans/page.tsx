@@ -224,6 +224,7 @@ export default function PlansPage() {
                   <option value="channel">Canal</option>
                   <option value="link">Link</option>
                   <option value="message">Mensagem</option>
+                  <option value="manual">Manual (entrego eu)</option>
                 </Select>
               </div>
             </div>

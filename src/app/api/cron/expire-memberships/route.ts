@@ -5,6 +5,9 @@ import { processDueChannelPosts } from "@/lib/channel-posts";
 import { processDueFollowUps } from "@/lib/followups";
 import { processDueMailings } from "@/lib/mailings";
 import { retryMissingDeliveries, syncPendingAmploPayPayments } from "@/lib/payment-sync";
+import { processMediaQueue } from "@/lib/media/library";
+
+export const maxDuration = 60;
 
 export async function GET(req: Request) {
   const auth = req.headers.get("authorization");
@@ -28,6 +31,11 @@ export async function GET(req: Request) {
     processDueMailings(),
   ]);
 
+  // fila de mídias (Drive/Dropbox → canal-cofre), com o tempo que sobrar
+  const media = await processMediaQueue({ budgetMs: 35_000 }).catch((e) => ({
+    error: e instanceof Error ? e.message : String(e),
+  }));
+
   return NextResponse.json({
     ok: true,
     amplopaySync,
@@ -37,5 +45,6 @@ export async function GET(req: Request) {
     posts,
     followUps,
     mailings,
+    media,
   });
 }

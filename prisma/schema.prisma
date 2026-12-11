@@ -51,6 +51,73 @@ model Bot {
   followUps     FollowUp[]
   automations   Automation[]
   flowGraph     String? // JSON do editor visual
+  vaultChatId   String? // canal-cofre privado onde o bot guarda as mídias importadas
+  startMediaId  String? // mídia da biblioteca enviada no /start
+  media         Media[]
+  mediaImportJobs MediaImportJob[]
+  flowSteps     FlowStep[]
+}
+
+/// Biblioteca privada de mídias: o arquivo vive no Telegram (file_id), nunca em URL pública.
+model Media {
+  id             String   @id @default(cuid())
+  botId          String
+  bot            Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  jobId          String?
+  job            MediaImportJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  pasta          String   @default("")
+  nomeArquivo    String
+  tipo           String   // photo | video | document
+  mimeType       String?
+  tamanhoBytes   BigInt   @default(0)
+  ordem          Int      @default(0)
+  source         String   // gdrive | dropbox
+  sourceRef      String   // id do arquivo no Drive ou referência no Dropbox (uso interno)
+  telegramFileId String?
+  status         String   @default("pending") // pending | processing | ready | error
+  erro           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([botId, pasta, ordem])
+  @@index([status, createdAt])
+  @@index([jobId])
+  @@map("media")
+}
+
+model MediaImportJob {
+  id        String   @id @default(cuid())
+  botId     String
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  source    String   // gdrive | dropbox
+  pasta     String?
+  total     Int      @default(0)
+  status    String   @default("queued") // queued | processing | done | error
+  erro      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  media     Media[]
+
+  @@map("media_import_jobs")
+}
+
+/// Etapas de fluxo por gatilho (motor de cadência por lead).
+model FlowStep {
+  id             String   @id @default(cuid())
+  botId          String
+  bot            Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  gatilho        String   // start | apos_start | sem_compra | apos_compra | vencendo | vencido
+  atrasoMinutos  Int      @default(0)
+  texto          String   @default("")
+  midiaId        String?
+  botoesJson     String   @default("[]")
+  ordem          Int      @default(0)
+  ativo          Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([botId, gatilho, ativo])
+  @@map("flow_steps")
 }
 
 model Automation {
@@ -101,7 +168,7 @@ model Plan {
   durationDays    Int      @default(30)
   billingCycle    String?  // daily weekly monthly...
   buttonColor     String   @default("default")
-  deliveryType    String   @default("channel") // channel | link | message
+  deliveryType    String   @default("channel") // channel | link | message | manual
   channelId       String?
   channel         Channel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
   extraChannelIdsJson String @default("[]") // canais extras liberados no mesmo pagamento
@@ -126,7 +193,7 @@ model Offer {
   botId        String
   bot          Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
   type         String // order_bump | upsell | downsell | renewal
-  stage        String   @default("initial") // initial | upsell | downsell | subscription | mailing
+  stage        String   @default("initial") // initial | upsell | downsell | renewal | subscription | mailing
   name         String
   message      String   @default("")
   priceCents   Int?
@@ -190,6 +257,7 @@ model Order {
   pixQrImageUrl   String?
   reminderSentAt  DateTime?
   downsellSentAt  DateTime?
+  deliveredAt     DateTime? // entrega manual marcada no painel/MCP
   expiresAt       DateTime?
   paidAt          DateTime?
   createdAt       DateTime  @default(now())
@@ -213,8 +281,9 @@ model ChannelPost {
   channel     Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
   message     String    @default("")
   mediaUrl    String?
-  mediaType   String    @default("none") // none | photo | video | document
-  status      String    @default("draft") // draft | scheduled | sent | failed
+  mediaType   String    @default("none") // none | photo | video | document | album
+  mediaIdsJson String   @default("[]") // ids da tabela media (1 = mídia única, 2..10 = álbum)
+  status      String    @default("draft") // draft | scheduled | sent | failed | cancelled
   scheduledAt DateTime?
   sentAt      DateTime?
   error       String?

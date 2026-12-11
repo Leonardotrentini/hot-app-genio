@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { defaultStageFor } from "@/lib/offers";
 
 export async function GET(req: Request) {
   const botId = new URL(req.url).searchParams.get("botId") || undefined;
@@ -15,7 +16,8 @@ export async function GET(req: Request) {
 const schema = z.object({
   botId: z.string(),
   type: z.enum(["order_bump", "upsell", "downsell", "renewal"]),
-  stage: z.string().default("initial"),
+  /** padrão = etapa natural do tipo (downsell → downsell, upsell → upsell, renewal → renewal) */
+  stage: z.enum(["initial", "upsell", "downsell", "renewal", "subscription", "mailing"]).optional(),
   name: z.string().min(1),
   message: z.string().default(""),
   priceCents: z.number().int().optional().nullable(),
@@ -27,6 +29,8 @@ const schema = z.object({
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
-  const offer = await prisma.offer.create({ data: parsed.data });
+  const offer = await prisma.offer.create({
+    data: { ...parsed.data, stage: parsed.data.stage ?? defaultStageFor(parsed.data.type) },
+  });
   return NextResponse.json(offer);
 }

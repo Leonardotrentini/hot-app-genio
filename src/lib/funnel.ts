@@ -28,7 +28,21 @@ export async function sendWelcome(botId: string, chatId: number, username?: stri
   const tg = createTelegramClient(bot.tokenEnc);
   const kb = new InlineKeyboard();
   if (bot.ctaEnabled) kb.text(bot.ctaText || "Ver planos", "show_plans");
-  await tg.api.sendMessage(chatId, bot.startMessage, { reply_markup: kb, parse_mode: "HTML" });
+  let sentWithMedia = false;
+  if (bot.startMediaId) {
+    try {
+      const { resolveLibraryMedia } = await import("./media/library");
+      const { sendLibraryMedia } = await import("./media/send");
+      const items = await resolveLibraryMedia(bot.id, [bot.startMediaId]);
+      await sendLibraryMedia(tg.api, chatId, items, { text: bot.startMessage, replyMarkup: kb });
+      sentWithMedia = true;
+    } catch (e) {
+      console.error("[start] mídia da biblioteca falhou, enviando só texto", e);
+    }
+  }
+  if (!sentWithMedia) {
+    await tg.api.sendMessage(chatId, bot.startMessage, { reply_markup: kb, parse_mode: "HTML" });
+  }
   await logMessage({
     botId,
     telegramUserId: String(chatId),
@@ -238,6 +252,12 @@ export async function markOrderPaid(orderId: string) {
 
   const { cancelOrderFollowUps } = await import("./followups");
   await cancelOrderFollowUps(orderId);
+  try {
+    const { onPaidFlow } = await import("./flow-steps");
+    await onPaidFlow(order.botId, order.telegramUserId);
+  } catch (e) {
+    console.error("[flow_steps] compra", e);
+  }
 
   let deliveryError: string | null = null;
   try {
@@ -417,7 +437,13 @@ export async function handleBotUpdate(botId: string, update: any) {
     if (msg.text?.startsWith("/start")) {
       const { startBotFlow } = await import("./flow-runtime");
       const ran = await startBotFlow(botId, chatId, username);
-      if (!ran) await sendWelcome(botId, chatId, username);
+      const { onStartFlow } = await import("./flow-steps");
+      // etapas "start" imediatas substituem as boas-vindas; as demais são agendadas
+      const sentSteps = await onStartFlow(botId, chatId, { sendImmediate: !ran }).catch((e) => {
+        console.error("[flow_steps] start", e);
+        return false;
+      });
+      if (!ran && !sentSteps) await sendWelcome(botId, chatId, username);
       return;
     }
   }

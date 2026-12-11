@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { publishChannelPost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
+import { resolveLibraryMedia, validateAlbum } from "@/lib/media/library";
 
 export async function GET(req: Request) {
   const channelId = new URL(req.url).searchParams.get("channelId") || undefined;
@@ -22,6 +23,8 @@ const postItemSchema = z.object({
   message: z.string().default(""),
   mediaUrl: z.string().url().optional().nullable().or(z.literal("")),
   mediaType: z.enum(["none", "photo", "video", "document"]).default("none"),
+  /** ids da biblioteca de mídia (1 = mídia única, 2..10 = álbum) — alternativa a mediaUrl */
+  mediaIds: z.array(z.string().min(1)).max(10).optional(),
   scheduledAt: z.string().optional().nullable(),
   sendNow: z.boolean().optional(),
 });
@@ -40,13 +43,20 @@ const schema = z.union([
 
 type PostItem = z.infer<typeof postItemSchema>;
 
+async function libraryMediaFor(botId: string, ids: string[]) {
+  const items = await resolveLibraryMedia(botId, ids);
+  if (items.length > 1) validateAlbum(items);
+  return { ids: items.map((i) => i.id), mediaType: items.length > 1 ? "album" : items[0].tipo };
+}
+
 async function createOnePost(input: {
   botId: string;
   channelId: string;
   item: PostItem;
 }) {
   const { botId, channelId, item } = input;
-  if (!item.message && (!item.mediaUrl || item.mediaType === "none")) {
+  const library = item.mediaIds?.length ? await libraryMediaFor(botId, item.mediaIds) : null;
+  if (!item.message && !library && (!item.mediaUrl || item.mediaType === "none")) {
     throw new Error("Informe mensagem ou mídia em cada item");
   }
 
@@ -60,8 +70,9 @@ async function createOnePost(input: {
       botId,
       channelId,
       message: item.message,
-      mediaUrl: item.mediaUrl || null,
-      mediaType: item.mediaUrl ? item.mediaType : "none",
+      mediaUrl: library ? null : item.mediaUrl || null,
+      mediaType: library ? library.mediaType : item.mediaUrl ? item.mediaType : "none",
+      mediaIdsJson: JSON.stringify(library ? library.ids : []),
       status: "scheduled",
       scheduledAt,
     },
@@ -102,10 +113,18 @@ export async function POST(req: Request) {
             message: data.message,
             mediaUrl: data.mediaUrl,
             mediaType: data.mediaType,
+            mediaIds: data.mediaIds,
             scheduledAt: data.scheduledAt,
             sendNow: data.sendNow,
           },
         ];
+
+  // valida todas as mídias da biblioteca antes de criar qualquer post
+  try {
+    for (const item of items) if (item.mediaIds?.length) await libraryMediaFor(data.botId, item.mediaIds);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Mídia inválida" }, { status: 400 });
+  }
 
   try {
     const results = [];

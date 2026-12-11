@@ -82,7 +82,15 @@ export async function processDueFollowUps(limit = 40) {
       const tg = createTelegramClient(job.bot.tokenEnc);
       const chatId = Number(job.telegramUserId);
 
-      if ((job.type === "pix_recovery" || job.type === "pix_recovery_late") && job.order) {
+      if (job.type === "flow_v2") {
+        const { runFlowJob } = await import("./flow-steps");
+        const r = await runFlowJob(job);
+        if (r !== "sent") {
+          await prisma.followUp.update({ where: { id: job.id }, data: { status: "cancelled" } });
+          skipped += 1;
+          continue;
+        }
+      } else if ((job.type === "pix_recovery" || job.type === "pix_recovery_late") && job.order) {
         const { sendRecoveryStep, recoveryStepSchema } = await import("./pix-recovery");
         const step = recoveryStepSchema.safeParse(JSON.parse(job.payloadJson || "{}").step);
         const ok =
@@ -166,6 +174,15 @@ export async function processDueFollowUps(limit = 40) {
       });
       sent += 1;
     } catch (e) {
+      const { isBlockedError } = await import("./tg-throttle");
+      if (isBlockedError(e)) {
+        // usuário bloqueou o bot: lead inativo e nada mais agendado para ele
+        const { markBlocked } = await import("./flow-steps");
+        await markBlocked(job.botId, job.telegramUserId);
+        await prisma.followUp.update({ where: { id: job.id }, data: { status: "cancelled" } });
+        skipped += 1;
+        continue;
+      }
       await prisma.followUp.update({
         where: { id: job.id },
         data: {
