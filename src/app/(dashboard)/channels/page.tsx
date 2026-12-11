@@ -1,7 +1,8 @@
 "use client";
 
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
+import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 import { ChannelSetupGuide } from "@/components/setup-guide";
 import { PhotoButton } from "@/components/photo-button";
 import { hiddenBotLinkHtml, telegramHtmlPreview } from "@/lib/tg-html";
@@ -581,7 +582,7 @@ export default function ChannelsPage() {
 
                     <div>
                       <Label>Texto / legenda (HTML ok)</Label>
-                      <TextArea
+                      <EmojiTextArea
                         ref={(el) => {
                           messageRefs.current[item.key] = el;
                         }}

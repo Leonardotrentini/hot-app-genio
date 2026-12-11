@@ -1,7 +1,8 @@
 "use client";
 
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useState } from "react";
-import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
+import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 
 type Bot = { id: string; name: string };
 type Offer = {
@@ -122,7 +123,7 @@ export default function FunnelPage() {
             </div>
             <div>
               <Label>Mensagem</Label>
-              <TextArea rows={4} value={message} onChange={(e) => setMessage(e.target.value)} required />
+              <EmojiTextArea rows={4} value={message} onChange={(e) => setMessage(e.target.value)} required />
             </div>
             {type === "order_bump" ? (
               <div>

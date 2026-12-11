@@ -1,7 +1,8 @@
 "use client";
 
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { useMemo, useRef, useState } from "react";
-import { Button, Card, Input, Label, Select, TextArea } from "@/components/ui";
+import { Button, Card, Input, Label, Select } from "@/components/ui";
 import {
   BotFlow,
   FlowButton,
@@ -781,7 +782,7 @@ export function BotFlowEditor({
                     selecione o trecho e clique
                   </span>
                 </div>
-                <TextArea
+                <EmojiTextArea
                   ref={messageTextRef}
                   rows={5}
                   value={selected.text}
@@ -1097,7 +1098,7 @@ export function BotFlowEditor({
               </div>
               <div>
                 <Label>Mensagem</Label>
-                <TextArea
+                <EmojiTextArea
                   rows={4}
                   value={selected.message}
                   onChange={(e) => updateStep(selected.id, { message: e.target.value })}

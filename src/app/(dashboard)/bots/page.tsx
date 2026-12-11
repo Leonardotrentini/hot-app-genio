@@ -1,7 +1,8 @@
 "use client";
 
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useState } from "react";
-import { Button, Card, Input, Label, PageHeader, TextArea } from "@/components/ui";
+import { Button, Card, Input, Label, PageHeader } from "@/components/ui";
 import { BotSetupGuide } from "@/components/setup-guide";
 import { BotFlowEditor } from "@/components/bot-flow-editor";
 import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
@@ -174,7 +175,7 @@ export default function BotsPage() {
             </div>
             <div>
               <Label>Mensagem /start</Label>
-              <TextArea
+              <EmojiTextArea
                 rows={3}
                 value={startMessage}
                 onChange={(e) => setStartMessage(e.target.value)}

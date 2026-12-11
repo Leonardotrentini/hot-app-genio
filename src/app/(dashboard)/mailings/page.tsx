@@ -1,7 +1,8 @@
 "use client";
 
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useState } from "react";
-import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
+import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 
 type Bot = { id: string; name: string };
 type Mailing = {
@@ -111,7 +112,7 @@ export default function MailingsPage() {
             </div>
             <div>
               <Label>Mensagem</Label>
-              <TextArea rows={4} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} required />
+              <EmojiTextArea rows={4} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} required />
             </div>
             <div>
               <Label>Tipo de envio</Label>

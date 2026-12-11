@@ -1,7 +1,8 @@
 "use client";
 
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { useEffect, useState } from "react";
-import { Button, Card, Input, Label, Select, TextArea } from "@/components/ui";
+import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 
 type Step = {
@@ -274,7 +275,7 @@ export function PixRecoveryEditor({
 
               <div className="mt-3">
                 <Label>Mensagem</Label>
-                <TextArea rows={3} value={s.text} onChange={(e) => update(s.id, { text: e.target.value })} />
+                <EmojiTextArea rows={3} value={s.text} onChange={(e) => update(s.id, { text: e.target.value })} />
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-white/80">
