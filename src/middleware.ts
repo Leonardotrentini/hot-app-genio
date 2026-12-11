@@ -9,6 +9,7 @@ const PUBLIC = [
   "/api/webhooks/telegram",
   "/api/webhooks/amplopay",
   "/api/cron/expire-memberships",
+  "/api/mcp", // autenticado pela própria rota (MCP_API_KEY)
   "/acesso",
   "/go",
 ];
