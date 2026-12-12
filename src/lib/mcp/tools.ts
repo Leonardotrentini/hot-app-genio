@@ -774,11 +774,12 @@ export const tools: McpTool[] = [
         .string()
         .optional()
         .describe('Importa só esta subpasta do link (ex.: "vip" ou "vip/extras"); cada bot tem a própria biblioteca'),
+      dryRun: z.boolean().default(false).describe("true = só conta o que seria importado (vídeos, fotos, ignorados), sem baixar nada"),
     }),
     annotations: { openWorldHint: true },
-    run: async ({ botId, url, pasta, subpasta }) => {
-      const r = await importFromUrl({ botId, url, pasta, subpasta });
-      if (r.total) await kickMediaQueue(r.jobId);
+    run: async ({ botId, url, pasta, subpasta, dryRun }) => {
+      const r = await importFromUrl({ botId, url, pasta, subpasta, dryRun });
+      if (!("dryRun" in r) && r.total) await kickMediaQueue(r.jobId);
       return r;
     },
   }),

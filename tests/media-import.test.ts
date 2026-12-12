@@ -82,6 +82,17 @@ describe("importação Google Drive", () => {
 });
 
 // ── Dropbox ──
+describe("prévia (escanear antes de importar)", () => {
+  it("dryRun conta vídeos/fotos por pasta e não cria nada", async () => {
+    process.env.GOOGLE_DRIVE_API_KEY = "k";
+    const { fn } = driveFetch();
+    const r = await importFromUrl({ botId: "bot1", url: "https://drive.google.com/drive/folders/ROOT", pasta: "videos", dryRun: true }, fn);
+    expect(r).toMatchObject({ dryRun: true, origem: "gdrive", total: 3, videos: 1, fotos: 2, porPasta: { videos: 2, "semana-1": 1 } });
+    expect(db.mediaImportJob.create).not.toHaveBeenCalled();
+    expect(db.media.createMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("importação Dropbox", () => {
   it("usa get_shared_link_metadata + list_folder (com paginação e subpastas)", async () => {
     process.env.DROPBOX_ACCESS_TOKEN = "dbx-token";

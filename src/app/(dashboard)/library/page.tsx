@@ -218,6 +218,7 @@ export default function LibraryPage() {
       <PageHeader title="Biblioteca" subtitle="Envie fotos e vídeos em massa para o cofre do bot e use nos posts e fluxos" />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-6">
         <Card>
           <h2 className="mb-4 text-lg font-medium text-white">Enviar do computador</h2>
           <div className="space-y-3">
@@ -357,6 +358,18 @@ export default function LibraryPage() {
           </div>
         </Card>
 
+        <LinkImport
+          botId={botId}
+          botName={bot?.name || "o bot"}
+          pasta={pasta}
+          vaultOk={Boolean(vaultOk)}
+          onImported={() => {
+            void loadLibrary();
+            void runQueue();
+          }}
+        />
+        </div>
+
         <Card>
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="text-lg font-medium text-white">Biblioteca do bot</h2>
@@ -418,5 +431,185 @@ export default function LibraryPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+type Preview = {
+  origem: "gdrive" | "dropbox";
+  total: number;
+  videos: number;
+  fotos: number;
+  tamanhoMB: number;
+  jaImportados: number;
+  acimaDoLimite: number;
+  exemplosAcimaDoLimite?: string[];
+  ignoradosNaoMidia: number;
+  exemplosIgnorados?: string[];
+  porPasta: Record<string, number>;
+  exemplos: string[];
+};
+
+/** Importar uma pasta do Google Drive ou Dropbox: escaneia (prévia) e depois baixa tudo para o cofre. */
+function LinkImport({
+  botId,
+  botName,
+  pasta,
+  vaultOk,
+  onImported,
+}: {
+  botId: string;
+  botName: string;
+  pasta: string;
+  vaultOk: boolean;
+  onImported: () => void;
+}) {
+  const [url, setUrl] = useState("");
+  const [subpasta, setSubpasta] = useState("");
+  const [busy, setBusy] = useState<"scan" | "import" | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [configured, setConfigured] = useState<{ drive: boolean; dropbox: boolean } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/media/import")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c) => {
+        if (alive) setConfigured(c);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const isDrive = /drive\.google\.com|docs\.google\.com/i.test(url);
+  const isDropbox = /dropbox\.com/i.test(url);
+  const missingKey = configured && ((isDrive && !configured.drive) || (isDropbox && !configured.dropbox));
+
+  async function call(dryRun: boolean) {
+    setBusy(dryRun ? "scan" : "import");
+    setMsg(null);
+    try {
+      const res = await fetch("/api/media/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId, url: url.trim(), pasta: pasta.trim() || null, subpasta: subpasta.trim() || null, dryRun }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setMsg({ ok: false, text: d.error || "Falha ao ler o link" });
+        if (dryRun) setPreview(null);
+        return;
+      }
+      if (dryRun) {
+        setPreview(d);
+        if (!d.total) setMsg({ ok: false, text: d.jaImportados ? "Tudo desse link já está na biblioteca deste bot." : "Nada para importar nesse link." });
+        return;
+      }
+      setPreview(null);
+      setMsg({
+        ok: true,
+        text: `${d.total} arquivo(s) na fila para ${botName}. Agora estão sendo baixados e enviados ao cofre — pode acompanhar ao lado.`,
+      });
+      onImported();
+    } catch {
+      setMsg({ ok: false, text: "Falha de conexão" });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const fila = preview ? preview.total - preview.acimaDoLimite : 0;
+
+  return (
+    <Card>
+      <h2 className="mb-1 text-lg font-medium text-white">Importar do Google Drive / Dropbox</h2>
+      <p className="mb-4 text-xs text-white/40">
+        Cole o link de uma pasta compartilhada (“qualquer pessoa com o link”). O painel escaneia, mostra o que achou e baixa tudo
+        para o cofre de <b className="text-white/60">{botName}</b>. Subpastas viram pastas na biblioteca; o que estiver solto entra em
+        “{pasta.trim() || "sem pasta"}”.
+      </p>
+      <div className="space-y-3">
+        <div>
+          <Label>Link da pasta</Label>
+          <Input
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setPreview(null);
+            }}
+            placeholder="https://drive.google.com/drive/folders/…"
+          />
+        </div>
+        <div>
+          <Label>Só uma subpasta (opcional)</Label>
+          <Input
+            value={subpasta}
+            onChange={(e) => {
+              setSubpasta(e.target.value);
+              setPreview(null);
+            }}
+            placeholder='ex.: vip ou vip/extras'
+          />
+        </div>
+
+        {missingKey ? (
+          <p className="text-sm text-amber-300">
+            {isDrive
+              ? "O servidor ainda não tem a chave do Google (GOOGLE_DRIVE_API_KEY na Vercel). Sem ela não dá para ler a pasta do Drive."
+              : "O servidor ainda não tem o token do Dropbox (DROPBOX_ACCESS_TOKEN na Vercel). Sem ele não dá para ler a pasta do Dropbox."}
+          </p>
+        ) : null}
+
+        {preview ? (
+          <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm text-white/80">
+            <div className="font-medium text-white">
+              Achei {preview.videos} vídeo(s) e {preview.fotos} foto(s) · ~{preview.tamanhoMB} MB
+            </div>
+            <ul className="mt-1 space-y-0.5 text-xs text-white/60">
+              {Object.entries(preview.porPasta).map(([p, n]) => (
+                <li key={p}>
+                  pasta <b className="text-white/80">{p}</b>: {n}
+                </li>
+              ))}
+              {preview.jaImportados ? <li>{preview.jaImportados} já estão na biblioteca (não baixa de novo)</li> : null}
+              {preview.acimaDoLimite ? (
+                <li className="text-amber-300">
+                  {preview.acimaDoLimite} passam de 50 MB e serão pulados
+                  {preview.exemplosAcimaDoLimite?.length ? ` (${preview.exemplosAcimaDoLimite.join(", ")})` : ""}
+                </li>
+              ) : null}
+              {preview.ignoradosNaoMidia ? (
+                <li>
+                  {preview.ignoradosNaoMidia} ignorados por não serem foto/vídeo
+                  {preview.exemplosIgnorados?.length ? ` (${preview.exemplosIgnorados.slice(0, 4).join(", ")})` : ""}
+                </li>
+              ) : null}
+            </ul>
+            {preview.exemplos.length ? (
+              <p className="mt-2 truncate text-[11px] text-white/40">Ex.: {preview.exemplos.join(" · ")}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {msg ? <p className={`text-sm ${msg.ok ? "text-[#9dff14]" : "text-red-300"}`}>{msg.text}</p> : null}
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => void call(true)}
+            disabled={!url.trim() || !botId || !vaultOk || Boolean(busy) || Boolean(missingKey)}
+          >
+            {busy === "scan" ? "Escaneando…" : "Escanear pasta"}
+          </Button>
+          {preview && fila > 0 ? (
+            <Button onClick={() => void call(false)} disabled={Boolean(busy)}>
+              {busy === "import" ? "Importando…" : `Importar ${fila} arquivo(s)`}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </Card>
   );
 }

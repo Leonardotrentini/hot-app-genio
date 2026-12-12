@@ -59,7 +59,7 @@ function uploadClient(tokenEnc: string) {
 // ───────────────────────── Importação ─────────────────────────
 
 export async function importFromUrl(
-  input: { botId: string; url: string; pasta?: string | null; subpasta?: string | null },
+  input: { botId: string; url: string; pasta?: string | null; subpasta?: string | null; dryRun?: boolean },
   fetchImpl: FetchLike = fetch,
 ) {
   const bot = await prisma.bot.findUnique({ where: { id: input.botId } });
@@ -96,6 +96,28 @@ export async function importFromUrl(
   });
   const skip = new Set(existing.map((e) => e.sourceRef));
   const toCreate = planned.filter((p) => !skip.has(p.sourceRef));
+
+  if (input.dryRun) {
+    const porPastaPrev: Record<string, number> = {};
+    for (const p of toCreate) porPastaPrev[p.pasta || "(raiz)"] = (porPastaPrev[p.pasta || "(raiz)"] || 0) + 1;
+    const ok = toCreate.filter((p) => p.status === "pending");
+    const big = toCreate.filter((p) => p.status === "error");
+    return {
+      dryRun: true as const,
+      origem: source,
+      total: toCreate.length,
+      videos: ok.filter((p) => p.tipo === "video").length,
+      fotos: ok.filter((p) => p.tipo === "photo").length,
+      tamanhoMB: Math.round(ok.reduce((n, p) => n + p.tamanhoBytes, 0) / (1024 * 1024)),
+      jaImportados: planned.length - toCreate.length,
+      acimaDoLimite: big.length,
+      ...(big.length ? { exemplosAcimaDoLimite: big.slice(0, 5).map((p) => p.nomeArquivo) } : {}),
+      ignoradosNaoMidia: ignorados.length,
+      ...(ignorados.length ? { exemplosIgnorados: ignorados.slice(0, 10) } : {}),
+      porPasta: porPastaPrev,
+      exemplos: ok.slice(0, 8).map((p) => `${p.pasta}/${p.nomeArquivo}`),
+    };
+  }
 
   const job = await prisma.mediaImportJob.create({
     data: {
@@ -334,4 +356,15 @@ export function validateAlbum(items: { tipo: MediaTipo }[]) {
   if (items.length < 2 || items.length > 10) throw new Error("Álbum precisa de 2 a 10 mídias");
   const docs = items.filter((i) => i.tipo === "document").length;
   if (docs && docs !== items.length) throw new Error("Álbum não pode misturar documentos com fotos/vídeos");
+}
+
+/** Quais origens por link estão configuradas no servidor (sem expor as chaves). */
+export function linkSourcesConfigured() {
+  return {
+    drive: Boolean(process.env.GOOGLE_DRIVE_API_KEY || process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
+    dropbox: Boolean(
+      process.env.DROPBOX_ACCESS_TOKEN ||
+        (process.env.DROPBOX_REFRESH_TOKEN && process.env.DROPBOX_APP_KEY && process.env.DROPBOX_APP_SECRET),
+    ),
+  };
 }
