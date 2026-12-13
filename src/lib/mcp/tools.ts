@@ -18,7 +18,8 @@ import {
   listImports,
 } from "@/lib/media/library";
 import { insightsFluxo, resolverPeriodo } from "@/lib/flow-insights";
-import { atribuirBots, criarModelo, listarModelos, SEM_MODELO, visaoGeral } from "@/lib/modelos";
+import { atribuirBots, botWhere, criarModelo, listarModelos, SEM_MODELO, visaoGeral } from "@/lib/modelos";
+import { copiarMidias, descreverUso, listarAcervo } from "@/lib/media/acervo";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
@@ -964,6 +965,53 @@ export const tools: McpTool[] = [
       if (r.reenfileirados) await kickMediaQueue();
       return r;
     },
+  }),
+
+  tool({
+    name: "acervo_midias",
+    description:
+      "Acervo de mídias de uma modelo (ou de um bot): em qual bot/cofre cada mídia está e onde já foi usada (etapas de fluxo, /start, " +
+      "posts enviados/agendados, último post, canais). Use para escolher mídias que ainda não foram postadas (uso: nunca ou sem_uso_recente). " +
+      'Sem botId e sem modeloId = todos os bots. modeloId "sem" = bots sem modelo.',
+    input: z.object({
+      modeloId: z.string().optional(),
+      botId: id.optional(),
+      pasta: z.string().optional(),
+      tipo: z.enum(["video", "photo", "document"]).optional(),
+      status: z.enum(["ready", "error", "ativo"]).optional().describe("ativo = na fila/comprimindo"),
+      uso: z.enum(["todas", "nunca", "fluxo", "posts", "sem_uso_recente"]).default("todas"),
+      dias: z.number().int().min(1).max(365).default(30).describe("Para sem_uso_recente: sem post enviado há N dias"),
+      busca: z.string().max(80).optional(),
+      limite: z.number().int().min(1).max(500).default(100),
+      offset: z.number().int().min(0).default(0),
+    }),
+    annotations: { readOnlyHint: true },
+    run: async ({ modeloId, botId, pasta, tipo, status, uso, dias, busca, limite, offset }) => {
+      const botIds = botId
+        ? [botId]
+        : (await prisma.bot.findMany({ where: botWhere(modeloId ?? null), select: { id: true } })).map((b) => b.id);
+      const r = await listarAcervo({ botIds, pasta, tipo, status, uso, dias, q: busca, limite, offset });
+      const nomeBot = new Map(r.bots.map((b) => [b.id, b.nome]));
+      return {
+        ...r,
+        itens: r.itens.map(({ uso: u, ...i }) => ({ ...i, bot: nomeBot.get(i.botId), ondeUsada: descreverUso(u), ultimoPost: u.ultimoPost })),
+      };
+    },
+  }),
+
+  tool({
+    name: "copiar_midias",
+    description:
+      "Copia mídias para outro bot (ex.: outro bot da mesma modelo): baixa de novo o arquivo original do Drive/Dropbox e envia ao cofre do " +
+      "bot destino (o file_id do Telegram só vale no bot que importou). Vídeos grandes são comprimidos/divididos de novo. Envios do computador " +
+      "não podem ser copiados. Mídias que já estão no destino são puladas. Acompanhe com status_importacao(jobId).",
+    input: z.object({
+      midiaIds: z.array(id).min(1).max(2000),
+      destinoBotId: id,
+      pasta: z.string().max(80).optional().describe("Pasta no destino (padrão: a mesma da origem)"),
+    }),
+    annotations: { readOnlyHint: false },
+    run: ({ midiaIds, destinoBotId, pasta }) => copiarMidias({ ids: midiaIds, destinoBotId, pasta, canal: "mcp" }),
   }),
 
   tool({

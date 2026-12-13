@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 import { VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
+import { MediaAcervo } from "@/components/media-acervo";
 
 type Bot = { id: string; name: string; username: string | null };
 type Vault = { botId: string; status: VaultStatus; titulo?: string | null; erro?: string | null };
@@ -305,6 +306,8 @@ export default function LibraryPage() {
   const pendingTotal = library?.itens.filter((i) => ["pending", "processing"].includes(i.status)).length ?? 0;
   const shown = (library?.itens || []).filter((i) => viewPasta !== null && i.pasta === viewPasta);
   const shownErrors = shown.filter((i) => i.status === "error").length;
+  // o acervo recarrega quando a fila deste bot anda (itens novos ou prontos)
+  const acervoVersao = library ? library.itens.length * 10000 + library.itens.filter((i) => i.status === "ready").length : 0;
 
   return (
     <div>
@@ -586,6 +589,8 @@ export default function LibraryPage() {
           </p>
         </Card>
       </div>
+
+      <MediaAcervo versao={acervoVersao} />
     </div>
   );
 }

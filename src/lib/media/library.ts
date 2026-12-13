@@ -247,7 +247,7 @@ export async function importFromUrl(
 }
 
 /** Maior "ordem" em cada pasta do bot. */
-async function maxOrdemPorPasta(botId: string, pastas: string[]) {
+export async function maxOrdemPorPasta(botId: string, pastas: string[]) {
   const map = new Map<string, number>();
   if (!pastas.length) return map;
   const g = await prisma.media.groupBy({ by: ["pasta"], where: { botId, pasta: { in: pastas } }, _max: { ordem: true } });

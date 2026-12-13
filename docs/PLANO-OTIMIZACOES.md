@@ -1,6 +1,6 @@
 # Plano de otimizações — HOT Ops
 
-> Status: **Fase 0 implementada** (aguarda migração + webhooks); demais etapas em planejamento. Data: 12/12/2026.
+> Status: **Fase 0, Etapa 1 (Modelos), Etapa 4 (insights do fluxo) e Etapa 3 (acervo da biblioteca) implementadas**; Etapa 2 (canais) em planejamento. Atualizado: 13/12/2026.
 > Base: leitura do código atual (`prisma/schema.prisma`, canais, biblioteca, motor de cadência `flow_steps`, webhook do Telegram).
 
 ---
