@@ -12,6 +12,7 @@ const groups = [
       { href: "/", label: "Dashboard" },
       { href: "/modelos", label: "Modelos" },
       { href: "/statistics", label: "Estatísticas" },
+      { href: "/fluxo-insights", label: "Insights do fluxo" },
       { href: "/transactions", label: "Transações" },
       { href: "/conversations", label: "Conversas" },
     ],

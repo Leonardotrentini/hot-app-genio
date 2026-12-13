@@ -17,6 +17,7 @@ import {
   deleteMedia,
   listImports,
 } from "@/lib/media/library";
+import { insightsFluxo, resolverPeriodo } from "@/lib/flow-insights";
 import { atribuirBots, criarModelo, listarModelos, SEM_MODELO, visaoGeral } from "@/lib/modelos";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
@@ -799,6 +800,46 @@ export const tools: McpTool[] = [
     run: async ({ modeloId, dias }) => {
       const v = await visaoGeral(modeloId, dias);
       return { ...v, resumo: { ...v.resumo, receita: reais(v.resumo.receitaCents) } };
+    },
+  }),
+
+  tool({
+    name: "insights_fluxo",
+    description:
+      "Desempenho da cadência no período: resumo (leads, PIX gerados/pagos, taxa de pagamento, receita, ticket, bloqueios, order bump, " +
+      "tempo até pagar) com o período anterior para comparar; funil por etapa (leads que receberam, aguardando agora, PIX, vendas, " +
+      "receita, bloqueios — atribuídos à última etapa recebida); /start e vendas por hora (Brasília); origem dos leads. " +
+      "Escopo: botId, ou modeloId (\"sem\" = sem modelo), ou todos. Período: dias (padrão 30) ou desde/ate (YYYY-MM-DD).",
+    input: z.object({
+      botId: z.string().optional(),
+      modeloId: z.string().optional(),
+      dias: z.number().int().min(1).max(366).optional(),
+      desde: z.string().optional(),
+      ate: z.string().optional(),
+      gatilho: z.enum(["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"]).optional(),
+      todasEtapas: z.boolean().default(false).describe("true = inclui etapas sem nenhum movimento no período"),
+    }),
+    annotations: { readOnlyHint: true },
+    run: async ({ botId, modeloId, dias, desde, ate, gatilho, todasEtapas }) => {
+      const { botWhere } = await import("@/lib/modelos");
+      const botIds = botId
+        ? [botId]
+        : (await prisma.bot.findMany({ where: botWhere(modeloId || null), select: { id: true } })).map((b) => b.id);
+      if (!botIds.length) throw new Error("Nenhum bot encontrado para esse filtro");
+      const r = await insightsFluxo({ botIds, periodo: resolverPeriodo({ dias, desde, ate }), gatilho });
+      const money = <T extends { receitaCents: number }>(o: T) => ({ ...o, receita: reais(o.receitaCents) });
+      return {
+        periodo: r.periodo,
+        bots: r.bots,
+        resumo: { ...r.resumo, receita: reais(r.resumo.receitaCents), ticketMedio: reais(r.resumo.ticketMedioCents) },
+        resumoAnterior: r.resumoAnterior,
+        leadsNaCadenciaAgora: r.leadsNaCadencia,
+        etapas: r.etapas.filter((e) => todasEtapas || e.enviados || e.aguardando || e.pix || e.vendas).map(money),
+        antesDeQualquerEtapa: money(r.semEtapa),
+        porHora: r.serie.horas.filter((h) => h.starts || h.vendas),
+        porDia: r.serie.dias.filter((d) => d.pix || d.vendas).map(money),
+        origens: r.origens.map(money),
+      };
     },
   }),
 

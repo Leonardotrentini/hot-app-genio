@@ -4,6 +4,7 @@
  * Editor de Cadência — lê e grava a tabela flow_steps (a MESMA das ferramentas MCP).
  * Etapas novas e alterações feitas aqui ficam em rascunho até "Publicar fluxo".
  */
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Button, Card, Input, Label, Select } from "@/components/ui";
@@ -43,6 +44,8 @@ type Step = {
 };
 
 type Plan = { id: string; name: string; priceCents: number; isActive: boolean };
+/** Resultado da etapa nos últimos 30 dias (vem de /api/flow-insights). */
+type StepStats = { leads: number; aguardando: number; pix: number; vendas: number; bloqueios: number };
 type Midia = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
 type Data = {
   bot: { id: string; name: string; username: string | null; startMessage: string };
@@ -83,6 +86,20 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [filter, setFilter] = useState<Gatilho | "todos">("todos");
+  const [stats, setStats] = useState<Map<string, StepStats>>(new Map());
+
+  useEffect(() => {
+    let alive = true;
+    fetch(`/api/flow-insights?botId=${encodeURIComponent(botId)}&dias=30`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { etapas?: (StepStats & { stepId: string })[] } | null) => {
+        if (alive && d?.etapas) setStats(new Map(d.etapas.map((e) => [e.stepId, e])));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [botId]);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/bots/${botId}/flow-steps`);
@@ -275,6 +292,9 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href={`/fluxo-insights?botId=${encodeURIComponent(botId)}`}>
+            <Button variant="secondary">Ver insights</Button>
+          </Link>
           <Button variant="secondary" onClick={onClose}>
             Fechar
           </Button>
@@ -350,6 +370,19 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                         .filter(Boolean)
                         .join(" · ")}
                     </div>
+                    {(() => {
+                      const st = stats.get(s.id);
+                      if (!st || !(st.leads || st.aguardando || st.pix || st.vendas)) return null;
+                      return (
+                        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-white/60" title="Últimos 30 dias">
+                          <span>👥 {st.leads} receberam</span>
+                          {st.aguardando ? <span>⏳ {st.aguardando} aguardando</span> : null}
+                          {st.pix ? <span className="text-sky-300">PIX {st.pix}</span> : null}
+                          {st.vendas ? <span className="text-[#9dff14]">💰 {st.vendas}</span> : null}
+                          {st.bloqueios ? <span className="text-red-300">🚫 {st.bloqueios}</span> : null}
+                        </div>
+                      );
+                    })()}
                   </button>
                 </div>
               );
