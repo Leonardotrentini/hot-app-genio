@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { assertNotVaultChannels } from "@/lib/vault";
 import { syncPlanToAmploPay } from "@/lib/amplopay";
 
 export async function GET(req: Request) {
   const botId = new URL(req.url).searchParams.get("botId") || undefined;
   const plans = await prisma.plan.findMany({
-    where: botId ? { botId } : undefined,
+    where: { ...(botId ? { botId } : {}), ...viaBot(modeloDaReq(req)) },
     include: { channel: true, bot: { select: { id: true, name: true } }, _count: { select: { orders: true } } },
     orderBy: { createdAt: "desc" },
   });

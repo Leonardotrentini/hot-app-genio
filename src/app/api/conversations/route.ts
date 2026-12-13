@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { createTelegramClient } from "@/lib/telegram";
 import { logMessage } from "@/lib/conversations";
 import { createAndSendPix } from "@/lib/funnel";
@@ -11,13 +12,14 @@ export async function GET(req: Request) {
   let telegramIdsWithPix: string[] | undefined;
   if (filter === "pix_pending" || filter === "pix_expired" || filter === "paid") {
     const status = filter === "pix_pending" ? "pending" : filter === "pix_expired" ? "expired" : "paid";
-    const orders = await prisma.order.findMany({ where: { status, botId }, select: { telegramUserId: true } });
+    const orders = await prisma.order.findMany({ where: { status, botId, ...viaBot(modeloDaReq(req)) }, select: { telegramUserId: true } });
     telegramIdsWithPix = [...new Set(orders.map((o) => o.telegramUserId))];
   }
 
   const conversations = await prisma.conversation.findMany({
     where: {
       botId,
+      ...viaBot(modeloDaReq(req)),
       telegramUserId: telegramIdsWithPix ? { in: telegramIdsWithPix } : undefined,
     },
     include: { bot: { select: { name: true } }, lead: true },

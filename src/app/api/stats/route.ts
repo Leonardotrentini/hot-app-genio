@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { addDays, startOfDay } from "date-fns";
 import { prisma } from "@/lib/prisma";
+import { botWhere, modeloDaReq, viaBot } from "@/lib/modelos";
 
-export async function GET() {
+export async function GET(req?: Request) {
+  const modelo = modeloDaReq(req);
+  const vb = viaBot(modelo);
   const now = new Date();
   // "Hoje" em America/Sao_Paulo
   const brParts = new Intl.DateTimeFormat("en-CA", {
@@ -29,29 +32,29 @@ export async function GET() {
     conversations,
     mailings,
   ] = await Promise.all([
-    prisma.bot.count({ where: { isActive: true } }),
-    prisma.channel.count({ where: { isActive: true } }),
-    prisma.membership.count({ where: { status: "active", expiresAt: { gt: now } } }),
-    prisma.membership.count({ where: { status: "active", expiresAt: { gt: now, lte: in7 } } }),
-    prisma.plan.count({ where: { isActive: true } }),
+    prisma.bot.count({ where: { isActive: true, ...botWhere(modelo) } }),
+    prisma.channel.count({ where: { isActive: true, ...vb } }),
+    prisma.membership.count({ where: { status: "active", expiresAt: { gt: now }, ...vb } }),
+    prisma.membership.count({ where: { status: "active", expiresAt: { gt: now, lte: in7 }, ...vb } }),
+    prisma.plan.count({ where: { isActive: true, ...vb } }),
     prisma.order.aggregate({
-      where: { status: "paid", paidAt: { gte: today } },
+      where: { status: "paid", paidAt: { gte: today }, ...vb },
       _sum: { amountCents: true },
       _count: true,
     }),
     prisma.order.aggregate({
-      where: { status: "pending" },
+      where: { status: "pending", ...vb },
       _sum: { amountCents: true },
       _count: true,
     }),
-    prisma.lead.count(),
-    prisma.conversation.count(),
-    prisma.mailing.count(),
+    prisma.lead.count({ where: vb }),
+    prisma.conversation.count({ where: vb }),
+    prisma.mailing.count({ where: vb }),
   ]);
 
   const byType = await prisma.order.groupBy({
     by: ["type"],
-    where: { status: "paid", paidAt: { gte: today } },
+    where: { status: "paid", paidAt: { gte: today }, ...vb },
     _sum: { amountCents: true },
   });
 

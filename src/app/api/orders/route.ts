@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { markOrderPaid } from "@/lib/funnel";
 
 export async function GET(req: Request) {
@@ -7,7 +8,7 @@ export async function GET(req: Request) {
   const status = url.searchParams.get("status") || undefined;
   const botId = url.searchParams.get("botId") || undefined;
   const orders = await prisma.order.findMany({
-    where: { status, botId },
+    where: { status, botId, ...viaBot(modeloDaReq(req)) },
     include: {
       plan: { select: { name: true } },
       bot: { select: { name: true, username: true } },

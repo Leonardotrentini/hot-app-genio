@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { defaultStageFor } from "@/lib/offers";
 
 export async function GET(req: Request) {
   const botId = new URL(req.url).searchParams.get("botId") || undefined;
   const type = new URL(req.url).searchParams.get("type") || undefined;
   const offers = await prisma.offer.findMany({
-    where: { botId, type },
+    where: { botId, type, ...viaBot(modeloDaReq(req)) },
     orderBy: { createdAt: "desc" },
   });
   return NextResponse.json(offers);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { botWhere, modeloDaReq } from "@/lib/modelos";
 import { encrypt, randomSecret } from "@/lib/crypto";
 import { setBotWebhook, validateBotToken } from "@/lib/telegram";
 
@@ -10,10 +11,12 @@ const createSchema = z.object({
   startMessage: z.string().optional(),
 });
 
-export async function GET() {
+export async function GET(req?: Request) {
   const bots = await prisma.bot.findMany({
+    where: botWhere(modeloDaReq(req)),
     orderBy: { createdAt: "desc" },
     include: {
+      modelo: { select: { id: true, nome: true, cor: true } },
       _count: { select: { channels: true, memberships: true, automations: true, flowSteps: true } },
     },
   });
@@ -31,6 +34,8 @@ export async function GET() {
       /** etapas do fluxo (flow_steps — mesma fonte do MCP e do editor) */
       flowSteps: b._count.flowSteps,
       createdAt: b.createdAt,
+      modeloId: b.modeloId,
+      modelo: b.modelo,
     })),
   );
 }

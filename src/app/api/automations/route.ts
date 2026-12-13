@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 
-export async function GET() {
+export async function GET(req?: Request) {
   const items = await prisma.automation.findMany({
+    where: viaBot(modeloDaReq(req)),
     include: { bot: { select: { id: true, name: true, username: true } } },
     orderBy: { createdAt: "desc" },
   });

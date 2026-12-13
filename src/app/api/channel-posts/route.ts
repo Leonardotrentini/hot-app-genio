@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { deleteChannelPosts, publishChannelPost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
 import { resolveLibraryMedia, validateAlbum } from "@/lib/media/library";
@@ -10,7 +11,7 @@ export async function GET(req: Request) {
   const channelId = q.get("channelId") || undefined;
   const take = Math.min(Math.max(Number(q.get("limit")) || 300, 1), 1000);
   const posts = await prisma.channelPost.findMany({
-    where: channelId ? { channelId } : undefined,
+    where: { ...(channelId ? { channelId } : {}), ...viaBot(modeloDaReq(req)) },
     include: {
       channel: { select: { id: true, title: true } },
       bot: { select: { id: true, name: true, username: true } },

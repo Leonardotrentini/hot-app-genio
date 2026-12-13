@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { getChat } from "@/lib/telegram";
 import { vaultChatIdSet } from "@/lib/vault";
 
@@ -14,7 +15,7 @@ const schema = z.object({
 export async function GET(req: Request) {
   const botId = new URL(req.url).searchParams.get("botId");
   const channels = await prisma.channel.findMany({
-    where: botId ? { botId } : undefined,
+    where: { ...(botId ? { botId } : {}), ...viaBot(modeloDaReq(req)) },
     include: {
       bot: { select: { id: true, name: true, username: true } },
       _count: { select: { memberships: true } },

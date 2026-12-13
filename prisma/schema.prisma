@@ -40,6 +40,9 @@ model Bot {
   /// Funil (grupo de bots): compra em qualquer bot cancela apos_start/sem_compra nos outros
   funnelId          String?
   funnel            Funnel?  @relation(fields: [funnelId], references: [id], onDelete: SetNull)
+  /// Modelo (dona do conteúdo): organiza o painel e os relatórios. Canais, planos, mídias e pedidos herdam pelo bot.
+  modeloId          String?
+  modelo            Modelo?  @relation(fields: [modeloId], references: [id], onDelete: SetNull)
   notifyChatId      String?
   externalWebhookUrl String?
   ignoreRepeatedStart Boolean @default(false)
@@ -70,6 +73,22 @@ model Bot {
   mediaImportJobs MediaImportJob[]
   flowSteps     FlowStep[]
   detectedChats DetectedChat[]
+
+  @@index([modeloId])
+}
+
+/// Modelo (pessoa/perfil dona do conteúdo). Um bot pertence a no máximo uma modelo.
+model Modelo {
+  id        String   @id @default(cuid())
+  nome      String   @unique
+  cor       String   @default("#9dff14")
+  notas     String?
+  ativo     Boolean  @default(true)
+  bots      Bot[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("modelos")
 }
 
 /// Grupo de bots do mesmo funil (ex.: "Thayna" com os 4 bots).

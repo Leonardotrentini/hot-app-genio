@@ -17,6 +17,7 @@ import {
   deleteMedia,
   listImports,
 } from "@/lib/media/library";
+import { atribuirBots, criarModelo, listarModelos, SEM_MODELO, visaoGeral } from "@/lib/modelos";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
@@ -111,14 +112,17 @@ export const tools: McpTool[] = [
 
   tool({
     name: "listar_bots",
-    description: "Lista os bots do Telegram (id, @username, nome, ativo/pausado, nº de canais e membros).",
-    input: z.object({}),
+    description:
+      "Lista os bots do Telegram (id, @username, nome, modelo, ativo/pausado, nº de canais e membros). " +
+      'modeloId filtra por modelo ("sem" = bots sem modelo).',
+    input: z.object({ modeloId: z.string().optional() }),
     annotations: { readOnlyHint: true },
-    run: async () =>
-      asList(await call(botsRoute.GET as Handler)).map((b) => ({
+    run: async ({ modeloId }) =>
+      asList(await call(botsRoute.GET as Handler, { query: { modeloId } })).map((b) => ({
         id: b.id,
         username: b.username ? `@${b.username}` : null,
         nome: b.name,
+        modelo: ((b.modelo || null) as Row | null)?.nome ?? null,
         ativo: b.isActive,
         canais: b.channels,
         membros: b.memberships,
@@ -176,11 +180,11 @@ export const tools: McpTool[] = [
     name: "listar_canais",
     description:
       "Lista os canais vinculados (id, título, Chat ID, bot dono, link de convite, nº de membros). Use o id do canal nas outras ferramentas. " +
-      "Canais com cofre=true guardam mídias e NÃO podem ser canal de entrega de plano.",
-    input: z.object({}),
+      "Canais com cofre=true guardam mídias e NÃO podem ser canal de entrega de plano. modeloId filtra por modelo.",
+    input: z.object({ modeloId: z.string().optional() }),
     annotations: { readOnlyHint: true },
-    run: async () =>
-      asList(await call(channelsRoute.GET as Handler)).map((c) => {
+    run: async ({ modeloId }) =>
+      asList(await call(channelsRoute.GET as Handler, { query: { modeloId } })).map((c) => {
         const bot = (c.bot || {}) as Row;
         const count = (c._count || {}) as Row;
         return {
@@ -761,6 +765,62 @@ export const tools: McpTool[] = [
     input: z.object({ botId: z.string().optional().describe("Só este bot") }),
     annotations: { openWorldHint: true },
     run: ({ botId }) => verifyAllVaults({ botId }),
+  }),
+
+  // ───────────── Modelos ─────────────
+  tool({
+    name: "listar_modelos",
+    description:
+      "Lista as modelos (id, nome, bots de cada uma) e quantos bots estão sem modelo. Modelo agrupa bots; canais, planos, mídias e vendas herdam pelo bot. " +
+      "Use o id em ver_modelo e no modeloId de listar_bots/listar_canais.",
+    input: z.object({}),
+    annotations: { readOnlyHint: true },
+    run: async () => {
+      const { modelos, semModelo } = await listarModelos();
+      return {
+        modelos: modelos.map((m) => ({
+          id: m.id,
+          nome: m.nome,
+          ativo: m.ativo,
+          bots: m.bots.map((b) => ({ id: b.id, username: b.username ? `@${b.username}` : null, nome: b.name })),
+        })),
+        botsSemModelo: semModelo,
+      };
+    },
+  }),
+
+  tool({
+    name: "ver_modelo",
+    description:
+      'Visão geral de uma modelo (id, ou "sem" para bots sem modelo): bots com cofre/mídias/etapas, canais com membros ativos, ' +
+      "e no período (dias, padrão 30): leads novos, /starts, PIX gerados, vendas e receita.",
+    input: z.object({ modeloId: id, dias: z.number().int().min(1).max(365).default(30) }),
+    annotations: { readOnlyHint: true },
+    run: async ({ modeloId, dias }) => {
+      const v = await visaoGeral(modeloId, dias);
+      return { ...v, resumo: { ...v.resumo, receita: reais(v.resumo.receitaCents) } };
+    },
+  }),
+
+  tool({
+    name: "criar_modelo",
+    description: "Cria uma modelo (nome único) e, opcionalmente, já coloca bots nela (botIds; saem da modelo anterior).",
+    input: z.object({
+      nome: z.string().min(1).max(80),
+      cor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe("Cor no painel, ex.: #f472b6"),
+      botIds: z.array(id).optional(),
+    }),
+    run: async (input) => {
+      const m = await criarModelo(input);
+      return { id: m.id, nome: m.nome, botsAtribuidos: input.botIds?.length || 0 };
+    },
+  }),
+
+  tool({
+    name: "atribuir_bot_modelo",
+    description: 'Coloca bots numa modelo (cada bot pertence a uma só; sai da anterior). modeloId "sem" tira os bots de qualquer modelo.',
+    input: z.object({ modeloId: id, botIds: z.array(id).min(1) }),
+    run: ({ modeloId, botIds }) => atribuirBots(modeloId === SEM_MODELO ? null : modeloId, botIds),
   }),
 
   tool({

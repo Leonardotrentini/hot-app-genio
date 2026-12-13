@@ -1,0 +1,4 @@
+ALTER TABLE "Bot" DROP CONSTRAINT IF EXISTS "Bot_modeloId_fkey";
+DROP INDEX IF EXISTS "Bot_modeloId_idx";
+ALTER TABLE "Bot" DROP COLUMN IF EXISTS "modeloId";
+DROP TABLE IF EXISTS "modelos";

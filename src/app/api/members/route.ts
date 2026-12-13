@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { deliverMembershipInvite, grantMembership } from "@/lib/memberships";
 
 export async function GET(req: Request) {
@@ -13,6 +14,7 @@ export async function GET(req: Request) {
     where: {
       status: status || undefined,
       channelId: channelId || undefined,
+      ...viaBot(modeloDaReq(req)),
       OR: q
         ? [
             { telegramUserId: { contains: q } },

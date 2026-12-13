@@ -20,6 +20,7 @@ const patchSchema = z.object({
   notifyChatId: z.string().nullable().optional(),
   externalWebhookUrl: z.string().nullable().optional(),
   ignoreRepeatedStart: z.boolean().optional(),
+  modeloId: z.string().min(1).nullable().optional(),
   mode: z.enum(["guided", "flow"]).optional(),
   flowGraph: z.union([z.string(), botFlowSchema]).optional().nullable(),
 });
