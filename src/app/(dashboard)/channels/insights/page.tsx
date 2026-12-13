@@ -379,9 +379,9 @@ function InsightsCanais() {
                   <tr>
                     <th className="py-2 font-normal">Canal</th>
                     <th className="py-2 font-normal">Bot no canal</th>
-                    <th className="py-2 text-right font-normal">Membros</th>
-                    <th className="py-2 text-right font-normal">7 dias</th>
-                    <th className="py-2 font-normal">Último post</th>
+                    <th className="py-2 pr-4 text-right font-normal" title="Assinantes com acesso ativo (pagos)">Assinantes</th>
+                    <th className="py-2 pr-6 text-right font-normal" title="Entradas e saídas do canal nos últimos 7 dias">Entrou/saiu 7d</th>
+                    <th className="py-2 pr-4 font-normal">Último post</th>
                     <th className="py-2 font-normal">Próximo</th>
                     <th className="py-2 font-normal">Agenda (14 dias)</th>
                   </tr>
@@ -395,18 +395,23 @@ function InsightsCanais() {
                       </td>
                       <td className="py-2 text-xs">
                         {!c.bot_no_canal ? (
-                          <span className="text-white/40">não detectado</span>
+                          <span
+                            className="text-white/40"
+                            title="O Telegram ainda não mandou as permissões do bot neste canal (chega quando o bot é promovido ou alterado). Se os posts estão saindo, está tudo certo."
+                          >
+                            sem registro
+                          </span>
                         ) : c.bot_no_canal.status === "administrator" && c.bot_no_canal.podePostar ? (
                           <span className="text-[#9dff14]">admin ✓</span>
                         ) : (
                           <span className="text-red-300">{c.bot_no_canal.status === "administrator" ? "sem permissão de postar" : c.bot_no_canal.status}</span>
                         )}
                       </td>
-                      <td className="py-2 text-right text-white/80">{c.membrosAtivos}</td>
-                      <td className="py-2 text-right text-xs">
+                      <td className="py-2 pr-4 text-right text-white/80">{c.membrosAtivos}</td>
+                      <td className="whitespace-nowrap py-2 pr-6 text-right text-xs">
                         <span className="text-[#9dff14]">+{c.entradas7d}</span> <span className="text-red-300">−{c.saidas7d}</span>
                       </td>
-                      <td className="py-2 text-xs text-white/60">{c.ultimoPost ? dataHora(c.ultimoPost) : "—"}</td>
+                      <td className="whitespace-nowrap py-2 pr-4 text-xs text-white/60">{c.ultimoPost ? dataHora(c.ultimoPost) : "—"}</td>
                       <td className="py-2 text-xs text-white/60">
                         {c.proximoPost ? dataHora(c.proximoPost) : <span className="text-amber-300">nada agendado</span>}
                         {c.agendados ? <div className="text-[11px] text-white/35">{c.agendados} na fila</div> : null}
