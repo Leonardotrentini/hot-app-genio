@@ -1,18 +1,17 @@
 "use client";
 
-import { EmojiTextArea } from "@/components/emoji-textarea";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
-import { Button, Card, Input, Label, PageHeader } from "@/components/ui";
+import { Bot as BotIcon, Hash, Image as ImageIcon, Pause, Pencil, Play, Plus, RefreshCw, Trash2, Users, Vault, Workflow } from "lucide-react";
+import { Badge, Button, Card, EmptyState, Input, Label, PageHeader, Skeleton } from "@/components/ui";
+import { EmojiTextArea } from "@/components/emoji-textarea";
 import { BotSetupGuide } from "@/components/setup-guide";
-import { FlowStepsEditor } from "@/components/flow-steps-editor";
-import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
 import { usePhotoPicker } from "@/components/photo-button";
-import { VaultSection, VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
-import type { BotFlow } from "@/lib/bot-flow";
-import { confirmar, pedirTexto } from "@/components/feedback";
-import { ActionMenu } from "@/components/overlays";
-import { toast } from "@/components/feedback";
-import { Image as ImageIcon, Pause, Pencil, Play, Trash2, Vault, Workflow } from "lucide-react";
+import { VAULT_LABEL, type VaultStatus } from "@/components/vault-section";
+import { confirmar, pedirTexto, toast } from "@/components/feedback";
+import { ActionMenu, Sheet } from "@/components/overlays";
+import { BotAvatar } from "@/components/bot-avatar";
 
 type Bot = {
   id: string;
@@ -24,101 +23,42 @@ type Bot = {
   memberships: number;
   automations?: number;
   flowSteps?: number;
+  modelo?: { id: string; nome: string; cor: string } | null;
 };
 
-type BotDetail = {
-  id: string;
-  name: string;
-  username: string | null;
-  isActive: boolean;
-  startMessage: string;
-  ctaEnabled: boolean;
-  ctaText: string;
-  mode: string;
-  flow: BotFlow;
-  plans: Array<{
-    id: string;
-    name: string;
-    priceCents: number;
-    durationDays: number;
-    channelTitle: string | null;
-  }>;
-};
+const START_PADRAO = "Olá! Bem-vindo. Use o botão abaixo para obter acesso.";
 
 export default function BotsPage() {
-  const [bots, setBots] = useState<Bot[]>([]);
-  const [name, setName] = useState("");
-  const [token, setToken] = useState("");
-  const [startMessage, setStartMessage] = useState(
-    "Olá! Bem-vindo. Use o botão abaixo para obter acesso.",
-  );
-  const [msg, setMsg] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState<BotDetail | null>(null);
-  const [editorTab, setEditorTab] = useState<"start" | "recovery">("start");
-  const [vaults, setVaults] = useState<Record<string, { status: VaultStatus; erro?: string | null }>>({});
-  const [vaultBot, setVaultBot] = useState<Bot | null>(null);
+  const router = useRouter();
+  const [bots, setBots] = useState<Bot[] | null>(null);
+  const [vaults, setVaults] = useState<Record<string, VaultStatus>>({});
+  const [novo, setNovo] = useState(false);
+  const [sincronizando, setSincronizando] = useState(false);
 
   async function load() {
-    const res = await fetch("/api/bots");
-    setBots(await res.json());
-    void loadVaults();
-  }
-
-  async function loadVaults() {
-    const res = await fetch("/api/vaults");
-    if (!res.ok) return;
-    const list = (await res.json()) as Array<{ botId: string; status: VaultStatus; erro?: string | null }>;
-    setVaults(Object.fromEntries(list.map((v) => [v.botId, v])));
+    const [lista, cofres] = await Promise.all([
+      fetch("/api/bots").then((r) => r.json()),
+      fetch("/api/vaults").then((r) => (r.ok ? r.json() : [])),
+    ]);
+    setBots(Array.isArray(lista) ? lista : []);
+    setVaults(Object.fromEntries((cofres as { botId: string; status: VaultStatus }[]).map((v) => [v.botId, v.status])));
   }
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(load);
   }, []);
 
-  async function openEdit(botId: string, tab: "start" | "recovery" = "start") {
-    setMsg("");
-    const res = await fetch(`/api/bots/${botId}`);
-    const data = await res.json();
-    if (!res.ok) {
-      setMsg(data.error || "Erro ao carregar bot");
-      return;
-    }
-    setEditing(data);
-    setEditorTab(tab);
-  }
-
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setMsg("");
-    const res = await fetch("/api/bots", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, token, startMessage }),
-    });
-    const data = await res.json();
-    setLoading(false);
-    if (!res.ok) {
-      setMsg(data.error || "Erro ao criar bot");
-      return;
-    }
-    setMsg(data.note || "Bot criado");
-    setName("");
-    setToken("");
-    load();
-  }
-
   async function toggle(bot: Bot) {
-    await fetch(`/api/bots/${bot.id}`, {
+    const r = await fetch(`/api/bots/${bot.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isActive: !bot.isActive }),
     });
-    load();
+    if (r.ok) toast.success(bot.isActive ? `@${bot.username || bot.name} pausado` : `@${bot.username || bot.name} ativado`);
+    else toast.error("Não deu para mudar o status");
+    void load();
   }
 
-  /** Troca o nome que aparece no Telegram (e o nome no painel junto). */
   async function rename(bot: Bot) {
     const next = await pedirTexto({
       titulo: "Trocar nome no Telegram",
@@ -134,16 +74,15 @@ export default function BotsPage() {
       body: JSON.stringify({ name: next.trim() }),
     });
     const data = await res.json().catch(() => ({}));
-    setMsg(
-      res.ok
-        ? `@${bot.username}: nome trocado para “${data.name}” no Telegram ✅`
-        : data.error || "Falha ao trocar o nome",
-    );
-    load();
+    if (res.ok) toast.success(`Nome trocado para “${data.name}” no Telegram`);
+    else toast.error(data.error || "Falha ao trocar o nome");
+    void load();
   }
 
   /** Copia para o painel os nomes que estão hoje no Telegram (ex.: trocados pelo BotFather). */
   async function syncNames() {
+    if (!bots) return;
+    setSincronizando(true);
     const results = await Promise.all(
       bots.map((b) =>
         fetch(`/api/bots/${b.id}/name`, {
@@ -153,227 +92,240 @@ export default function BotsPage() {
         }).then((r) => r.ok),
       ),
     );
-    const ok = results.filter(Boolean).length;
-    setMsg(`Nomes atualizados do Telegram: ${ok}/${results.length}`);
-    load();
+    setSincronizando(false);
+    toast.success("Nomes puxados do Telegram", { descricao: `${results.filter(Boolean).length} de ${results.length} atualizados` });
+    void load();
   }
 
-  async function remove(id: string) {
-    const bot = bots.find((b) => b.id === id);
+  async function remove(bot: Bot) {
     const ok = await confirmar({
-      titulo: `Excluir ${bot ? `@${bot.username || bot.name}` : "este bot"}?`,
+      titulo: `Excluir @${bot.username || bot.name}?`,
       descricao: "O bot sai do painel junto com o fluxo dele. Isso não pode ser desfeito.",
       acao: "Excluir bot",
       perigo: true,
     });
     if (!ok) return;
-    await fetch(`/api/bots/${id}`, { method: "DELETE" });
-    if (editing?.id === id) setEditing(null);
-    load();
+    const r = await fetch(`/api/bots/${bot.id}`, { method: "DELETE" });
+    if (r.ok) toast.success(`@${bot.username || bot.name} excluído`);
+    else toast.error("Não deu para excluir");
+    void load();
   }
 
   return (
     <div>
-      <PageHeader title="Bots" subtitle="Crie no @BotFather e monte o fluxo em timeline" />
-
-      <div className="mb-6">
-        <BotSetupGuide />
-      </div>
-
-      {msg ? <p className="mb-4 text-sm text-accent">{msg}</p> : null}
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <h2 className="mb-4 text-lg font-medium tracking-[-0.01em] text-white">Novo bot</h2>
-          <form onSubmit={onCreate} className="space-y-3">
-            <div>
-              <Label>Nome interno</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} required />
-            </div>
-            <div>
-              <Label>Token do BotFather</Label>
-              <Input
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="123456:ABC..."
-                required
-              />
-            </div>
-            <div>
-              <Label>Mensagem /start</Label>
-              <EmojiTextArea
-                rows={3}
-                value={startMessage}
-                onChange={(e) => setStartMessage(e.target.value)}
-              />
-            </div>
-            <p className="text-xs text-fg-3">
-              Localhost: depois de conectar, deixe rodando{" "}
-              <code className="rounded bg-black/40 px-1 text-accent">npm run telegram:poll</code>
-            </p>
-            <Button type="submit" disabled={loading}>
-              {loading ? "Validando..." : "Conectar bot"}
-            </Button>
-          </form>
-        </Card>
-
-        <div className="space-y-3">
-          {bots.length > 0 ? (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                className="text-xs text-fg-3 hover:text-accent hover:underline"
+      <PageHeader
+        title="Bots"
+        subtitle="Cada bot tem o próprio fluxo, recuperação de PIX e cofre de mídias"
+        actions={
+          <>
+            {bots && bots.length > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => void syncNames()}
+                loading={sincronizando}
                 title="Usa no painel o nome que cada bot tem hoje no Telegram"
               >
-                ↻ Puxar nomes do Telegram
-              </button>
-            </div>
-          ) : null}
-          {bots.map((bot) => (
-            <Card key={bot.id}>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="font-medium text-white">{bot.name}</div>
-                  <div className="text-sm text-fg-3">
-                    @{bot.username || "—"} · {bot.channels} canais · {bot.memberships} membros
-                    {typeof bot.flowSteps === "number" ? ` · ${bot.flowSteps} fluxos` : ""}
-                  </div>
-                  <div
-                    className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${
-                      bot.isActive
-                        ? "bg-accent/15 text-accent"
-                        : "bg-white/10 text-fg-3"
-                    }`}
-                  >
-                    {bot.isActive ? "Ativo" : "Pausado"}
-                  </div>
-                  {vaults[bot.id] ? (
-                    <button
-                      type="button"
-                      onClick={() => setVaultBot(bot)}
-                      title={vaults[bot.id].erro || "Canal-cofre das mídias"}
-                      className={`ml-2 mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${vaultBadgeClass(vaults[bot.id].status)}`}
-                    >
-                      {vaults[bot.id].status === "quebrado" || vaults[bot.id].status === "nao_definido" ? "● " : ""}
-                      {VAULT_LABEL[vaults[bot.id].status]}
-                    </button>
-                  ) : null}
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => openEdit(bot.id)}>
-                    <Workflow className="h-3.5 w-3.5" /> Editar fluxo
-                  </Button>
-                  <BotActions
-                    bot={bot}
-                    onRename={() => void rename(bot)}
-                    onVault={() => setVaultBot(bot)}
-                    onToggle={() => toggle(bot)}
-                    onRemove={() => remove(bot.id)}
-                  />
-                </div>
-              </div>
-            </Card>
-          ))}
-          {bots.length === 0 ? (
-            <Card>
-              <p className="text-sm text-fg-3">Nenhum bot conectado ainda.</p>
-            </Card>
-          ) : null}
-        </div>
-      </div>
+                {!sincronizando ? <RefreshCw className="h-3.5 w-3.5" /> : null} Puxar nomes
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={() => setNovo(true)}>
+              <Plus className="h-3.5 w-3.5" /> Novo bot
+            </Button>
+          </>
+        }
+      />
 
-      {vaultBot ? (
-        <VaultSection
-          key={vaultBot.id}
-          botId={vaultBot.id}
-          username={vaultBot.username}
-          onChanged={() => void loadVaults()}
-          onClose={() => setVaultBot(null)}
-        />
-      ) : null}
-
-      {editing ? (
-        <div className="mt-8 flex gap-1 border-b border-line">
-          {(
-            [
-              ["start", "Cadência /start"],
-              ["recovery", "Recuperação de PIX"],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setEditorTab(key)}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm ${
-                editorTab === key
-                  ? "border-accent text-white"
-                  : "border-transparent text-fg-3 hover:text-white"
-              }`}
-            >
-              {label}
-            </button>
+      {bots === null ? (
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-[172px] rounded-xl" />
           ))}
         </div>
-      ) : null}
-
-      {editing && editorTab === "recovery" ? (
-        <div className="mt-4">
-          <PixRecoveryEditor
-            key={editing.id}
-            botId={editing.id}
-            botName={editing.name}
-            otherBots={bots.filter((b) => b.id !== editing.id).map((b) => ({ id: b.id, name: b.name }))}
-            onClose={() => setEditing(null)}
+      ) : bots.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<BotIcon className="h-4 w-4" />}
+            title="Nenhum bot conectado"
+            description="Crie o bot no @BotFather, cole o token e monte o fluxo de mensagens."
+            action={
+              <Button size="sm" onClick={() => setNovo(true)}>
+                <Plus className="h-3.5 w-3.5" /> Conectar o primeiro bot
+              </Button>
+            }
           />
+        </Card>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          {bots.map((bot) => (
+            <BotCard
+              key={bot.id}
+              bot={bot}
+              vault={vaults[bot.id]}
+              onRename={() => void rename(bot)}
+              onToggle={() => void toggle(bot)}
+              onRemove={() => void remove(bot)}
+            />
+          ))}
         </div>
-      ) : null}
+      )}
 
-      {editing && editorTab === "start" ? (
-        <FlowStepsEditor key={editing.id} botId={editing.id} onClose={() => setEditing(null)} onChanged={() => void load()} />
-      ) : null}
+      <NovoBot open={novo} onClose={() => setNovo(false)} onCreated={(id) => router.push(`/bots/${id}`)} />
     </div>
   );
 }
 
-/** Ações secundárias do card de bot, no menu ⋯. */
-function BotActions({
+function BotCard({
   bot,
+  vault,
   onRename,
-  onVault,
   onToggle,
   onRemove,
 }: {
   bot: Bot;
+  vault?: VaultStatus;
   onRename: () => void;
-  onVault: () => void;
   onToggle: () => void;
   onRemove: () => void;
 }) {
+  const router = useRouter();
   const nome = `@${bot.username || bot.name}`;
   const foto = usePhotoPicker({
     endpoint: `/api/bots/${bot.id}/photo`,
     confirmText: `Vai para o perfil do ${nome} no Telegram.`,
     onDone: (m, ok) => (ok ? toast.success(`${nome}: ${m}`) : toast.error(m)),
   });
+
   return (
-    <>
+    <div className="group relative flex flex-col rounded-[var(--radius-card)] border border-line bg-surface shadow-[var(--shadow-card)] transition-colors hover:border-line-strong">
       {foto.input}
-      <ActionMenu
-        label={`Ações de ${nome}`}
-        items={[
-          { label: "Trocar nome", icon: <Pencil className="h-3.5 w-3.5" />, onSelect: onRename },
-          { label: foto.busy ? "Enviando foto…" : "Trocar foto", icon: <ImageIcon className="h-3.5 w-3.5" />, onSelect: foto.open, disabled: foto.busy },
-          { label: "Canal-cofre", icon: <Vault className="h-3.5 w-3.5" />, onSelect: onVault },
-          {
-            label: bot.isActive ? "Pausar bot" : "Ativar bot",
-            icon: bot.isActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />,
-            onSelect: onToggle,
-          },
-          "separator",
-          { label: "Excluir bot", icon: <Trash2 className="h-3.5 w-3.5" />, onSelect: onRemove, danger: true },
-        ]}
-      />
-    </>
+      {/* o cartão inteiro abre o bot */}
+      <Link href={`/bots/${bot.id}`} className="absolute inset-0 rounded-[var(--radius-card)]" aria-label={`Abrir ${bot.name}`} />
+
+      <div className="pointer-events-none relative flex items-start gap-3 p-5 pb-4">
+        <BotAvatar name={bot.name} size={40} cor={bot.modelo?.cor} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-medium text-fg transition-colors group-hover:text-white">{bot.name}</div>
+          <div className="truncate text-xs text-fg-3">{nome}</div>
+        </div>
+        <div className="pointer-events-auto">
+          <ActionMenu
+            label={`Ações de ${nome}`}
+            items={[
+              { label: "Editar fluxo", icon: <Workflow className="h-3.5 w-3.5" />, onSelect: () => router.push(`/bots/${bot.id}`) },
+              { label: "Trocar nome", icon: <Pencil className="h-3.5 w-3.5" />, onSelect: onRename },
+              { label: foto.busy ? "Enviando foto…" : "Trocar foto", icon: <ImageIcon className="h-3.5 w-3.5" />, onSelect: foto.open, disabled: foto.busy },
+              { label: "Canal-cofre", icon: <Vault className="h-3.5 w-3.5" />, onSelect: () => router.push(`/bots/${bot.id}?aba=config`) },
+              {
+                label: bot.isActive ? "Pausar bot" : "Ativar bot",
+                icon: bot.isActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />,
+                onSelect: onToggle,
+              },
+              "separator",
+              { label: "Excluir bot", icon: <Trash2 className="h-3.5 w-3.5" />, onSelect: onRemove, danger: true },
+            ]}
+          />
+        </div>
+      </div>
+
+      <div className="pointer-events-none relative flex flex-wrap gap-1.5 px-5">
+        <Badge tone={bot.isActive ? "success" : "neutral"} dot>
+          {bot.isActive ? "Ativo" : "Pausado"}
+        </Badge>
+        {vault ? (
+          <Badge tone={vault === "ok" ? "accent" : vault === "nao_verificado" ? "warning" : "danger"}>{VAULT_LABEL[vault]}</Badge>
+        ) : null}
+        {bot.modelo ? <Badge>{bot.modelo.nome}</Badge> : null}
+      </div>
+
+      <div className="pointer-events-none relative mt-4 grid grid-cols-3 border-t border-line text-center">
+        <Metrica icon={<Workflow className="h-3 w-3" />} valor={bot.flowSteps ?? 0} rotulo="etapas" />
+        <Metrica icon={<Hash className="h-3 w-3" />} valor={bot.channels} rotulo="canais" borda />
+        <Metrica icon={<Users className="h-3 w-3" />} valor={bot.memberships} rotulo="membros" borda />
+      </div>
+    </div>
+  );
+}
+
+function Metrica({ icon, valor, rotulo, borda }: { icon: React.ReactNode; valor: number; rotulo: string; borda?: boolean }) {
+  return (
+    <div className={`px-2 py-3 ${borda ? "border-l border-line" : ""}`}>
+      <div className="text-lg font-semibold text-fg tabular-nums">{valor}</div>
+      <div className="mt-0.5 inline-flex items-center gap-1 text-2xs text-fg-4">
+        {icon}
+        {rotulo}
+      </div>
+    </div>
+  );
+}
+
+function NovoBot({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
+  const [name, setName] = useState("");
+  const [token, setToken] = useState("");
+  const [startMessage, setStartMessage] = useState(START_PADRAO);
+  const [loading, setLoading] = useState(false);
+  const [erro, setErro] = useState("");
+
+  async function onCreate(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setErro("");
+    const res = await fetch("/api/bots", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, token, startMessage }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setLoading(false);
+    if (!res.ok) {
+      setErro(data.error || "Erro ao criar bot");
+      return;
+    }
+    toast.success("Bot conectado", { descricao: data.note });
+    setName("");
+    setToken("");
+    setStartMessage(START_PADRAO);
+    onClose();
+    if (data.id) onCreated(data.id);
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Conectar bot"
+      description="Cole o token que o @BotFather gerou."
+      width={520}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} type="button">
+            Cancelar
+          </Button>
+          <Button type="submit" form="form-novo-bot" loading={loading}>
+            {loading ? "Validando" : "Conectar bot"}
+          </Button>
+        </>
+      }
+    >
+      <form id="form-novo-bot" onSubmit={onCreate} className="space-y-4">
+        <div>
+          <Label>Nome interno</Label>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Prévias VIP" required autoFocus />
+        </div>
+        <div>
+          <Label>Token do BotFather</Label>
+          <Input value={token} onChange={(e) => setToken(e.target.value)} placeholder="123456789:AAH…" className="font-mono" required />
+        </div>
+        <div>
+          <Label>Mensagem do /start</Label>
+          <EmojiTextArea rows={3} value={startMessage} onChange={(e) => setStartMessage(e.target.value)} />
+        </div>
+        {erro ? <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p> : null}
+      </form>
+
+      <div className="mt-8 border-t border-line pt-6">
+        <BotSetupGuide />
+      </div>
+    </Sheet>
   );
 }

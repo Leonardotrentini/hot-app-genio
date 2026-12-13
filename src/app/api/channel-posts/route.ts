@@ -20,9 +20,27 @@ export async function GET(req: Request) {
     orderBy: [{ scheduledAt: "desc" }, { createdAt: "desc" }],
     take,
   });
+  // nome/pasta/tipo das mídias da biblioteca, para o histórico mostrar qual arquivo vai sair
+  const idsOf = (json: string) => {
+    try {
+      const v = JSON.parse(json || "[]");
+      return Array.isArray(v) ? (v as string[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  const allIds = [...new Set(posts.flatMap((p) => idsOf(p.mediaIdsJson)))];
+  const medias = allIds.length
+    ? await prisma.media.findMany({
+        where: { id: { in: allIds } },
+        select: { id: true, nomeArquivo: true, pasta: true, tipo: true, duracaoSeg: true, parte: true, partes: true, status: true },
+      })
+    : [];
+  const mediaById = new Map(medias.map((m) => [m.id, m]));
   return NextResponse.json(
     posts.map(({ telegramMessageIdsJson, ...p }) => ({
       ...p,
+      midias: idsOf(p.mediaIdsJson).map((id) => mediaById.get(id) ?? { id, nomeArquivo: "(mídia excluída)", pasta: "", tipo: "none" }),
       podeApagarNoCanal: p.status === "sent" && telegramMessageIdsJson !== "[]",
     })),
   );

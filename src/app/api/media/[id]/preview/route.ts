@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { decrypt } from "@/lib/crypto";
+import { createTelegramClient } from "@/lib/telegram";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/**
+ * Prévia de uma mídia da biblioteca (só para o painel logado).
+ * Baixa o arquivo do Telegram pelo bot que importou e repassa os bytes — o token nunca vai ao navegador.
+ * O Bot API só entrega arquivos até 20 MB; acima disso devolve 413 e a tela mostra só o nome.
+ */
+export async function GET(_req: Request, ctx: Ctx) {
+  const { id } = await ctx.params;
+  const media = await prisma.media.findUnique({
+    where: { id },
+    select: { telegramFileId: true, mimeType: true, tipo: true, bot: { select: { tokenEnc: true } } },
+  });
+  if (!media) return NextResponse.json({ error: "Mídia não encontrada" }, { status: 404 });
+  if (!media.telegramFileId) return NextResponse.json({ error: "Mídia ainda não está pronta" }, { status: 409 });
+
+  let filePath: string | undefined;
+  try {
+    const file = await createTelegramClient(media.bot.tokenEnc).api.getFile(media.telegramFileId);
+    filePath = file.file_path;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    console.error("[media/preview] getFile", id, msg);
+    const tooBig = /too big/i.test(msg);
+    return NextResponse.json(
+      { error: tooBig ? "Arquivo acima de 20 MB: o Telegram não deixa baixar a prévia" : "Falha ao buscar no Telegram" },
+      { status: tooBig ? 413 : 502 },
+    );
+  }
+  if (!filePath) return NextResponse.json({ error: "Telegram não devolveu o arquivo" }, { status: 502 });
+
+  const res = await fetch(`https://api.telegram.org/file/bot${decrypt(media.bot.tokenEnc)}/${filePath}`);
+  if (!res.ok || !res.body) return NextResponse.json({ error: "Falha ao baixar do Telegram" }, { status: 502 });
+
+  const fallbackType = media.tipo === "photo" ? "image/jpeg" : media.tipo === "video" ? "video/mp4" : "application/octet-stream";
+  return new Response(res.body, {
+    headers: {
+      "Content-Type": media.mimeType || res.headers.get("content-type") || fallbackType,
+      ...(res.headers.get("content-length") ? { "Content-Length": res.headers.get("content-length")! } : {}),
+      "Cache-Control": "private, max-age=3600",
+    },
+  });
+}

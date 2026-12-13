@@ -1,10 +1,12 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
-import { confirmar } from "@/components/feedback";
-import { ActionMenu } from "@/components/overlays";
-import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Gem, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge, Button, Input, Label, PageHeader, Segmented, Select, TextArea } from "@/components/ui";
+import { DataTable } from "@/components/data-table";
+import { confirmar, toast } from "@/components/feedback";
+import { ActionMenu, Sheet } from "@/components/overlays";
+import { opcoes, texto } from "@/lib/labels";
 
 type Bot = { id: string; name: string };
 type Channel = { id: string; title: string; botId: string; isVault?: boolean };
@@ -28,24 +30,40 @@ type Plan = {
   _count?: { orders: number };
 };
 
+type Form = {
+  botId: string;
+  name: string;
+  price: string;
+  durationDays: number;
+  billingType: string;
+  deliveryType: string;
+  channelId: string;
+  accessMethod: string;
+  deliveryMessage: string;
+};
+
+const FORM_VAZIO: Form = {
+  botId: "",
+  name: "",
+  price: "19,90",
+  durationDays: 30,
+  billingType: "one_time",
+  deliveryType: "channel",
+  channelId: "",
+  accessMethod: "invite_link",
+  deliveryMessage: "",
+};
+
+const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const duracao = (d: number) => (d >= 3650 ? "Vitalício" : d === 1 ? "1 dia" : `${d} dias`);
+
 export default function PlansPage() {
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const [plans, setPlans] = useState<Plan[] | null>(null);
   const [bots, setBots] = useState<Bot[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [form, setForm] = useState({
-    botId: "",
-    name: "",
-    price: "19.90",
-    durationDays: 7,
-    billingType: "one_time",
-    deliveryType: "channel",
-    channelId: "",
-    accessMethod: "invite_link",
-    deliveryMessage: "",
-  });
-  const [msg, setMsg] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [showInactive, setShowInactive] = useState(true);
+  const [filtro, setFiltro] = useState<"ativos" | "todos">("ativos");
+  /** null = painel fechado; "novo" = criando; id = editando */
+  const [aberto, setAberto] = useState<string | null>(null);
 
   async function load() {
     const [p, b, c] = await Promise.all([
@@ -53,44 +71,15 @@ export default function PlansPage() {
       fetch("/api/bots").then((r) => r.json()),
       fetch("/api/channels").then((r) => r.json()),
     ]);
-    setPlans(p);
-    setBots(b);
+    setPlans(Array.isArray(p) ? p : []);
+    setBots(Array.isArray(b) ? b : []);
     // canais-cofre nunca aparecem como opção de entrega
-    const delivery = (c as Channel[]).filter((ch) => !ch.isVault);
-    setChannels(delivery);
-    setForm((f) => ({
-      ...f,
-      botId: f.botId || b[0]?.id || "",
-      channelId: f.channelId || delivery[0]?.id || "",
-    }));
+    setChannels((Array.isArray(c) ? (c as Channel[]) : []).filter((ch) => !ch.isVault));
   }
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(load);
   }, []);
-
-  function startEdit(p: Plan) {
-    setEditingId(p.id);
-    setForm({
-      botId: p.botId || "",
-      name: p.name,
-      price: (p.priceCents / 100).toFixed(2),
-      durationDays: p.durationDays,
-      billingType: p.billingType,
-      deliveryType: p.deliveryType,
-      channelId: p.channelId || "",
-      accessMethod: p.accessMethod || "invite_link",
-      deliveryMessage: p.deliveryMessage || "",
-    });
-    setMsg("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setForm((f) => ({ ...f, name: "", deliveryMessage: "" }));
-    setMsg("");
-  }
 
   async function toggleActive(p: Plan) {
     const res = await fetch(`/api/plans/${p.id}`, {
@@ -98,224 +87,146 @@ export default function PlansPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isActive: !p.isActive }),
     });
-    setMsg(res.ok ? `“${p.name}” ${p.isActive ? "desativado (saiu da venda)" : "ativado"}` : "Falha ao alterar");
-    load();
+    if (res.ok) toast.success(p.isActive ? `“${p.name}” saiu da venda` : `“${p.name}” voltou para a venda`);
+    else toast.error("Não deu para alterar o plano");
+    void load();
   }
 
   async function removePlan(p: Plan) {
-    if (!(await confirmar({ titulo: `Excluir o plano “${p.name}”?`, descricao: "Isso não pode ser desfeito.", acao: "Excluir plano", perigo: true }))) return;
+    const ok = await confirmar({
+      titulo: `Excluir o plano “${p.name}”?`,
+      descricao: "Isso não pode ser desfeito. Se ele já tem pedidos, prefira desativar.",
+      acao: "Excluir plano",
+      perigo: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/plans/${p.id}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      if (editingId === p.id) cancelEdit();
-      setMsg(`“${p.name}” excluído`);
-    } else {
-      setMsg(data.error || "Falha ao excluir");
-    }
-    load();
+    if (res.ok) toast.success(`“${p.name}” excluído`);
+    else toast.error(data.error || "Falha ao excluir");
+    void load();
   }
 
-  async function onCreate(e: FormEvent) {
-    e.preventDefault();
-    const priceCents = Math.round(Number(form.price.replace(",", ".")) * 100);
-    if (!Number.isFinite(priceCents) || priceCents < 0) {
-      setMsg("Preço inválido");
-      return;
-    }
-    if (editingId) {
-      const res = await fetch(`/api/plans/${editingId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          botId: form.botId || null,
-          name: form.name,
-          priceCents,
-          durationDays: form.durationDays,
-          billingType: form.billingType,
-          deliveryType: form.deliveryType,
-          channelId: form.deliveryType === "channel" ? form.channelId || null : null,
-          accessMethod: form.accessMethod,
-          deliveryMessage: form.deliveryMessage || null,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg(data.error || "Erro ao salvar");
-        return;
-      }
-      setMsg(data.warning ? `Plano salvo. AmploPay: ${String(data.warning).slice(0, 120)}` : "Plano salvo ✅");
-      setEditingId(null);
-      setForm((f) => ({ ...f, name: "", deliveryMessage: "" }));
-      load();
-      return;
-    }
-    const res = await fetch("/api/plans", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        botId: form.botId || null,
-        name: form.name,
-        priceCents,
-        durationDays: form.durationDays,
-        billingType: form.billingType,
-        deliveryType: form.deliveryType,
-        channelId: form.channelId || null,
-        accessMethod: form.accessMethod,
-        deliveryMessage: form.deliveryMessage || null,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setMsg(data.error || "Erro");
-      return;
-    }
-    const sync = data.amplopaySync;
-    setMsg(
-      sync?.ok
-        ? "Plano criado e sincronizado na AmploPay"
-        : sync?.skipped
-          ? "Plano criado (sync AmploPay pulado — mock/credenciais)"
-          : sync?.error
-            ? `Plano criado. Sync AmploPay: ${String(sync.error).slice(0, 120)}`
-            : "Plano criado",
-    );
-    setForm((f) => ({ ...f, name: "" }));
-    load();
-  }
+  const lista = plans ? plans.filter((p) => filtro === "todos" || p.isActive) : null;
+  const editando = aberto && aberto !== "novo" ? plans?.find((p) => p.id === aberto) ?? null : null;
 
   return (
     <div>
-      <PageHeader title="Planos" subtitle="Produtos/SKU com preço, duração e entregável" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <h2 className="mb-4 text-lg text-white">
-            {editingId ? "Editar plano" : "Novo plano"}
-          </h2>
-          <form onSubmit={onCreate} className="space-y-3">
-            <div>
-              <Label>Bot</Label>
-              <Select value={form.botId} onChange={(e) => setForm({ ...form, botId: e.target.value })}>
-                <option value="">Global</option>
-                {bots.map((b) => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </Select>
-            </div>
-            <div>
-              <Label>Nome</Label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Preço (R$)</Label>
-                <Input value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-              </div>
-              <div>
-                <Label>Duração (dias)</Label>
-                <Input type="number" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: Number(e.target.value) || 1 })} />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Cobrança</Label>
-                <Select value={form.billingType} onChange={(e) => setForm({ ...form, billingType: e.target.value })}>
-                  <option value="one_time">Pagamento único</option>
-                  <option value="subscription">Assinatura</option>
-                </Select>
-              </div>
-              <div>
-                <Label>Entrega</Label>
-                <Select value={form.deliveryType} onChange={(e) => setForm({ ...form, deliveryType: e.target.value })}>
-                  <option value="channel">Canal</option>
-                  <option value="link">Link</option>
-                  <option value="message">Mensagem</option>
-                  <option value="manual">Manual (entrego eu)</option>
-                </Select>
-              </div>
-            </div>
-            {form.deliveryType === "channel" ? (
-              <>
-                <div>
-                  <Label>Canal</Label>
-                  <Select value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
-                    <option value="">Selecione</option>
-                    {channels.filter((c) => !form.botId || c.botId === form.botId).map((c) => (
-                      <option key={c.id} value={c.id}>{c.title}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Método de acesso</Label>
-                  <Select value={form.accessMethod} onChange={(e) => setForm({ ...form, accessMethod: e.target.value })}>
-                    <option value="invite_link">Link de acesso</option>
-                    <option value="auto_add">Adicionar auto.</option>
-                  </Select>
-                </div>
-              </>
-            ) : null}
-            <div>
-              <Label>Mensagem pós-pagamento</Label>
-              <TextArea rows={2} value={form.deliveryMessage} onChange={(e) => setForm({ ...form, deliveryMessage: e.target.value })} />
-            </div>
-            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
-            <div className="flex gap-2">
-              <Button type="submit">{editingId ? "Salvar alterações" : "Criar plano"}</Button>
-              {editingId ? (
-                <Button type="button" variant="secondary" onClick={cancelEdit}>
-                  Cancelar
-                </Button>
-              ) : null}
-            </div>
-          </form>
-        </Card>
+      <PageHeader
+        title="Planos"
+        subtitle="O que o bot vende: preço, duração e como o acesso é entregue"
+        actions={
+          <Button size="sm" onClick={() => setAberto("novo")}>
+            <Plus className="h-3.5 w-3.5" /> Novo plano
+          </Button>
+        }
+      />
 
-        <div className="space-y-3">
-          <label className="flex items-center justify-end gap-2 text-xs text-fg-3">
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => setShowInactive(e.target.checked)}
-            />
-            Mostrar desativados
-          </label>
-          {plans.filter((p) => showInactive || p.isActive).map((p) => (
-            <Card
-              key={p.id}
-              className={`${p.isActive ? "" : "opacity-60"} ${editingId === p.id ? "ring-1 ring-accent" : ""}`}
-            >
-              <div className="flex items-start justify-between gap-3">
+      <DataTable
+        rows={lista}
+        rowKey={(p) => p.id}
+        onRowClick={(p) => setAberto(p.id)}
+        search={(p) => `${p.name} ${p.bot?.name ?? ""} ${p.channel?.title ?? ""}`}
+        searchPlaceholder="Buscar plano, bot ou canal"
+        initialSort={{ key: "preco", dir: "asc" }}
+        toolbar={
+          <Segmented
+            value={filtro}
+            onChange={setFiltro}
+            options={[
+              { value: "ativos", label: "À venda" },
+              { value: "todos", label: "Todos" },
+            ]}
+          />
+        }
+        empty={{
+          icon: <Gem className="h-4 w-4" />,
+          title: "Nenhum plano",
+          description: "Crie o primeiro produto que o bot vai oferecer.",
+          action: (
+            <Button size="sm" onClick={() => setAberto("novo")}>
+              <Plus className="h-3.5 w-3.5" /> Novo plano
+            </Button>
+          ),
+        }}
+        columns={[
+          {
+            key: "nome",
+            header: "Plano",
+            sort: (p) => p.name.toLowerCase(),
+            cell: (p) => (
+              <div className={`min-w-0 ${p.isActive ? "" : "opacity-55"}`}>
+                <div className="truncate font-medium text-fg">{p.name}</div>
+                <div className="truncate text-xs text-fg-3">{p.bot?.name ?? "Todos os bots"}</div>
+              </div>
+            ),
+          },
+          {
+            key: "preco",
+            header: "Preço",
+            align: "right",
+            sort: (p) => p.priceCents,
+            cell: (p) => <span className="font-medium text-fg tabular-nums">{brl(p.priceCents)}</span>,
+          },
+          {
+            key: "duracao",
+            header: "Duração",
+            sort: (p) => p.durationDays,
+            hideOnMobile: true,
+            cell: (p) => (
+              <div>
+                <div className="text-fg-2">{duracao(p.durationDays)}</div>
+                <div className="text-2xs text-fg-4">{texto("cobranca", p.billingType)}</div>
+              </div>
+            ),
+          },
+          {
+            key: "entrega",
+            header: "Entrega",
+            hideOnMobile: true,
+            cell: (p) => (
               <div className="min-w-0">
-              <div className="font-medium text-white">
-                {p.name}
-                {!p.isActive ? (
-                  <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-2xs uppercase text-fg-2">
-                    Desativado
-                  </span>
-                ) : null}
+                <div className="truncate text-fg-2">
+                  {p.deliveryType === "channel" && p.channel ? p.channel.title : texto("entrega", p.deliveryType)}
+                </div>
+                {p.deliveryType === "channel" ? <div className="text-2xs text-fg-4">{texto("acesso", p.accessMethod)}</div> : null}
               </div>
-              <div className="text-sm text-fg-3">
-                R$ {(p.priceCents / 100).toFixed(2)} · {p.durationDays}d · {p.billingType} · {p.deliveryType}
-                {p.channel ? ` · ${p.channel.title}` : ""}
-                {p.bot ? ` · ${p.bot.name}` : ""}
+            ),
+          },
+          {
+            key: "pedidos",
+            header: "Pedidos",
+            align: "right",
+            sort: (p) => p._count?.orders ?? 0,
+            hideOnMobile: true,
+            cell: (p) => <span className="text-fg-2 tabular-nums">{p._count?.orders ?? 0}</span>,
+          },
+          {
+            key: "status",
+            header: "Status",
+            sort: (p) => (p.isActive ? 0 : 1),
+            cell: (p) => (
+              <div className="flex flex-wrap gap-1">
+                <Badge tone={p.isActive ? "success" : "neutral"} dot>
+                  {p.isActive ? "À venda" : "Desativado"}
+                </Badge>
+                {p.amplopayExternalId && !p.amplopaySyncedAt ? <Badge tone="warning">AmploPay pendente</Badge> : null}
               </div>
-              <div className="mt-1 text-xs text-fg-3">
-                {p._count?.orders || 0} pedidos
-                {p.amplopaySyncedAt
-                  ? " · AmploPay OK"
-                  : p.amplopayExternalId
-                    ? " · AmploPay pendente"
-                    : ""}
-              </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button type="button" size="sm" variant="secondary" onClick={() => startEdit(p)}>
-                  Editar
-                </Button>
+            ),
+          },
+          {
+            key: "acoes",
+            header: "",
+            align: "right",
+            className: "w-12",
+            cell: (p) => (
+              <div onClick={(e) => e.stopPropagation()}>
                 <ActionMenu
                   label={`Ações de ${p.name}`}
                   items={[
+                    { label: "Editar", icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setAberto(p.id) },
                     {
-                      label: p.isActive ? "Desativar plano" : "Ativar plano",
+                      label: p.isActive ? "Tirar da venda" : "Voltar para a venda",
                       icon: p.isActive ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />,
                       onSelect: () => void toggleActive(p),
                     },
@@ -324,11 +235,214 @@ export default function PlansPage() {
                   ]}
                 />
               </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </div>
+            ),
+          },
+        ]}
+      />
+
+      <PlanoSheet
+        key={aberto ?? "fechado"}
+        open={aberto !== null}
+        plano={editando}
+        bots={bots}
+        channels={channels}
+        onClose={() => setAberto(null)}
+        onSaved={() => {
+          setAberto(null);
+          void load();
+        }}
+      />
     </div>
+  );
+}
+
+function PlanoSheet({
+  open,
+  plano,
+  bots,
+  channels,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  plano: Plan | null;
+  bots: Bot[];
+  channels: Channel[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [form, setForm] = useState<Form>(() =>
+    plano
+      ? {
+          botId: plano.botId || "",
+          name: plano.name,
+          price: (plano.priceCents / 100).toFixed(2).replace(".", ","),
+          durationDays: plano.durationDays,
+          billingType: plano.billingType,
+          deliveryType: plano.deliveryType,
+          channelId: plano.channelId || "",
+          accessMethod: plano.accessMethod || "invite_link",
+          deliveryMessage: plano.deliveryMessage || "",
+        }
+      : { ...FORM_VAZIO, botId: bots[0]?.id || "" },
+  );
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+  const canais = channels.filter((c) => !form.botId || c.botId === form.botId);
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    const priceCents = Math.round(Number(form.price.replace(/\./g, "").replace(",", ".")) * 100);
+    if (!Number.isFinite(priceCents) || priceCents < 0) {
+      setErro("Preço inválido. Use, por exemplo, 19,90.");
+      return;
+    }
+    if (form.deliveryType === "channel" && !form.channelId) {
+      setErro("Escolha o canal que o plano libera.");
+      return;
+    }
+    setSalvando(true);
+    const body = {
+      botId: form.botId || null,
+      name: form.name,
+      priceCents,
+      durationDays: form.durationDays,
+      billingType: form.billingType,
+      deliveryType: form.deliveryType,
+      channelId: form.deliveryType === "channel" ? form.channelId || null : null,
+      accessMethod: form.accessMethod,
+      deliveryMessage: form.deliveryMessage || null,
+    };
+    const res = await fetch(plano ? `/api/plans/${plano.id}` : "/api/plans", {
+      method: plano ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    setSalvando(false);
+    if (!res.ok) {
+      setErro(data.error || "Erro ao salvar");
+      return;
+    }
+    if (plano) {
+      if (data.warning) toast.info("Plano salvo", { descricao: `AmploPay: ${String(data.warning).slice(0, 140)}` });
+      else toast.success("Plano salvo");
+    } else {
+      const sync = data.amplopaySync;
+      if (sync?.error) toast.info("Plano criado", { descricao: `Sync AmploPay: ${String(sync.error).slice(0, 140)}` });
+      else toast.success("Plano criado", { descricao: sync?.ok ? "Sincronizado na AmploPay." : undefined });
+    }
+    onSaved();
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={plano ? "Editar plano" : "Novo plano"}
+      description={plano ? plano.name : "Produto que o bot oferece depois do /start e nas etapas do fluxo."}
+      width={520}
+      footer={
+        <>
+          <Button variant="secondary" type="button" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="form-plano" loading={salvando}>
+            {plano ? "Salvar alterações" : "Criar plano"}
+          </Button>
+        </>
+      }
+    >
+      <form id="form-plano" onSubmit={onSubmit} className="space-y-5">
+        <section className="space-y-4">
+          <div>
+            <Label>Nome</Label>
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: VIP 30 dias" required autoFocus />
+          </div>
+          <div>
+            <Label>Bot</Label>
+            <Select value={form.botId} onChange={(e) => setForm({ ...form, botId: e.target.value, channelId: "" })}>
+              <option value="">Todos os bots</option>
+              {bots.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        </section>
+
+        <section className="grid grid-cols-2 gap-3 border-t border-line pt-5">
+          <div>
+            <Label>Preço</Label>
+            <div className="relative">
+              <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-fg-4">R$</span>
+              <Input className="pl-9 tabular-nums" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+            </div>
+          </div>
+          <div>
+            <Label>Duração (dias)</Label>
+            <Input type="number" min={1} value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: Number(e.target.value) || 1 })} />
+          </div>
+          <div className="col-span-2">
+            <Label>Cobrança</Label>
+            <Segmented
+              value={form.billingType}
+              onChange={(v) => setForm({ ...form, billingType: v })}
+              options={opcoes("cobranca")}
+            />
+          </div>
+        </section>
+
+        <section className="space-y-4 border-t border-line pt-5">
+          <div>
+            <Label>Como entregar</Label>
+            <Select value={form.deliveryType} onChange={(e) => setForm({ ...form, deliveryType: e.target.value })}>
+              <option value="channel">Acesso a um canal</option>
+              <option value="link">Link</option>
+              <option value="message">Mensagem</option>
+              <option value="manual">Manual (entrego eu)</option>
+            </Select>
+          </div>
+          {form.deliveryType === "channel" ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Canal</Label>
+                <Select value={form.channelId} onChange={(e) => setForm({ ...form, channelId: e.target.value })}>
+                  <option value="">Escolha…</option>
+                  {canais.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label>Acesso</Label>
+                <Select value={form.accessMethod} onChange={(e) => setForm({ ...form, accessMethod: e.target.value })}>
+                  {opcoes("acesso").map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </div>
+          ) : null}
+          <div>
+            <Label>Mensagem depois do pagamento</Label>
+            <TextArea
+              rows={3}
+              value={form.deliveryMessage}
+              onChange={(e) => setForm({ ...form, deliveryMessage: e.target.value })}
+              placeholder={form.deliveryType === "channel" ? "Opcional. O link do canal vai junto." : "O que a pessoa recebe ao pagar."}
+            />
+          </div>
+        </section>
+
+        {erro ? <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p> : null}
+      </form>
+    </Sheet>
   );
 }

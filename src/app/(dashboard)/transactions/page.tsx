@@ -6,6 +6,7 @@ import { Receipt } from "lucide-react";
 import { Button, PageHeader, Segmented, Stat, StatusBadge } from "@/components/ui";
 import { DataTable } from "@/components/data-table";
 import { toast } from "@/components/feedback";
+import { texto } from "@/lib/labels";
 
 type Order = {
   id: string;
@@ -98,7 +99,7 @@ export default function TransactionsPage() {
               <>
                 <div className="font-medium text-fg">{o.plan.name}</div>
                 <div className="text-xs text-fg-3">
-                  <span className="font-mono">#{o.id.slice(-5)}</span> · {o.type} · {o.bot.name}
+                  <span className="font-mono">#{o.id.slice(-5)}</span> · {texto("tipoPedido", o.type)} · {o.bot.name}
                 </div>
               </>
             ),

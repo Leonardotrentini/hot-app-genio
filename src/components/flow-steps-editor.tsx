@@ -5,10 +5,13 @@
  * Etapas novas e alterações feitas aqui ficam em rascunho até "Publicar fluxo".
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AbTesteEtapa } from "@/components/ab-teste-etapa";
 import { EmojiTextArea } from "@/components/emoji-textarea";
-import { Button, Card, Input, Label, Select } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, Input, Label, Select, Skeleton } from "@/components/ui";
+import { TelegramPreview } from "@/components/telegram-preview";
+import { toast } from "@/components/feedback";
+import { BarChart3, Check, Film, Image as ImageIcon, Info, MessageSquareText, Mic, MousePointerClick, Plus, Rocket, ShoppingBag, Trash2, Undo2, Users, X } from "lucide-react";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
@@ -82,7 +85,7 @@ export function formatDelay(min: number, gatilho: Gatilho) {
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const strip = (t: string) => t.replace(/<[^>]+>/g, "").trim();
 
-export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; onClose: () => void; onChanged?: () => void }) {
+export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?: () => void; onChanged?: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Step | null>(null);
@@ -109,7 +112,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
     const res = await fetch(`/api/bots/${botId}/flow-steps`);
     const d = await res.json();
     if (!res.ok) {
-      setMsg({ ok: false, text: d.error || "Erro ao carregar o fluxo" });
+      avisar(false, d.error || "Erro ao carregar o fluxo");
       return null;
     }
     setData(d);
@@ -156,6 +159,12 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
     (s) => s.gatilho === "start" && s.atrasoMinutos === 0 && s.ativo && s.publicado && !s.excluirAoPublicar,
   );
 
+  function avisar(ok: boolean, text: string) {
+    if (!text) return;
+    if (ok) toast.success(text);
+    else toast.error(text);
+  }
+
   async function call(url: string, init: RequestInit, okText: string) {
     setBusy(true);
     setMsg(null);
@@ -163,10 +172,10 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
       const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMsg({ ok: false, text: d.error || "Erro" });
+        avisar(false, d.error || "Erro");
         return null;
       }
-      setMsg({ ok: true, text: okText });
+      avisar(true, okText);
       return d;
     } finally {
       setBusy(false);
@@ -228,10 +237,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
     if (!(await confirmar({ titulo: "Publicar o fluxo?", descricao: "As etapas em rascunho passam a valer para os próximos leads.", acao: "Publicar" }))) return;
     const d = await call(`/api/bots/${botId}/flow-steps/publish`, { method: "POST" }, "");
     if (!d) return;
-    setMsg({
-      ok: true,
-      text: `Fluxo publicado: ${d.publicadas} nova(s), ${d.alteradas} alterada(s), ${d.excluidas} excluída(s)${d.enviosCancelados ? ` · ${d.enviosCancelados} envio(s) cancelado(s)` : ""}.`,
-    });
+    toast.success("Fluxo publicado", { descricao: `Fluxo publicado: ${d.publicadas} nova(s), ${d.alteradas} alterada(s), ${d.excluidas} excluída(s)${d.enviosCancelados ? ` · ${d.enviosCancelados} envio(s) cancelado(s)` : ""}.` });
     const fresh = await load();
     select(fresh?.steps.find((x) => x.id === selectedId) || null);
     onChanged?.();
@@ -250,7 +256,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
     if (!draft) return;
     const mime = file.type || "audio/mpeg";
     if (!mime.startsWith("audio/")) {
-      setMsg({ ok: false, text: "Áudio: use MP3, OGG, WAV ou M4A" });
+      avisar(false, "Áudio: use MP3, OGG, WAV ou M4A");
       return;
     }
     setBusy(true);
@@ -267,347 +273,488 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
         .uploadToSignedUrl(sign.path, sign.token, file, { contentType: mime, upsert: false });
       if (error) throw new Error(error.message);
       setDraft({ ...draft, audioUrl: sign.url });
-      setMsg({ ok: true, text: "Áudio anexado — clique em Salvar etapa" });
+      avisar(true, "Áudio anexado — clique em Salvar etapa");
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : "Falha no upload" });
+      avisar(false, e instanceof Error ? e.message : "Falha no upload");
     } finally {
       setBusy(false);
     }
   }
 
+  const delayMin = Math.round(delay.amount * UNITS.find((u) => u.v === delay.unit)!.f);
+  const original = draft ? data?.steps.find((s) => s.id === draft.id) : undefined;
+  const sujo =
+    !!draft &&
+    !!original &&
+    (JSON.stringify({ ...draft, atrasoMinutos: delayMin }) !== JSON.stringify({ ...original, atrasoMinutos: original.atrasoMinutos }));
+
+  /** Troca de etapa sem perder edição por engano. */
+  async function trocarEtapa(s: Step) {
+    if (s.id === selectedId) return;
+    if (sujo && !(await confirmar({ titulo: "Descartar as alterações?", descricao: "Esta etapa tem mudanças que não foram salvas.", acao: "Descartar", cancelar: "Continuar editando", perigo: true }))) return;
+    select(s);
+  }
+
+  // Ctrl/⌘+S salva a etapa aberta
+  const salvarRef = useRef(saveStep);
+  useEffect(() => {
+    salvarRef.current = saveStep;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void salvarRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   if (!data) {
-    return (
-      <Card className="mt-8">
-        <p className="text-sm text-fg-3">{msg?.text || "Carregando fluxo…"}</p>
+    return msg && !msg.ok ? (
+      <Card>
+        <p className="text-sm text-red-300">{msg.text}</p>
       </Card>
+    ) : (
+      <div className="grid gap-4 xl:grid-cols-[340px_minmax(0,1fr)_340px]">
+        <Skeleton className="h-[520px]" />
+        <Skeleton className="h-[520px]" />
+        <Skeleton className="hidden h-[520px] xl:block" />
+      </div>
     );
   }
 
   const pend = data.rascunhosPendentes;
+  const planosPreview = draft
+    ? data.plans.filter((p) => draft.planos.includes(p.id)).map((p) => ({ nome: p.name, preco: brl(p.priceCents) }))
+    : [];
+  const midiaPreview = draft?.midiaId ? (mediaById.get(draft.midiaId) ?? { tipo: "photo", nome: "mídia" }) : null;
 
   return (
-    <div className="mt-8 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-white">Cadência · {data.bot.name}</h2>
-          <p className="text-sm text-fg-3">
-            @{data.bot.username || "—"} · {data.steps.length} etapa(s) · mesmas etapas do Claude (MCP) ·{" "}
-            {pend ? <span className="text-amber-300">{pend} alteração(ões) em rascunho até publicar</span> : "tudo publicado"}
-          </p>
+    <div className="space-y-4">
+      {/* barra de status do fluxo */}
+      <div className="sticky top-14 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface/90 px-4 py-2.5 shadow-[var(--shadow-card)] backdrop-blur-xl lg:top-3">
+        <div className="flex min-w-0 items-center gap-3 text-sm">
+          {pend ? (
+            <Badge tone="warning" dot>
+              {pend} alteração(ões) em rascunho
+            </Badge>
+          ) : (
+            <Badge tone="success" dot>
+              Tudo publicado
+            </Badge>
+          )}
+          <span className="hidden text-xs text-fg-3 sm:inline">
+            {data.steps.length} etapas · mesmas etapas do Claude (MCP)
+          </span>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href={`/fluxo-insights?botId=${encodeURIComponent(botId)}`}>
-            <Button variant="secondary">Ver insights</Button>
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/fluxo-insights?botId=${encodeURIComponent(botId)}`}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-fg-2 transition-colors hover:bg-white/[0.06] hover:text-fg"
+          >
+            <BarChart3 className="h-3.5 w-3.5" /> Insights
           </Link>
-          <Button variant="secondary" onClick={onClose}>
-            Fechar
-          </Button>
-          <Button variant="secondary" onClick={discard} disabled={busy || !pend}>
-            Descartar rascunho
-          </Button>
-          <Button onClick={publish} disabled={busy || !pend}>
-            {pend ? `Publicar fluxo (${pend})` : "Publicado"}
+          {pend ? (
+            <Button size="sm" variant="ghost" onClick={discard} disabled={busy}>
+              Descartar
+            </Button>
+          ) : null}
+          <Button size="sm" variant="accent" onClick={publish} disabled={busy || !pend}>
+            <Rocket className="h-3.5 w-3.5" /> {pend ? `Publicar (${pend})` : "Publicado"}
           </Button>
         </div>
       </div>
 
-      {msg?.text ? <p className={`text-sm ${msg.ok ? "text-accent" : "text-red-300"}`}>{msg.text}</p> : null}
-
       {!hasImmediateStart ? (
-        <p className="rounded-lg border border-line bg-white/5 px-3 py-2 text-xs text-fg-2">
-          Sem etapa <b>No /start</b> com atraso 0, o bot responde o /start com a mensagem padrão: “{strip(data.bot.startMessage).slice(0, 120)}”.
-        </p>
+        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-white/[0.02] px-4 py-3 text-xs text-fg-2">
+          <Info className="mt-px h-3.5 w-3.5 shrink-0 text-sky-300" />
+          <span>
+            Sem etapa <b className="text-fg">No /start</b> com atraso 0, o bot responde o /start com a mensagem padrão: “
+            {strip(data.bot.startMessage).slice(0, 120)}”.
+          </span>
+        </div>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-        <Card className="space-y-3">
-          <div className="flex flex-wrap gap-1">
-            {(["todos", ...GATILHOS] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setFilter(g)}
-                className={`rounded-full px-2.5 py-1 text-xs ${filter === g ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2 hover:bg-white/15"}`}
-              >
-                {g === "todos" ? `Todos (${data.steps.length})` : `${GATILHO_INFO[g].label} (${counts[g] || 0})`}
-              </button>
-            ))}
+      <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)_360px]">
+        {/* ---------------- linha do tempo ---------------- */}
+        <Card flush className="lg:sticky lg:top-[7.5rem]">
+          <div className="space-y-3 border-b border-line p-3">
+            <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5">
+              {(["todos", ...GATILHOS] as const).map((g) => {
+                const n = g === "todos" ? data.steps.length : counts[g] || 0;
+                const on = filter === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setFilter(g)}
+                    className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap transition-colors ${
+                      on ? "bg-white/[0.09] text-fg" : "text-fg-3 hover:bg-white/[0.04] hover:text-fg-2"
+                    }`}
+                  >
+                    {g === "todos" ? "Todos" : GATILHO_INFO[g].label}
+                    <span className={`tabular-nums ${on ? "text-fg-2" : "text-fg-4"}`}>{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <Button variant="secondary" size="sm" className="w-full" onClick={addStep} disabled={busy}>
+              <Plus className="h-3.5 w-3.5" /> Nova mensagem{filter !== "todos" ? ` · ${GATILHO_INFO[filter].label}` : ""}
+            </Button>
           </div>
-          <Button variant="secondary" className="w-full" onClick={addStep} disabled={busy}>
-            + Nova mensagem{filter !== "todos" ? ` · ${GATILHO_INFO[filter].label}` : ""}
-          </Button>
-          <div className="max-h-[70vh] space-y-1.5 overflow-y-auto pr-1">
-            {visible.length === 0 ? <p className="text-sm text-fg-3">Nenhuma etapa aqui.</p> : null}
+          <div className="max-h-[calc(100vh-17rem)] overflow-y-auto px-3 py-2">
+            {visible.length === 0 ? <p className="py-8 text-center text-xs text-fg-3">Nenhuma etapa aqui.</p> : null}
             {visible.map((s, i) => {
               const prev = visible[i - 1];
               const m = s.midiaId ? mediaById.get(s.midiaId) : null;
+              const st = stats.get(s.id);
+              const ativo = s.id === selectedId;
+              const ultimoDoGrupo = visible[i + 1]?.gatilho !== s.gatilho;
               return (
                 <div key={s.id}>
-                  {filter === "todos" && prev?.gatilho !== s.gatilho ? (
-                    <div className="mb-1 mt-3 text-2xs font-semibold uppercase tracking-wide text-fg-3">
-                      {GATILHO_INFO[s.gatilho].label}
+                  {prev?.gatilho !== s.gatilho ? (
+                    <div className="mt-3 mb-1.5 flex items-center gap-2 px-1 first:mt-1">
+                      <span className="text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">{GATILHO_INFO[s.gatilho].label}</span>
+                      <span className="h-px flex-1 bg-line" />
                     </div>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => select(s)}
-                    className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
-                      s.id === selectedId ? "border-accent/60 bg-accent/10" : "border-line bg-white/5 hover:bg-white/10"
-                    } ${s.excluirAoPublicar ? "opacity-50 line-through" : ""}`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs text-fg-3">
-                      <span>{formatDelay(s.atrasoMinutos, s.gatilho)}</span>
-                      <span className="flex gap-1">
-                        {!s.publicado ? <span className="rounded bg-amber-400/20 px-1.5 text-amber-300">rascunho</span> : null}
-                        {s.alterado ? <span className="rounded bg-amber-400/20 px-1.5 text-amber-300">alterada</span> : null}
-                        {!s.ativo ? <span className="rounded bg-white/10 px-1.5">inativa</span> : null}
-                        {s.testeAB ? <span className="rounded bg-sky-400/20 px-1.5 text-sky-200">A/B</span> : null}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 truncate text-fg">{strip(s.texto) || "(sem texto)"}</div>
-                    <div className="mt-0.5 text-2xs text-fg-3">
-                      {[
-                        m ? `${m.tipo === "video" ? "🎬" : "🖼"} ${m.pasta}/${m.nome}` : s.midiaId ? "🖼 mídia" : "",
-                        s.audioUrl ? "🎵 áudio" : "",
-                        s.planos.length ? `🛒 ${s.planos.length} plano(s)` : "",
-                        s.botoes.length ? `${s.botoes.length} botão(ões)` : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                    {(() => {
-                      const st = stats.get(s.id);
-                      if (!st || !(st.leads || st.aguardando || st.pix || st.vendas)) return null;
-                      return (
-                        <div className="mt-1 flex flex-wrap gap-x-2 text-2xs text-fg-2" title="Últimos 30 dias">
-                          <span>👥 {st.leads} receberam</span>
-                          {st.aguardando ? <span>⏳ {st.aguardando} aguardando</span> : null}
-                          {st.pix ? <span className="text-sky-300">PIX {st.pix}</span> : null}
-                          {st.vendas ? <span className="text-accent">💰 {st.vendas}</span> : null}
-                          {st.bloqueios ? <span className="text-red-300">🚫 {st.bloqueios}</span> : null}
-                        </div>
-                      );
-                    })()}
-                  </button>
+                  <div className="relative pl-5">
+                    {/* trilho da linha do tempo */}
+                    {!ultimoDoGrupo ? <span className="absolute top-4 bottom-[-6px] left-[5px] w-px bg-line-strong" /> : null}
+                    <span
+                      className={`absolute top-[13px] left-0 h-[11px] w-[11px] rounded-full border-2 ${
+                        ativo
+                          ? "border-accent bg-accent"
+                          : !s.publicado || s.alterado
+                            ? "border-amber-300 bg-canvas"
+                            : !s.ativo
+                              ? "border-fg-4 bg-canvas"
+                              : "border-white/40 bg-canvas"
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void trocarEtapa(s)}
+                      className={`mb-1.5 w-full rounded-lg border px-3 py-2 text-left transition-colors ${
+                        ativo ? "border-accent/40 bg-accent/[0.06]" : "border-transparent hover:bg-white/[0.03]"
+                      } ${s.excluirAoPublicar ? "opacity-45 line-through" : ""} ${!s.ativo ? "opacity-60" : ""}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-2xs font-medium tabular-nums ${ativo ? "text-accent" : "text-fg-3"}`}>
+                          {formatDelay(s.atrasoMinutos, s.gatilho)}
+                        </span>
+                        <span className="flex gap-1">
+                          {!s.publicado ? <Badge tone="warning">rascunho</Badge> : s.alterado ? <Badge tone="warning">alterada</Badge> : null}
+                          {!s.ativo ? <Badge>inativa</Badge> : null}
+                          {s.testeAB ? <Badge tone="info">A/B</Badge> : null}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate text-sm text-fg">{strip(s.texto) || <span className="text-fg-4">(sem texto)</span>}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-2xs text-fg-4">
+                        {m || s.midiaId ? (
+                          <span className="inline-flex items-center gap-1">
+                            {m?.tipo === "video" ? <Film className="h-3 w-3" /> : <ImageIcon className="h-3 w-3" />}
+                            <span className="max-w-[120px] truncate">{m ? m.nome : "mídia"}</span>
+                          </span>
+                        ) : null}
+                        {s.audioUrl ? (
+                          <span className="inline-flex items-center gap-1">
+                            <Mic className="h-3 w-3" /> áudio
+                          </span>
+                        ) : null}
+                        {s.planos.length ? (
+                          <span className="inline-flex items-center gap-1">
+                            <ShoppingBag className="h-3 w-3" /> {s.planos.length}
+                          </span>
+                        ) : null}
+                        {s.botoes.length ? (
+                          <span className="inline-flex items-center gap-1">
+                            <MousePointerClick className="h-3 w-3" /> {s.botoes.length}
+                          </span>
+                        ) : null}
+                        {st && (st.leads || st.vendas) ? (
+                          <span className="ml-auto inline-flex items-center gap-2 tabular-nums" title="Últimos 30 dias">
+                            <span className="inline-flex items-center gap-0.5">
+                              <Users className="h-3 w-3" /> {st.leads}
+                            </span>
+                            {st.vendas ? <span className="text-accent">{st.vendas} venda(s)</span> : null}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
         </Card>
 
-        <Card className="space-y-4">
+        {/* ---------------- editor ---------------- */}
+        <div className="min-w-0 space-y-4">
           {!draft ? (
-            <p className="text-sm text-fg-3">Escolha uma etapa à esquerda ou crie uma nova.</p>
+            <Card>
+              <EmptyState
+                icon={<MessageSquareText className="h-4 w-4" />}
+                title="Escolha uma etapa"
+                description="Clique numa mensagem da linha do tempo para editar, ou crie uma nova."
+                action={
+                  <Button size="sm" variant="secondary" onClick={addStep} disabled={busy}>
+                    <Plus className="h-3.5 w-3.5" /> Nova mensagem
+                  </Button>
+                }
+              />
+            </Card>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-medium text-white">
-                  Etapa {draft.publicado ? "publicada" : "em rascunho"}
-                  {draft.alterado ? " · com alteração pendente" : ""}
-                </h3>
-                <label className="flex items-center gap-2 text-xs text-fg-2">
-                  <input type="checkbox" checked={draft.ativo} onChange={(e) => setDraft({ ...draft, ativo: e.target.checked })} />
-                  Ativa
-                </label>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-[1fr_120px_140px]">
-                <div>
-                  <Label>Gatilho</Label>
-                  <Select value={draft.gatilho} onChange={(e) => setDraft({ ...draft, gatilho: e.target.value as Gatilho })}>
-                    {GATILHOS.map((g) => (
-                      <option key={g} value={g}>
-                        {GATILHO_INFO[g].label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <Label>Atraso</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={delay.amount}
-                    onChange={(e) => setDelay({ ...delay, amount: Math.max(0, Number(e.target.value) || 0) })}
-                  />
-                </div>
-                <div>
-                  <Label>&nbsp;</Label>
-                  <Select value={delay.unit} onChange={(e) => setDelay({ ...delay, unit: e.target.value as Unit })}>
-                    {UNITS.map((u) => (
-                      <option key={u.v} value={u.v}>
-                        {u.label}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-              <p className="-mt-2 text-xs text-fg-3">
-                {GATILHO_INFO[draft.gatilho].ajuda} Resultado:{" "}
-                {formatDelay(Math.round(delay.amount * UNITS.find((u) => u.v === delay.unit)!.f), draft.gatilho)}. O bot manda no
-                máximo 1 etapa por minuto para cada pessoa.
-              </p>
-
-              <div>
-                <Label>Mensagem (HTML do Telegram)</Label>
-                <EmojiTextArea rows={5} value={draft.texto} onChange={(e) => setDraft({ ...draft, texto: e.target.value })} />
-              </div>
-
-              <div>
-                <Label>Mídia da Biblioteca</Label>
-                <Select value={draft.midiaId || ""} onChange={(e) => setDraft({ ...draft, midiaId: e.target.value || null })}>
-                  <option value="">Sem mídia</option>
-                  {draft.midiaId && !mediaById.has(draft.midiaId) ? <option value={draft.midiaId}>(mídia atual — não está pronta)</option> : null}
-                  {Object.entries(pastas).map(([pasta, items]) => (
-                    <optgroup key={pasta} label={`${pasta} (${items.length})`}>
-                      {items.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.ordem}. {m.nome} {m.tipo === "video" ? "· vídeo" : "· foto"}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </Select>
-                <p className="mt-1 text-xs text-fg-3">
-                  {data.midias.length} mídia(s) prontas neste bot.{" "}
-                  <a href="/library" target="_blank" className="text-accent hover:underline">
-                    Enviar mais na Biblioteca ↗
-                  </a>
-                </p>
-              </div>
-
-              <div>
-                <Label>Áudio depois da mensagem (opcional)</Label>
-                {draft.audioUrl ? (
-                  <div className="flex items-center gap-2">
-                    <audio controls src={draft.audioUrl} className="h-8 flex-1" />
-                    <Button variant="secondary" onClick={() => setDraft({ ...draft, audioUrl: null })}>
-                      Remover
-                    </Button>
+              <Card flush>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <h3 className="text-sm font-medium text-fg">{formatDelay(delayMin, draft.gatilho)}</h3>
+                    {draft.publicado ? (
+                      draft.alterado ? <Badge tone="warning">alteração pendente</Badge> : <Badge tone="success">publicada</Badge>
+                    ) : (
+                      <Badge tone="warning">rascunho</Badge>
+                    )}
                   </div>
-                ) : (
-                  <FileDrop
-                    compact
-                    label="Escolher áudio"
-                    accept="audio/*"
-                    disabled={busy}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void uploadAudio(f);
-                      e.target.value = "";
-                    }}
-                  />
-                )}
-              </div>
-
-              <div>
-                <Label>Produtos mostrados depois (planos)</Label>
-                <div className="flex flex-wrap gap-2">
-                  {data.plans.length === 0 ? <span className="text-xs text-fg-3">Nenhum plano neste bot.</span> : null}
-                  {data.plans.map((p) => {
-                    const on = draft.planos.includes(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() =>
-                          setDraft({ ...draft, planos: on ? draft.planos.filter((x) => x !== p.id) : [...draft.planos, p.id] })
-                        }
-                        className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2"} ${p.isActive ? "" : "opacity-50"}`}
-                      >
-                        {p.name} · {brl(p.priceCents)}
-                      </button>
-                    );
-                  })}
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
+                    <Switch checked={draft.ativo} onChange={(v) => setDraft({ ...draft, ativo: v })} />
+                    {draft.ativo ? "Ativa" : "Inativa"}
+                  </label>
                 </div>
-              </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label>Botões</Label>
-                  <button
-                    type="button"
-                    disabled={draft.botoes.length >= 8}
-                    className="text-xs text-accent hover:underline disabled:opacity-40"
-                    onClick={() => setDraft({ ...draft, botoes: [...draft.botoes, { tipo: "mostrar_planos", texto: "Ver planos" }] })}
-                  >
-                    + botão
-                  </button>
-                </div>
-                {draft.botoes.map((b, i) => {
-                  const set = (nb: Botao) => setDraft({ ...draft, botoes: draft.botoes.map((x, j) => (j === i ? nb : x)) });
-                  return (
-                    <div key={i} className="grid gap-2 sm:grid-cols-[150px_1fr_1fr_auto]">
-                      <Select
-                        value={b.tipo}
-                        onChange={(e) => {
-                          const t = e.target.value as Botao["tipo"];
-                          const texto = b.texto || "";
-                          set(
-                            t === "url"
-                              ? { tipo: "url", texto: texto || "Abrir", url: "" }
-                              : t === "plano"
-                                ? { tipo: "plano", planId: data.plans[0]?.id || "", texto }
-                                : { tipo: "mostrar_planos", texto },
-                          );
-                        }}
-                      >
-                        <option value="mostrar_planos">Ver planos</option>
-                        <option value="plano">Comprar plano</option>
-                        <option value="url">Link</option>
-                      </Select>
-                      <Input placeholder="Texto do botão" value={b.texto || ""} onChange={(e) => set({ ...b, texto: e.target.value } as Botao)} />
-                      {b.tipo === "url" ? (
-                        <Input placeholder="https://…" value={b.url} onChange={(e) => set({ ...b, url: e.target.value })} />
-                      ) : b.tipo === "plano" ? (
-                        <Select value={b.planId} onChange={(e) => set({ ...b, planId: e.target.value })}>
-                          {data.plans.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} · {brl(p.priceCents)}
+                <div className="space-y-5 p-5">
+                  <section>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_110px_130px]">
+                      <div>
+                        <Label>Gatilho</Label>
+                        <Select value={draft.gatilho} onChange={(e) => setDraft({ ...draft, gatilho: e.target.value as Gatilho })}>
+                          {GATILHOS.map((g) => (
+                            <option key={g} value={g}>
+                              {GATILHO_INFO[g].label}
                             </option>
                           ))}
                         </Select>
-                      ) : (
-                        <span />
-                      )}
-                      <button
-                        type="button"
-                        className="px-2 text-sm text-red-300 hover:text-red-200"
-                        onClick={() => setDraft({ ...draft, botoes: draft.botoes.filter((_, j) => j !== i) })}
-                      >
-                        ✕
-                      </button>
+                      </div>
+                      <div>
+                        <Label>Atraso</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          value={delay.amount}
+                          onChange={(e) => setDelay({ ...delay, amount: Math.max(0, Number(e.target.value) || 0) })}
+                        />
+                      </div>
+                      <div>
+                        <Label>Unidade</Label>
+                        <Select value={delay.unit} onChange={(e) => setDelay({ ...delay, unit: e.target.value as Unit })}>
+                          {UNITS.map((u) => (
+                            <option key={u.v} value={u.v}>
+                              {u.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                    <p className="mt-2 text-xs text-fg-3">
+                      {GATILHO_INFO[draft.gatilho].ajuda} O bot manda no máximo 1 etapa por minuto para cada pessoa.
+                    </p>
+                  </section>
 
-              <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
-                <div>
-                  <Label>Posição</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={draft.ordem}
-                    onChange={(e) => setDraft({ ...draft, ordem: Math.max(0, Number(e.target.value) || 0) })}
-                  />
+                  <section>
+                    <Label>Mensagem</Label>
+                    <EmojiTextArea rows={6} value={draft.texto} onChange={(e) => setDraft({ ...draft, texto: e.target.value })} />
+                    <p className="mt-1.5 text-2xs text-fg-4">
+                      HTML do Telegram (&lt;b&gt;, &lt;i&gt;, &lt;a href&gt;…). Variáveis: {"{nome}"}, {"{plano}"}, {"{valor}"}.
+                    </p>
+                  </section>
+
+                  <section className="grid gap-4 md:grid-cols-2">
+                    <div>
+                      <Label>Mídia da Biblioteca</Label>
+                      <Select value={draft.midiaId || ""} onChange={(e) => setDraft({ ...draft, midiaId: e.target.value || null })}>
+                        <option value="">Sem mídia</option>
+                        {draft.midiaId && !mediaById.has(draft.midiaId) ? (
+                          <option value={draft.midiaId}>(mídia atual — não está pronta)</option>
+                        ) : null}
+                        {Object.entries(pastas).map(([pasta, items]) => (
+                          <optgroup key={pasta} label={`${pasta} (${items.length})`}>
+                            {items.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.ordem}. {m.nome} {m.tipo === "video" ? "· vídeo" : "· foto"}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </Select>
+                      <p className="mt-1.5 text-2xs text-fg-4">
+                        {data.midias.length} prontas neste bot ·{" "}
+                        <Link href="/library" target="_blank" className="text-fg-3 underline-offset-2 hover:text-accent hover:underline">
+                          enviar mais ↗
+                        </Link>
+                      </p>
+                    </div>
+                    <div>
+                      <Label>Áudio depois da mensagem</Label>
+                      {draft.audioUrl ? (
+                        <div className="flex h-9 items-center gap-2">
+                          <audio controls src={draft.audioUrl} className="h-8 min-w-0 flex-1" />
+                          <Button size="sm" variant="ghost" onClick={() => setDraft({ ...draft, audioUrl: null })} aria-label="Remover áudio">
+                            <X className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <FileDrop
+                          compact
+                          label={busy ? "Enviando…" : "Escolher áudio"}
+                          hint="opcional"
+                          accept="audio/*"
+                          disabled={busy}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void uploadAudio(f);
+                            e.target.value = "";
+                          }}
+                        />
+                      )}
+                    </div>
+                  </section>
+
+                  <section>
+                    <Label>Planos mostrados depois</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {data.plans.length === 0 ? <span className="text-xs text-fg-3">Nenhum plano neste bot.</span> : null}
+                      {data.plans.map((p) => {
+                        const on = draft.planos.includes(p.id);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() =>
+                              setDraft({ ...draft, planos: on ? draft.planos.filter((x) => x !== p.id) : [...draft.planos, p.id] })
+                            }
+                            className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors ${
+                              on
+                                ? "border-accent/40 bg-accent/10 text-accent"
+                                : "border-line-strong text-fg-2 hover:border-white/20 hover:text-fg"
+                            } ${p.isActive ? "" : "opacity-50"}`}
+                          >
+                            {on ? <Check className="h-3 w-3" /> : null}
+                            {p.name}
+                            <span className={on ? "text-accent/70" : "text-fg-4"}>{brl(p.priceCents)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label>Botões</Label>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={draft.botoes.length >= 8}
+                        onClick={() => setDraft({ ...draft, botoes: [...draft.botoes, { tipo: "mostrar_planos", texto: "Ver planos" }] })}
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Botão
+                      </Button>
+                    </div>
+                    {draft.botoes.length === 0 ? <p className="text-xs text-fg-4">Nenhum botão.</p> : null}
+                    {draft.botoes.map((b, i) => {
+                      const set = (nb: Botao) => setDraft({ ...draft, botoes: draft.botoes.map((x, j) => (j === i ? nb : x)) });
+                      return (
+                        <div key={i} className="grid gap-2 rounded-lg border border-line bg-white/[0.015] p-2 sm:grid-cols-[140px_1fr_1fr_auto]">
+                          <Select
+                            value={b.tipo}
+                            onChange={(e) => {
+                              const t = e.target.value as Botao["tipo"];
+                              const texto = b.texto || "";
+                              set(
+                                t === "url"
+                                  ? { tipo: "url", texto: texto || "Abrir", url: "" }
+                                  : t === "plano"
+                                    ? { tipo: "plano", planId: data.plans[0]?.id || "", texto }
+                                    : { tipo: "mostrar_planos", texto },
+                              );
+                            }}
+                          >
+                            <option value="mostrar_planos">Ver planos</option>
+                            <option value="plano">Comprar plano</option>
+                            <option value="url">Link</option>
+                          </Select>
+                          <Input placeholder="Texto do botão" value={b.texto || ""} onChange={(e) => set({ ...b, texto: e.target.value } as Botao)} />
+                          {b.tipo === "url" ? (
+                            <Input placeholder="https://…" value={b.url} onChange={(e) => set({ ...b, url: e.target.value })} />
+                          ) : b.tipo === "plano" ? (
+                            <Select value={b.planId} onChange={(e) => set({ ...b, planId: e.target.value })}>
+                              {data.plans.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} · {brl(p.priceCents)}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <span className="hidden sm:block" />
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remover botão"
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-fg-4 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                            onClick={() => setDraft({ ...draft, botoes: draft.botoes.filter((_, j) => j !== i) })}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </section>
+
+                  <section className="flex items-end gap-3">
+                    <div className="w-24">
+                      <Label>Posição</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={draft.ordem}
+                        onChange={(e) => setDraft({ ...draft, ordem: Math.max(0, Number(e.target.value) || 0) })}
+                      />
+                    </div>
+                    <p className="pb-2 text-xs text-fg-4">Desempate entre etapas com o mesmo atraso (menor sai primeiro).</p>
+                  </section>
                 </div>
-                <p className="self-end pb-2 text-xs text-fg-3">Desempate entre etapas com o mesmo atraso (menor sai primeiro).</p>
-              </div>
 
-              <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-3">
-                {draft.excluirAoPublicar ? (
-                  <Button variant="secondary" onClick={() => removeStep(true)} disabled={busy}>
-                    Desfazer exclusão
-                  </Button>
-                ) : (
-                  <Button variant="danger" onClick={() => removeStep(false)} disabled={busy}>
-                    Excluir etapa
-                  </Button>
-                )}
-                <Button onClick={saveStep} disabled={busy}>
-                  {busy ? "Salvando…" : "Salvar etapa"}
-                </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-white/[0.015] px-5 py-3">
+                  {draft.excluirAoPublicar ? (
+                    <Button size="sm" variant="secondary" onClick={() => removeStep(true)} disabled={busy}>
+                      <Undo2 className="h-3.5 w-3.5" /> Desfazer exclusão
+                    </Button>
+                  ) : (
+                    <Button size="sm" variant="ghost" className="!text-red-300 hover:!bg-red-500/10" onClick={() => removeStep(false)} disabled={busy}>
+                      <Trash2 className="h-3.5 w-3.5" /> Excluir etapa
+                    </Button>
+                  )}
+                  <div className="flex items-center gap-3">
+                    <span className="hidden text-2xs text-fg-4 sm:inline">
+                      {sujo ? <span className="text-amber-300">● alterações não salvas</span> : "Ctrl+S salva"}
+                    </span>
+                    <Button size="sm" onClick={saveStep} loading={busy} disabled={!sujo && !busy}>
+                      Salvar etapa
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+
+              {/* prévia em telas médias (abaixo do editor) */}
+              <div className="2xl:hidden">
+                <PreviewBloco
+                  botName={data.bot.name}
+                  draft={draft}
+                  midia={midiaPreview}
+                  planos={planosPreview}
+                />
               </div>
 
               {draft.publicado && !draft.excluirAoPublicar ? (
@@ -626,8 +773,63 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
               ) : null}
             </>
           )}
-        </Card>
+        </div>
+
+        {/* ---------------- prévia (telas largas) ---------------- */}
+        <div className="hidden 2xl:sticky 2xl:top-[7.5rem] 2xl:block">
+          {draft ? (
+            <PreviewBloco botName={data.bot.name} draft={draft} midia={midiaPreview} planos={planosPreview} />
+          ) : (
+            <TelegramPreview botName={data.bot.name} texto="" vazio="Escolha uma etapa para ver a prévia." />
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+function PreviewBloco({
+  botName,
+  draft,
+  midia,
+  planos,
+}: {
+  botName: string;
+  draft: Step;
+  midia: { tipo: string; nome: string } | null;
+  planos: { nome: string; preco: string }[];
+}) {
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between px-1">
+        <span className="text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">Prévia no Telegram</span>
+        <span className="text-2xs text-fg-4">{"{nome}"} → amor</span>
+      </div>
+      <TelegramPreview
+        botName={botName}
+        texto={draft.texto}
+        midia={midia}
+        audio={!!draft.audioUrl}
+        botoes={draft.botoes.map((b) => ({ texto: b.texto || (b.tipo === "mostrar_planos" ? "Ver planos" : "Botão"), tipo: b.tipo }))}
+        planos={planos}
+      />
+    </div>
+  );
+}
+
+/** Interruptor liga/desliga. */
+function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative h-5 w-9 rounded-full transition-colors ${checked ? "bg-accent" : "bg-white/15"}`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : ""}`}
+      />
+    </button>
   );
 }

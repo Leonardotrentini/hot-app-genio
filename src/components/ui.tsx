@@ -1,4 +1,5 @@
 import { forwardRef, ReactNode } from "react";
+import { rotulo, type Dominio } from "@/lib/labels";
 
 /* ------------------------------------------------------------------ */
 /* Superfícies                                                         */
@@ -231,18 +232,8 @@ export function Badge({
   );
 }
 
-const ORDER_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
-  paid: { label: "Pago", tone: "success" },
-  pending: { label: "Pendente", tone: "warning" },
-  expired: { label: "Expirado", tone: "neutral" },
-  canceled: { label: "Cancelado", tone: "danger" },
-  cancelled: { label: "Cancelado", tone: "danger" },
-  refunded: { label: "Estornado", tone: "info" },
-  failed: { label: "Falhou", tone: "danger" },
-};
-
-export function StatusBadge({ status }: { status: string }) {
-  const s = ORDER_STATUS[status] ?? { label: status, tone: "neutral" as const };
+export function StatusBadge({ status, dominio = "pedido" }: { status: string; dominio?: Dominio }) {
+  const s = rotulo(dominio, status);
   return (
     <Badge tone={s.tone} dot>
       {s.label}

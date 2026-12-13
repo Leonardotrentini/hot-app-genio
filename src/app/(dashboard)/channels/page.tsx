@@ -12,6 +12,7 @@ import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
 import { ActionMenu } from "@/components/overlays";
 import { Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
+import { texto } from "@/lib/labels";
 
 type Bot = { id: string; name: string; username: string | null };
 type Channel = {
@@ -63,8 +64,92 @@ type PostRow = {
   error?: string | null;
   channelId: string;
   channel?: { id: string; title: string };
+  mediaUrl?: string | null;
+  midias?: PostMedia[];
   podeApagarNoCanal?: boolean;
 };
+
+type PostMedia = {
+  id: string;
+  nomeArquivo: string;
+  pasta: string;
+  tipo: string;
+  duracaoSeg?: number | null;
+  parte?: number | null;
+  partes?: number | null;
+  status?: string;
+};
+
+function fmtDur(s?: number | null) {
+  if (!s) return "";
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Nome do arquivo + prévia sob demanda (só baixa quando clica, para não puxar 70 vídeos de uma vez). */
+function PostMediaPreview({ p }: { p: PostRow }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const midias = p.midias || [];
+  const urlItem = !midias.length && p.mediaUrl ? p.mediaUrl : null;
+  if (!midias.length && !urlItem) return null;
+
+  async function onError(id: string) {
+    // descobre o motivo sem baixar o arquivo de novo: erro vem em JSON, senão é formato que o navegador não toca
+    const ac = new AbortController();
+    const r = await fetch(`/api/media/${id}/preview`, { signal: ac.signal }).catch(() => null);
+    let msg = "Não deu para carregar a prévia";
+    if (r && (r.headers.get("content-type") || "").includes("json")) {
+      msg = (await r.json().catch(() => null))?.error || msg;
+    } else if (r?.ok) {
+      msg = "O navegador não consegue mostrar esse formato";
+    }
+    ac.abort();
+    setFailed((f) => ({ ...f, [id]: msg }));
+  }
+
+  return (
+    <div className="mt-2 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-3">
+        {midias.map((m) => (
+          <span key={m.id} className="min-w-0 truncate" title={[m.pasta, m.nomeArquivo].filter(Boolean).join(" / ")}>
+            {m.tipo === "video" ? "🎬" : m.tipo === "photo" ? "🖼" : "📄"} {m.pasta ? <span className="text-fg-3/70">{m.pasta} / </span> : null}
+            <span className="text-fg-2">{m.nomeArquivo}</span>
+            {m.partes && m.partes > 1 ? ` (parte ${m.parte}/${m.partes})` : ""}
+            {m.duracaoSeg ? ` · ${fmtDur(m.duracaoSeg)}` : ""}
+          </span>
+        ))}
+        {urlItem ? <span className="min-w-0 truncate text-fg-2" title={urlItem}>🔗 {urlItem.split("/").pop()?.split("?")[0] || urlItem}</span> : null}
+        <button type="button" className="shrink-0 text-accent hover:underline" onClick={() => setOpen((v) => !v)}>
+          {open ? "Esconder prévia" : "Ver prévia"}
+        </button>
+      </div>
+      {open ? (
+        <div className="flex flex-wrap gap-2">
+          {midias.map((m) => {
+            const src = `/api/media/${m.id}/preview`;
+            if (failed[m.id]) return <p key={m.id} className="text-xs text-amber-300">{m.nomeArquivo}: {failed[m.id]}</p>;
+            if (m.tipo === "photo")
+              return <img key={m.id} src={src} alt={m.nomeArquivo} className="max-h-64 max-w-full rounded-lg border border-white/10" onError={() => onError(m.id)} />;
+            if (m.tipo === "video")
+              return (
+                <video key={m.id} src={src} controls preload="metadata" className="max-h-72 max-w-full rounded-lg border border-white/10" onError={() => onError(m.id)} />
+              );
+            return <p key={m.id} className="text-xs text-fg-3">Documento — sem prévia</p>;
+          })}
+          {urlItem ? (
+            p.mediaType === "video" ? (
+              <video src={urlItem} controls preload="metadata" className="max-h-72 max-w-full rounded-lg border border-white/10" />
+            ) : p.mediaType === "photo" ? (
+              <img src={urlItem} alt="" className="max-h-64 max-w-full rounded-lg border border-white/10" />
+            ) : (
+              <a href={urlItem} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">Abrir arquivo</a>
+            )
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export default function ChannelsPage() {
   const [bots, setBots] = useState<Bot[]>([]);
@@ -378,7 +463,7 @@ export default function ChannelsPage() {
                   <div>
                     <div className="font-medium text-white">{ch.title}</div>
                     <div className="text-sm text-fg-3">
-                      {ch.type} · {pending ? "Chat ID pendente" : ch.chatId} · bot {ch.bot.name}
+                      {texto("chat", ch.type)} · {pending ? "Chat ID pendente" : ch.chatId} · bot {ch.bot.name}
                     </div>
                     {ch.inviteLink ? (
                       <a
@@ -974,12 +1059,17 @@ function PostHistory({
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
                   <span className={`rounded px-1.5 py-0.5 ${st.cls}`}>{st.label}</span>
-                  <span>{MEDIA_LABEL[p.mediaType] || p.mediaType}</span>
+                  <span>
+                    {p.mediaType === "library"
+                      ? MEDIA_LABEL[p.midias?.length === 1 ? p.midias[0].tipo : p.midias && p.midias.length > 1 ? "album" : "none"] || "biblioteca"
+                      : MEDIA_LABEL[p.mediaType] || p.mediaType}
+                  </span>
                   {at ? <span>· {new Date(at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span> : null}
                 </div>
                 <div className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-fg-2">
                   {p.message.replace(/<[^>]+>/g, "") || "(só mídia)"}
                 </div>
+                <PostMediaPreview p={p} />
                 {p.error ? <div className="mt-1 text-xs text-red-300">{p.error}</div> : null}
               </div>
             </div>

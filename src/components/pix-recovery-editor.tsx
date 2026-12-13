@@ -45,7 +45,7 @@ export function PixRecoveryEditor({
   botId: string;
   botName: string;
   otherBots: { id: string; name: string }[];
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const [config, setConfig] = useState<Config | null>(null);
   const [saved, setSaved] = useState(true);
@@ -174,8 +174,8 @@ export function PixRecoveryEditor({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-white">Recuperação de PIX · {botName}</h2>
-          <p className="text-sm text-fg-3">
+          {onClose ? <h2 className="text-lg font-semibold text-white">Recuperação de PIX · {botName}</h2> : null}
+          <p className="text-sm text-fg-2">
             Começa quando alguém gera um PIX e não paga. Para sozinha se a pessoa pagar ou gerar outro PIX.
             {!saved ? " (usando o padrão — salve para personalizar)" : ""}
           </p>
@@ -199,16 +199,18 @@ export function PixRecoveryEditor({
               ))}
             </Select>
           ) : null}
-          <Button variant="secondary" onClick={onClose}>
-            Fechar
-          </Button>
+          {onClose ? (
+            <Button variant="secondary" onClick={onClose}>
+              Fechar
+            </Button>
+          ) : null}
           <Button onClick={() => void save()} disabled={saving}>
             {saving ? "Salvando..." : "Salvar"}
           </Button>
         </div>
       </div>
 
-      {msg ? <p className="text-sm text-accent">{msg}</p> : null}
+      {msg ? <p className={`text-sm ${msg.startsWith("Recuperação salva") ? "text-accent" : "text-red-300"}`}>{msg}</p> : null}
 
       <p className="text-xs text-fg-3">
         O PIX vale 30 min. Etapas “após gerar o PIX” só saem enquanto ele não venceu. Variáveis: {"{valor}"},{" "}

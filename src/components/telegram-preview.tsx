@@ -1,0 +1,191 @@
+"use client";
+
+/** Prévia de uma mensagem do bot como ela aparece no Telegram (tema escuro do app). */
+import { Fragment, type ReactNode } from "react";
+import { Film, ImageIcon, Mic, ShoppingBag } from "lucide-react";
+
+const TAGS_OK = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre", "a", "tg-spoiler", "blockquote"]);
+
+/** Converte o HTML do Telegram em nós React seguros (só as tags que o Telegram aceita). */
+function renderHtml(html: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  const stack: { tag: string; href?: string; children: ReactNode[] }[] = [{ tag: "root", children: out }];
+  const re = /<\/?([a-z-]+)([^>]*)>|([^<]+)|(<)/gi;
+  let m: RegExpExecArray | null;
+  let k = 0;
+  const decode = (t: string) =>
+    t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+
+  while ((m = re.exec(html))) {
+    const topo = stack[stack.length - 1];
+    if (m[3] !== undefined || m[4] !== undefined) {
+      topo.children.push(decode(m[3] ?? m[4]));
+      continue;
+    }
+    const tag = m[1].toLowerCase();
+    if (!TAGS_OK.has(tag)) continue;
+    if (m[0].startsWith("</")) {
+      const i = stack.map((s) => s.tag).lastIndexOf(tag);
+      if (i <= 0) continue;
+      while (stack.length > i) {
+        const fechado = stack.pop()!;
+        stack[stack.length - 1].children.push(elemento(fechado, k++));
+      }
+    } else {
+      const href = /href\s*=\s*"([^"]*)"/i.exec(m[2])?.[1];
+      stack.push({ tag, href, children: [] });
+    }
+  }
+  while (stack.length > 1) {
+    const aberto = stack.pop()!;
+    stack[stack.length - 1].children.push(elemento(aberto, k++));
+  }
+  return out;
+}
+
+function elemento(n: { tag: string; href?: string; children: ReactNode[] }, key: number): ReactNode {
+  const c = n.children.map((x, i) => <Fragment key={i}>{x}</Fragment>);
+  switch (n.tag) {
+    case "b":
+    case "strong":
+      return <strong key={key} className="font-semibold">{c}</strong>;
+    case "i":
+    case "em":
+      return <em key={key}>{c}</em>;
+    case "u":
+    case "ins":
+      return <u key={key}>{c}</u>;
+    case "s":
+    case "strike":
+    case "del":
+      return <s key={key}>{c}</s>;
+    case "code":
+      return <code key={key} className="rounded bg-black/30 px-1 font-mono text-[0.9em]">{c}</code>;
+    case "pre":
+      return <pre key={key} className="my-1 overflow-x-auto rounded bg-black/30 p-2 font-mono text-[0.9em]">{c}</pre>;
+    case "a":
+      return (
+        <span key={key} className="text-[#6ab3f3] underline-offset-2 hover:underline" title={n.href}>
+          {c}
+        </span>
+      );
+    case "tg-spoiler":
+      return <span key={key} className="rounded bg-white/25 text-transparent select-none">{c}</span>;
+    case "blockquote":
+      return (
+        <span key={key} className="my-1 block border-l-[3px] border-[#6ab3f3] pl-2">
+          {c}
+        </span>
+      );
+    default:
+      return <Fragment key={key}>{c}</Fragment>;
+  }
+}
+
+export type PreviewButton = { texto: string; tipo?: "url" | "plano" | "mostrar_planos" };
+
+export function TelegramPreview({
+  botName,
+  texto,
+  midia,
+  audio,
+  botoes = [],
+  planos = [],
+  hora = "12:00",
+  vazio = "Escreva a mensagem para ver a prévia.",
+}: {
+  botName: string;
+  texto: string;
+  midia?: { tipo: string; nome: string } | null;
+  audio?: boolean;
+  botoes?: PreviewButton[];
+  /** planos mostrados depois da mensagem (botões de compra) */
+  planos?: { nome: string; preco: string }[];
+  hora?: string;
+  vazio?: string;
+}) {
+  const textoFinal = texto.replace(/\{nome\}/g, "amor").replace(/\{plano\}/g, "VIP").replace(/\{valor\}/g, "R$ 19,90");
+  const iniciais = botName.replace(/[^\p{L}\p{N} ]/gu, "").trim().slice(0, 1).toUpperCase() || "B";
+  const temConteudo = textoFinal.trim() || midia || audio || botoes.length || planos.length;
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-line-strong bg-[#0e1621] shadow-[var(--shadow-card)]">
+      {/* barra do chat */}
+      <div className="flex items-center gap-2.5 border-b border-black/30 bg-[#17212b] px-3.5 py-2.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#e17076] to-[#c2477f] text-sm font-semibold text-white">
+          {iniciais}
+        </span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-medium text-white">{botName}</div>
+          <div className="text-2xs text-[#6d7f8f]">bot</div>
+        </div>
+      </div>
+
+      <div
+        className="min-h-[260px] space-y-1.5 px-3 py-4"
+        style={{
+          backgroundImage:
+            "radial-gradient(circle at 20% 20%, rgb(255 255 255 / 0.025) 0 1px, transparent 1px), radial-gradient(circle at 70% 60%, rgb(255 255 255 / 0.02) 0 1px, transparent 1px)",
+          backgroundSize: "28px 28px, 36px 36px",
+        }}
+      >
+        {!temConteudo ? (
+          <p className="pt-24 text-center text-xs text-[#6d7f8f]">{vazio}</p>
+        ) : (
+          <div className="max-w-[88%]">
+            <div className="overflow-hidden rounded-2xl rounded-bl-md bg-[#182533] text-[13.5px] leading-[1.4] text-[#e9edf0]">
+              {midia ? (
+                <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f]">
+                  {midia.tipo === "video" ? <Film className="h-7 w-7" strokeWidth={1.5} /> : <ImageIcon className="h-7 w-7" strokeWidth={1.5} />}
+                  <span className="max-w-[90%] truncate text-2xs">{midia.nome}</span>
+                </div>
+              ) : null}
+              {textoFinal.trim() ? (
+                <div className="px-3 pt-2 pb-1 break-words whitespace-pre-wrap">{renderHtml(textoFinal)}</div>
+              ) : null}
+              <div className="px-3 pb-1.5 text-right text-[10.5px] text-[#6d7f8f]">{hora}</div>
+            </div>
+            {botoes.length ? (
+              <div className="mt-1 grid gap-1">
+                {botoes.map((b, i) => (
+                  <div
+                    key={i}
+                    className="rounded-lg bg-[#182533]/80 px-3 py-2 text-center text-[13px] font-medium text-white backdrop-blur"
+                  >
+                    {b.texto || "Botão"}
+                    {b.tipo === "url" ? <span className="ml-1 text-[#6d7f8f]">↗</span> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        )}
+
+        {audio ? (
+          <div className="flex max-w-[70%] items-center gap-2.5 rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#5288c1] text-white">
+              <Mic className="h-4 w-4" />
+            </span>
+            <span className="h-1 flex-1 rounded-full bg-[#6d7f8f]/50" />
+            <span className="text-2xs text-[#6d7f8f]">0:12</span>
+          </div>
+        ) : null}
+
+        {planos.length ? (
+          <div className="max-w-[88%] pt-1">
+            <div className="rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2 text-[13.5px] text-[#e9edf0]">Escolha um plano 👇</div>
+            <div className="mt-1 grid gap-1">
+              {planos.map((p, i) => (
+                <div key={i} className="flex items-center justify-center gap-1.5 rounded-lg bg-[#182533]/80 px-3 py-2 text-[13px] font-medium text-white">
+                  <ShoppingBag className="h-3.5 w-3.5 text-[#6d7f8f]" />
+                  <span className="truncate">{p.nome}</span>
+                  <span className="text-[#6d7f8f]">· {p.preco}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

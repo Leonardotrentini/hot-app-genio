@@ -82,7 +82,7 @@ export default function AutomationsPage() {
                   {a.bot.username ? ` (@${a.bot.username})` : ""}
                 </div>
                 <div className="mt-1 text-xs text-fg-3">
-                  Trigger: {a.triggerType}
+                  Gatilho: {a.triggerType === "start" ? "/start" : a.triggerType}
                   {a.syntrexId ? ` · Syntrex #${a.syntrexId}` : ""}
                   {` · exec ${a.executions}`}
                 </div>
