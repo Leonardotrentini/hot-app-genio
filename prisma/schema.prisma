@@ -84,16 +84,6 @@ model Modelo {
   cor       String   @default("#9dff14")
   notas     String?
   ativo     Boolean  @default(true)
-  /// avisos/relatórios no Telegram: chat (privado do dono) e bot que envia
-  avisoChatId       String?
-  avisoBotId        String?
-  /// código de uso único para vincular o chat (/avisos CODIGO)
-  avisoCodigo       String?
-  avisoCodigoExpira DateTime?
-  /// { alertas, relatorio: off|diario|semanal, hora, diaSemana }
-  avisosJson        String?
-  /// { enviados: { chave: iso }, ultimaVerificacao, ultimoRelatorio }
-  avisosEstadoJson  String?
   bots      Bot[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

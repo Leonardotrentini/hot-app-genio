@@ -490,13 +490,6 @@ export async function handleBotUpdate(botId: string, update: any) {
       mediaType: msg.photo ? "photo" : msg.video ? "video" : undefined,
     });
 
-    if (msg.text && /^\/avisos\b/i.test(msg.text)) {
-      const { vincularAvisos } = await import("./avisos");
-      const resposta = await vincularAvisos(botId, chatId, msg.text).catch(() => "Não consegui vincular agora. Tente de novo em instantes.");
-      if (resposta) await tg.api.sendMessage(chatId, resposta).catch(() => undefined);
-      return;
-    }
-
     if (msg.text?.startsWith("/start")) {
       await registrarStart({ botId, telegramUserId: String(chatId), text: msg.text });
       const { startBotFlow } = await import("./flow-runtime");

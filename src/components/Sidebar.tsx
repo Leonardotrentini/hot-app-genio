@@ -11,6 +11,7 @@ const groups = [
     links: [
       { href: "/", label: "Dashboard" },
       { href: "/modelos", label: "Modelos" },
+      { href: "/relatorio", label: "Relatório" },
       { href: "/statistics", label: "Estatísticas" },
       { href: "/fluxo-insights", label: "Insights do fluxo" },
       { href: "/channels/insights", label: "Insights de canais" },

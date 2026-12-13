@@ -21,7 +21,7 @@ import { insightsFluxo, resolverPeriodo } from "@/lib/flow-insights";
 import { atribuirBots, botWhere, criarModelo, listarModelos, SEM_MODELO, visaoGeral } from "@/lib/modelos";
 import { copiarMidias, descreverUso, listarAcervo } from "@/lib/media/acervo";
 import { insightsCanais } from "@/lib/channel-insights";
-import { calcularAlertas, configurarAvisos, enviarAviso, gerarCodigoAvisos, lerConfig, montarRelatorio, situacaoAvisos } from "@/lib/avisos";
+import { relatorio } from "@/lib/relatorio";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
@@ -970,42 +970,24 @@ export const tools: McpTool[] = [
   }),
 
   tool({
-    name: "avisos_modelo",
+    name: "relatorio",
     description:
-      "Avisos e relatório no Telegram de uma modelo. acao: ver (situação), configurar (alertas on/off, relatorio off|diario|semanal, hora 0–23 de " +
-      "Brasília, diaSemana 0=domingo), gerar_codigo (código para o dono mandar /avisos CODIGO a um bot da modelo e vincular o chat), " +
-      "alertas_agora (lista os alertas atuais sem enviar).",
+      "Relatório sob demanda de uma modelo (ou bot): vendas/PIX/leads do período com o período anterior, etapas que mais venderam, " +
+      "melhores posts, resumo dos canais, sacadas e alertas do momento (cofre quebrado, canal sem post nas próximas 24 h, post com falha, " +
+      "queda no pagamento do PIX, muitos bloqueios, bots sem /start). Nada é enviado; é o mesmo conteúdo da página Relatório do painel.",
     input: z.object({
-      modeloId: id,
-      acao: z.enum(["ver", "configurar", "gerar_codigo", "alertas_agora"]).default("ver"),
-      alertas: z.boolean().optional(),
-      relatorio: z.enum(["off", "diario", "semanal"]).optional(),
-      hora: z.number().int().min(0).max(23).optional(),
-      diaSemana: z.number().int().min(0).max(6).optional(),
+      modeloId: z.string().optional(),
+      botId: id.optional(),
+      dias: z.number().int().min(1).max(366).default(7),
+      desde: z.string().optional().describe("YYYY-MM-DD (Brasília); com ate, substitui dias"),
+      ate: z.string().optional(),
     }),
-    annotations: { readOnlyHint: false },
-    run: async ({ modeloId, acao, alertas, relatorio, hora, diaSemana }) => {
-      if (acao === "configurar") return configurarAvisos(modeloId, { alertas, relatorio, hora, diaSemana });
-      if (acao === "gerar_codigo") return gerarCodigoAvisos(modeloId);
-      if (acao === "alertas_agora") return { alertas: (await calcularAlertas(modeloId)).map((a) => a.texto.replace(/<[^>]+>/g, "")) };
-      return situacaoAvisos(modeloId);
-    },
-  }),
-
-  tool({
-    name: "enviar_relatorio",
-    description:
-      "Monta o relatório da modelo (receita, PIX, leads, etapa que mais vendeu, melhor post, sacadas). Sem confirmar só mostra o texto; " +
-      "com confirmar: true envia ao chat de avisos vinculado.",
-    input: z.object({ modeloId: id, dias: z.number().int().min(1).max(90).optional(), confirmar: z.boolean().default(false) }),
-    annotations: { openWorldHint: true },
-    run: async ({ modeloId, dias, confirmar }) => {
-      const m = await prisma.modelo.findUnique({ where: { id: modeloId } });
-      if (!m) throw new Error("Modelo não encontrada");
-      const texto = await montarRelatorio(m, dias ?? (lerConfig(m).relatorio === "diario" ? 1 : 7));
-      if (!confirmar) return { previa: texto.replace(/<[^>]+>/g, ""), confirmar: "Nada foi enviado. Chame com confirmar: true para mandar ao Telegram." };
-      await enviarAviso(m, texto);
-      return { enviado: true };
+    annotations: { readOnlyHint: true },
+    run: async ({ modeloId, botId, dias, desde, ate }) => {
+      const botIds = botId
+        ? [botId]
+        : (await prisma.bot.findMany({ where: botWhere(modeloId ?? null), select: { id: true } })).map((b) => b.id);
+      return relatorio({ botIds, periodo: resolverPeriodo({ dias, desde, ate }) });
     },
   }),
 

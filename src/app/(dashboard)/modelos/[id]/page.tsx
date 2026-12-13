@@ -5,7 +5,6 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, Card, PageHeader, Select, Stat } from "@/components/ui";
 import { salvarModeloCookie } from "@/components/modelo-cookie";
-import { AvisosModelo } from "@/components/avisos-modelo";
 
 type Visao = {
   modelo: { id: string; nome: string; cor: string; notas: string | null };
@@ -162,9 +161,6 @@ export default function ModeloPage() {
           );
         })}
       </div>
-
-      <h2 className="mb-3 mt-8 text-lg font-semibold text-white">Avisos</h2>
-      <AvisosModelo modeloId={id} />
 
       <h2 className="mb-3 mt-8 text-lg font-semibold text-white">Canais</h2>
       <Card>
