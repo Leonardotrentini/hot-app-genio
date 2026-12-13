@@ -64,18 +64,20 @@ const patchSchema = z
     message: z.string().max(4096).optional(),
     /** horário de Brasília "YYYY-MM-DDTHH:mm" */
     scheduledAt: z.string().min(1).optional(),
+    /** canal de destino */
+    channelId: z.string().min(1).optional(),
   })
-  .refine((v) => v.message !== undefined || v.scheduledAt !== undefined);
+  .refine((v) => v.message !== undefined || v.scheduledAt !== undefined || v.channelId !== undefined);
 
-/** Edita texto e/ou horário de um post que ainda não saiu (agendado ou rascunho). */
+/** Edita texto, horário e/ou canal de um post que ainda não saiu (agendado ou rascunho). */
 export async function PATCH(req: Request) {
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Nada para alterar" }, { status: 400 });
-  const { id, message, scheduledAt } = parsed.data;
+  const { id, message, scheduledAt, channelId } = parsed.data;
 
   const post = await prisma.channelPost.findFirst({
     where: { id, ...viaBot(modeloDaReq(req)) },
-    select: { status: true, mediaType: true, mediaUrl: true, mediaIdsJson: true },
+    select: { status: true, mediaType: true, mediaUrl: true, mediaIdsJson: true, botId: true, channelId: true, scheduledAt: true },
   });
   if (!post) return NextResponse.json({ error: "Post não encontrado" }, { status: 404 });
   if (post.status !== "scheduled" && post.status !== "draft") {
@@ -95,15 +97,43 @@ export async function PATCH(req: Request) {
     }
   }
 
+  let destino: { id: string; botId: string } | undefined;
+  let avisos: string[] = [];
+  if (channelId !== undefined && channelId !== post.channelId) {
+    const canal = await prisma.channel.findFirst({
+      where: { id: channelId, ...viaBot(modeloDaReq(req)) },
+      select: { id: true, botId: true, chatId: true },
+    });
+    if (!canal) return NextResponse.json({ error: "Canal não encontrado" }, { status: 404 });
+    if (canal.chatId.startsWith("pending:")) {
+      return NextResponse.json({ error: "Esse canal ainda não foi vinculado: envie /vincular nele primeiro" }, { status: 400 });
+    }
+    // o file_id do Telegram só vale no bot que importou a mídia
+    if (canal.botId !== post.botId && post.mediaIdsJson !== "[]") {
+      return NextResponse.json({ error: "A mídia deste post é da biblioteca de outro bot: escolha um canal do mesmo bot" }, { status: 400 });
+    }
+    destino = { id: canal.id, botId: canal.botId };
+    if (post.mediaIdsJson !== "[]") {
+      avisos = await avisosRepeticao(canal.id, [
+        { mediaIds: JSON.parse(post.mediaIdsJson) as string[], quando: quando ?? post.scheduledAt },
+      ]).catch(() => []);
+    }
+  }
+
   // só grava se continua agendado (o envio troca para "processing" antes de mandar)
   const res = await prisma.channelPost.updateMany({
     where: { id, status: { in: ["scheduled", "draft"] } },
-    data: { ...(message !== undefined ? { message } : {}), ...(quando ? { scheduledAt: quando } : {}) },
+    data: {
+      ...(message !== undefined ? { message } : {}),
+      ...(quando ? { scheduledAt: quando } : {}),
+      // o post sai pelo bot do canal: os dois mudam juntos
+      ...(destino ? { channelId: destino.id, botId: destino.botId } : {}),
+    },
   });
   if (res.count === 0) {
     return NextResponse.json({ error: "Esse post começou a ser enviado agora: não dá mais para editar" }, { status: 409 });
   }
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, ...(avisos.length ? { avisos } : {}) });
 }
 
 const postItemSchema = z.object({

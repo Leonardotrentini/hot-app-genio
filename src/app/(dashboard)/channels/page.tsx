@@ -21,6 +21,7 @@ type Channel = {
   chatId: string;
   type: string;
   inviteLink?: string | null;
+  isVault?: boolean;
   bot: Bot & { id: string };
   _count: { memberships: number };
 };
@@ -62,6 +63,7 @@ type PostRow = {
   scheduledAt: string | null;
   sentAt: string | null;
   error?: string | null;
+  botId: string;
   channelId: string;
   channel?: { id: string; title: string };
   mediaUrl?: string | null;
@@ -870,7 +872,7 @@ export default function ChannelsPage() {
 
         <PostHistory
           posts={posts}
-          channels={channels.map((c) => ({ id: c.id, title: c.title }))}
+          channels={channels}
           onChanged={() => void load()}
         />
       </div>
@@ -901,7 +903,7 @@ function PostHistory({
   onChanged,
 }: {
   posts: PostRow[];
-  channels: Array<{ id: string; title: string }>;
+  channels: Channel[];
   onChanged: () => void;
 }) {
   const [channelId, setChannelId] = useState("todos");
@@ -1091,6 +1093,7 @@ function PostHistory({
       })}
       <EditPostSheet
         post={editing}
+        channels={channels}
         onClose={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);
@@ -1171,8 +1174,19 @@ function toSaoPauloInput(iso: string | null) {
   return `${g("year")}-${g("month")}-${g("day")}T${g("hour")}:${g("minute")}`;
 }
 
-/** Painel lateral para editar texto e horário de um post agendado. */
-function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClose: () => void; onSaved: () => void }) {
+/** Painel lateral para editar canal, texto e horário de um post agendado. */
+function EditPostSheet({
+  post,
+  channels,
+  onClose,
+  onSaved,
+}: {
+  post: PostRow | null;
+  channels: Channel[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [channelId, setChannelId] = useState("");
   const [message, setMessage] = useState("");
   const [when, setWhen] = useState("");
   const [saving, setSaving] = useState(false);
@@ -1182,11 +1196,27 @@ function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClo
   // carrega os valores do post ao abrir (sem efeito: compara o id durante a renderização)
   if (post && post.id !== loadedId) {
     setLoadedId(post.id);
+    setChannelId(post.channelId);
     setMessage(post.message);
     setWhen(toSaoPauloInput(post.scheduledAt));
     setErr(null);
   }
   if (!post && loadedId) setLoadedId(null);
+
+  // mídia da biblioteca só funciona no bot que a importou
+  const usaBiblioteca = Boolean(post?.midias?.length);
+  const destinos = post
+    ? channels.filter(
+        (c) =>
+          c.id !== post.channelId &&
+          !c.chatId.startsWith("pending:") &&
+          !c.isVault &&
+          (!usaBiblioteca || c.bot.id === post.botId),
+      )
+    : [];
+  const canalAtual = channels.find((c) => c.id === post?.channelId);
+  const canalNovo = destinos.find((c) => c.id === channelId);
+  const trocaDeBot = Boolean(post && canalNovo && canalNovo.bot.id !== post.botId);
 
   async function save() {
     if (!post) return;
@@ -1196,6 +1226,7 @@ function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClo
       const body: Record<string, string> = { id: post.id };
       if (message !== post.message) body.message = message;
       if (when && when !== toSaoPauloInput(post.scheduledAt)) body.scheduledAt = when;
+      if (channelId !== post.channelId) body.channelId = channelId;
       if (Object.keys(body).length === 1) {
         onClose();
         return;
@@ -1210,7 +1241,8 @@ function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClo
         setErr(d.error || "Falha ao salvar");
         return;
       }
-      toast.success("Post atualizado", { descricao: post.channel?.title });
+      toast.success("Post atualizado", { descricao: canalNovo?.title || post.channel?.title });
+      if (d.avisos?.length) toast.info("Mídia repetida neste canal", { descricao: d.avisos.join(" "), duracao: 9000 });
       onSaved();
     } finally {
       setSaving(false);
@@ -1222,7 +1254,7 @@ function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClo
       open={Boolean(post)}
       onClose={onClose}
       title="Editar post agendado"
-      description={post ? `${post.channel?.title || "Canal"} · só texto e horário (a mídia continua a mesma)` : undefined}
+      description={post ? `${post.channel?.title || "Canal"} · canal, texto e horário (a mídia continua a mesma)` : undefined}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -1237,6 +1269,28 @@ function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClo
       {post ? (
         <div className="space-y-4">
           <PostMediaPreview p={post} />
+          <div className="space-y-1.5">
+            <Label>Canal</Label>
+            <Select aria-label="Canal" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
+              <option value={post.channelId}>
+                {post.channel?.title || "Canal atual"}
+                {canalAtual ? ` · ${canalAtual.bot.name}` : ""} (atual)
+              </option>
+              {destinos.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title} · {c.bot.name}
+                </option>
+              ))}
+            </Select>
+            {usaBiblioteca ? (
+              <p className="text-2xs text-fg-3">A mídia é da biblioteca: só aparecem canais do mesmo bot.</p>
+            ) : null}
+            {trocaDeBot ? (
+              <p className="text-xs text-amber-300">
+                O post vai sair pelo bot {canalNovo?.bot.name}. Os links do texto não mudam: confira se levam ao bot certo.
+              </p>
+            ) : null}
+          </div>
           <div className="space-y-1.5">
             <Label>Texto / legenda (HTML ok)</Label>
             <EmojiTextArea rows={7} value={message} onChange={(e) => setMessage(e.target.value)} />

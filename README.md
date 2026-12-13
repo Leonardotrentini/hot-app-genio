@@ -4,6 +4,12 @@ Clone operacional da Syntrex para uso interno: bots Telegram, canais, planos, fu
 
 ## Local
 
+Antes de instalar, copie `.env.example` para `.env` e preencha os valores (peça a quem administra o projeto, por um canal seguro). Sem `DATABASE_URL`, o `npm install` falha. O `.env` não vai para o GitHub: configure um em cada PC.
+
+**Atenção:** `npm run db:setup` altera o banco indicado no `.env`. Use só com um banco de desenvolvimento, nunca com o de produção.
+
+Regras de trabalho: [AGENTS.md](AGENTS.md). Últimas alterações: [docs/HISTORICO.md](docs/HISTORICO.md).
+
 ```bash
 npm install
 npm run db:setup
