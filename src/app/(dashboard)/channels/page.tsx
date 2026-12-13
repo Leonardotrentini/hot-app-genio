@@ -10,7 +10,7 @@ import { hiddenBotLinkHtml, placeHiddenLink, telegramHtmlPreview } from "@/lib/t
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
-import { ActionMenu } from "@/components/overlays";
+import { ActionMenu, Sheet } from "@/components/overlays";
 import { Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
 import { texto } from "@/lib/labels";
 
@@ -910,6 +910,7 @@ function PostHistory({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [limit, setLimit] = useState(30);
+  const [editing, setEditing] = useState<PostRow | null>(null);
 
   const when = (p: PostRow) => new Date(p.sentAt || p.scheduledAt || 0).getTime();
   const inChannel = posts.filter((p) => channelId === "todos" || p.channelId === channelId);
@@ -1041,6 +1042,17 @@ function PostHistory({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="truncate text-sm text-white">{p.channel?.title || "Canal"}</div>
+                  <div className="flex shrink-0 items-center gap-3">
+                  {p.status === "scheduled" || p.status === "draft" ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-xs text-fg-2 hover:text-fg disabled:opacity-40"
+                      disabled={busy}
+                      onClick={() => setEditing(p)}
+                    >
+                      <Pencil className="h-3 w-3" /> Editar
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="shrink-0 text-xs text-red-300 hover:text-red-200 disabled:opacity-40"
@@ -1056,6 +1068,7 @@ function PostHistory({
                   >
                     Apagar
                   </button>
+                  </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
                   <span className={`rounded px-1.5 py-0.5 ${st.cls}`}>{st.label}</span>
@@ -1076,6 +1089,14 @@ function PostHistory({
           </Card>
         );
       })}
+      <EditPostSheet
+        post={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null);
+          onChanged();
+        }}
+      />
       {list.length > shown.length ? (
         <Button variant="secondary" className="w-full" onClick={() => setLimit((n) => n + 30)}>
           Ver mais ({list.length - shown.length})
@@ -1131,5 +1152,102 @@ function ChannelActions({
         ]}
       />
     </>
+  );
+}
+
+/** Data em ISO → "YYYY-MM-DDTHH:mm" no horário de Brasília (para o input datetime-local). */
+function toSaoPauloInput(iso: string | null) {
+  if (!iso) return "";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const g = (t: string) => parts.find((x) => x.type === t)?.value || "";
+  return `${g("year")}-${g("month")}-${g("day")}T${g("hour")}:${g("minute")}`;
+}
+
+/** Painel lateral para editar texto e horário de um post agendado. */
+function EditPostSheet({ post, onClose, onSaved }: { post: PostRow | null; onClose: () => void; onSaved: () => void }) {
+  const [message, setMessage] = useState("");
+  const [when, setWhen] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+
+  // carrega os valores do post ao abrir (sem efeito: compara o id durante a renderização)
+  if (post && post.id !== loadedId) {
+    setLoadedId(post.id);
+    setMessage(post.message);
+    setWhen(toSaoPauloInput(post.scheduledAt));
+    setErr(null);
+  }
+  if (!post && loadedId) setLoadedId(null);
+
+  async function save() {
+    if (!post) return;
+    setSaving(true);
+    setErr(null);
+    try {
+      const body: Record<string, string> = { id: post.id };
+      if (message !== post.message) body.message = message;
+      if (when && when !== toSaoPauloInput(post.scheduledAt)) body.scheduledAt = when;
+      if (Object.keys(body).length === 1) {
+        onClose();
+        return;
+      }
+      const r = await fetch("/api/channel-posts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(d.error || "Falha ao salvar");
+        return;
+      }
+      toast.success("Post atualizado", { descricao: post.channel?.title });
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open={Boolean(post)}
+      onClose={onClose}
+      title="Editar post agendado"
+      description={post ? `${post.channel?.title || "Canal"} · só texto e horário (a mídia continua a mesma)` : undefined}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void save()} disabled={saving}>
+            {saving ? "Salvando…" : "Salvar"}
+          </Button>
+        </div>
+      }
+    >
+      {post ? (
+        <div className="space-y-4">
+          <PostMediaPreview p={post} />
+          <div className="space-y-1.5">
+            <Label>Texto / legenda (HTML ok)</Label>
+            <EmojiTextArea rows={7} value={message} onChange={(e) => setMessage(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Data e hora (São Paulo)</Label>
+            <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+          </div>
+          {err ? <p className="text-sm text-red-300">{err}</p> : null}
+        </div>
+      ) : null}
+    </Sheet>
   );
 }

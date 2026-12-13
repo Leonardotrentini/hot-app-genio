@@ -58,6 +58,54 @@ export async function DELETE(req: Request) {
   });
 }
 
+const patchSchema = z
+  .object({
+    id: z.string().min(1),
+    message: z.string().max(4096).optional(),
+    /** horário de Brasília "YYYY-MM-DDTHH:mm" */
+    scheduledAt: z.string().min(1).optional(),
+  })
+  .refine((v) => v.message !== undefined || v.scheduledAt !== undefined);
+
+/** Edita texto e/ou horário de um post que ainda não saiu (agendado ou rascunho). */
+export async function PATCH(req: Request) {
+  const parsed = patchSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Nada para alterar" }, { status: 400 });
+  const { id, message, scheduledAt } = parsed.data;
+
+  const post = await prisma.channelPost.findFirst({
+    where: { id, ...viaBot(modeloDaReq(req)) },
+    select: { status: true, mediaType: true, mediaUrl: true, mediaIdsJson: true },
+  });
+  if (!post) return NextResponse.json({ error: "Post não encontrado" }, { status: 404 });
+  if (post.status !== "scheduled" && post.status !== "draft") {
+    return NextResponse.json({ error: "Esse post já saiu ou está saindo: não dá mais para editar" }, { status: 409 });
+  }
+
+  const temMidia = post.mediaIdsJson !== "[]" || (Boolean(post.mediaUrl) && post.mediaType !== "none");
+  if (message !== undefined && !message.trim() && !temMidia) {
+    return NextResponse.json({ error: "Post sem mídia precisa de texto" }, { status: 400 });
+  }
+  let quando: Date | undefined;
+  if (scheduledAt !== undefined) {
+    quando = parseBrazilLocalDateTime(scheduledAt);
+    if (Number.isNaN(quando.getTime())) return NextResponse.json({ error: "Data/hora inválida" }, { status: 400 });
+    if (quando.getTime() < Date.now() - 60_000) {
+      return NextResponse.json({ error: "Esse horário já passou: escolha um horário futuro" }, { status: 400 });
+    }
+  }
+
+  // só grava se continua agendado (o envio troca para "processing" antes de mandar)
+  const res = await prisma.channelPost.updateMany({
+    where: { id, status: { in: ["scheduled", "draft"] } },
+    data: { ...(message !== undefined ? { message } : {}), ...(quando ? { scheduledAt: quando } : {}) },
+  });
+  if (res.count === 0) {
+    return NextResponse.json({ error: "Esse post começou a ser enviado agora: não dá mais para editar" }, { status: 409 });
+  }
+  return NextResponse.json({ ok: true });
+}
+
 const postItemSchema = z.object({
   message: z.string().default(""),
   mediaUrl: z.string().url().optional().nullable().or(z.literal("")),
