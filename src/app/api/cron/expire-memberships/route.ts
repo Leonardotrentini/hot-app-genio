@@ -42,8 +42,13 @@ export async function GET(req: Request) {
     error: e instanceof Error ? e.message : String(e),
   }));
 
+  // avisos e relatórios no Telegram (por modelo com chat vinculado)
+  const { processarAvisos } = await import("@/lib/avisos");
+  const avisos = await processarAvisos().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+
   return NextResponse.json({
     ok: true,
+    avisos,
     vaults,
     amplopaySync,
     deliveryRetry,
