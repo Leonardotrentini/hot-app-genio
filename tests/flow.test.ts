@@ -133,7 +133,7 @@ describe("fluxo unificado", () => {
     const api = { sendMessage: vi.fn().mockRejectedValue({ error_code: 403, description: "Forbidden: bot was blocked by the user" }) };
     const ok = await sendStep(api as never, "b1", 555, step());
     expect(ok).toBe(false);
-    expect(db.lead.updateMany).toHaveBeenCalledWith({ where: { botId: "b1", telegramUserId: "555" }, data: { status: "blocked" } });
+    expect(db.lead.updateMany).toHaveBeenCalledWith({ where: { botId: "b1", telegramUserId: "555", status: { not: "blocked" } }, data: { status: "blocked" } });
     expect(db.followUp.updateMany).toHaveBeenCalledWith({
       where: { botId: "b1", telegramUserId: "555", status: "pending" },
       data: { status: "cancelled" },

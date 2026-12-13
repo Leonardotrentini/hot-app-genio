@@ -24,6 +24,7 @@ async function main() {
           "callback_query",
           "my_chat_member",
           "chat_member",
+          "message_reaction_count",
           "channel_post",
           "chat_join_request",
         ],

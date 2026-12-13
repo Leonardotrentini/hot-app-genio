@@ -524,6 +524,36 @@ model PixSettings {
   expireMessage     String  @default("⏰ Este código expira em {minutes} minutos")
 }
 
+/// Eventos para insights (só inserção). Sem FK de propósito: o histórico fica mesmo se o bot/post sumir.
+/// tipos: start | flow_enviado | flow_falhou | clique | pix_gerado | pix_pago | pix_expirado | bloqueou_bot
+///        | canal_entrou | canal_saiu | post_enviado | post_falhou | post_reacoes
+model Event {
+  id             String   @id @default(cuid())
+  tipo           String
+  botId          String?
+  channelId      String?
+  telegramUserId String?
+  stepId         String?
+  postId         String?
+  orderId        String?
+  valorCents     Int?
+  /// contagens (ex.: total de reações do post no momento)
+  quantidade     Int?
+  /// payload do /start (ex.: p_<postId>, slug de smart link, previas)
+  origem         String?
+  metaJson       String?
+  createdAt      DateTime @default(now())
+
+  @@index([tipo, createdAt])
+  @@index([botId, tipo, createdAt])
+  @@index([channelId, tipo, createdAt])
+  @@index([stepId, tipo])
+  @@index([postId, tipo])
+  @@index([orderId])
+  @@index([botId, telegramUserId, tipo, createdAt])
+  @@map("events")
+}
+
 model AuditLog {
   id        String   @id @default(cuid())
   botId     String?

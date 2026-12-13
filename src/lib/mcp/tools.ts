@@ -764,6 +764,35 @@ export const tools: McpTool[] = [
   }),
 
   tool({
+    name: "regravar_webhooks",
+    description:
+      "Atualiza os tipos de update que o Telegram manda para o webhook de cada bot ativo (inclui reações dos posts, usadas nos insights). " +
+      "Mantém a mesma URL e o mesmo segredo; só mexe em bots cujo webhook aponta para a rota do próprio bot. " +
+      "Sem confirmar: true só mostra o que mudaria.",
+    input: z.object({
+      botId: z.string().optional().describe("Só este bot"),
+      confirmar: z.boolean().default(false),
+    }),
+    annotations: { openWorldHint: true },
+    run: async ({ botId, confirmar }) => {
+      const { refreshWebhookUpdates } = await import("@/lib/telegram");
+      const bots = await prisma.bot.findMany({
+        where: { isActive: true, ...(botId ? { id: botId } : {}) },
+        select: { id: true, name: true, username: true, tokenEnc: true, webhookSecret: true },
+      });
+      const out = [];
+      for (const b of bots) {
+        try {
+          out.push({ bot: b.username || b.name, botId: b.id, ...(await refreshWebhookUpdates(b, confirmar)) });
+        } catch (e) {
+          out.push({ bot: b.username || b.name, botId: b.id, status: "erro", erro: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      return { confirmar, bots: out };
+    },
+  }),
+
+  tool({
     name: "importar_pasta_midia",
     description:
       "Importa uma pasta (com subpastas) ou arquivo do Google Drive ou Dropbox para a biblioteca do bot. Cada subpasta vira uma 'pasta'; " +

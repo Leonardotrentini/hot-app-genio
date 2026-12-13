@@ -19,6 +19,7 @@ import { z } from "zod";
 import { InlineKeyboard, type Api } from "grammy";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
+import { registrarEvento } from "./events";
 import { QUIET_GAP_MS, quietEndFor, shiftQuiet, type QuietCfg } from "./quiet-hours";
 
 export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
@@ -309,7 +310,11 @@ function keyboard(botoesJson: string) {
 
 /** Marca o lead como bloqueado e cancela TODOS os envios pendentes dele neste bot (todos os gatilhos). */
 export async function markBlocked(botId: string, telegramUserId: string) {
-  await prisma.lead.updateMany({ where: { botId, telegramUserId }, data: { status: "blocked" } });
+  const changed = await prisma.lead.updateMany({
+    where: { botId, telegramUserId, status: { not: "blocked" } },
+    data: { status: "blocked" },
+  });
+  if (changed?.count) await registrarEvento({ tipo: "bloqueou_bot", botId, telegramUserId });
   await prisma.followUp.updateMany({
     where: { botId, telegramUserId, status: "pending" },
     data: { status: "cancelled" },
@@ -367,7 +372,17 @@ async function varsFor(botId: string, telegramUserId: string, ctx: { membershipI
 }
 
 /** Envia uma etapa (mídia/texto, áudio, produtos) respeitando 1 msg/s. Retorna false se o usuário bloqueou o bot. */
-export async function sendStep(api: Api, botId: string, chatId: number, step: StepRow, ctx: { membershipId?: string } = {}) {
+export async function sendStep(
+  api: Api,
+  botId: string,
+  chatId: number,
+  step: StepRow,
+  ctx: { membershipId?: string; teste?: boolean } = {},
+) {
+  const evento = (tipo: "flow_enviado" | "flow_falhou", meta: Record<string, unknown> = {}) =>
+    ctx.teste
+      ? Promise.resolve()
+      : registrarEvento({ tipo, botId, telegramUserId: String(chatId), stepId: step.id, meta: { gatilho: step.gatilho, ...meta } });
   const reply_markup = keyboard(step.botoesJson);
   try {
     const texto = VAR_RE.test(step.texto)
@@ -389,12 +404,15 @@ export async function sendStep(api: Api, botId: string, chatId: number, step: St
     }
     const planIds = parseJson<string[]>(step.planIdsJson, []);
     if (planIds.length) await sendProducts(api, botId, chatId, planIds);
+    await evento("flow_enviado");
     return true;
   } catch (e) {
     if (isBlockedError(e)) {
       await markBlocked(botId, String(chatId));
+      await evento("flow_falhou", { motivo: "bloqueado" });
       return false;
     }
+    await evento("flow_falhou", { motivo: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
     throw e;
   }
 }
@@ -481,7 +499,10 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   if (!bot || !bot.isActive) return "skipped" as const;
   const { createTelegramClient } = await import("./telegram");
   const tg = createTelegramClient(bot.tokenEnc);
-  const ok = await sendStep(tg.api, job.botId, Number(job.telegramUserId), step, { membershipId: payload.membershipId });
+  const ok = await sendStep(tg.api, job.botId, Number(job.telegramUserId), step, {
+    membershipId: payload.membershipId,
+    teste: payload.teste,
+  });
   return ok ? ("sent" as const) : ("blocked" as const);
 }
 
@@ -725,7 +746,7 @@ export async function testFlow(input: { botId: string; telegramUserId: string; g
   const { createTelegramClient } = await import("./telegram");
   const tg = createTelegramClient(bot.tokenEnc);
   const [first, ...rest] = steps;
-  const ok = await sendStep(tg.api, input.botId, Number(input.telegramUserId), first);
+  const ok = await sendStep(tg.api, input.botId, Number(input.telegramUserId), first, { teste: true });
   if (!ok) return { enviadas: 0, erro: "O usuário bloqueou o bot (ou nunca deu /start nele)" };
   const now = Date.now();
   await prisma.followUp.createMany({

@@ -36,6 +36,7 @@ export function fakePrisma() {
     auditLog: model(),
     funnel: model(),
     automation: model(),
+    event: model(),
     $transaction: vi.fn(async (ops: unknown[]) => Promise.all(ops)),
   };
 }

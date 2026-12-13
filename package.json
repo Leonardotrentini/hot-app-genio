@@ -13,6 +13,7 @@
     "amplopay:configure": "tsx --env-file=.env scripts/configure-amplopay.ts",
     "smoke:e2e": "tsx --env-file=.env scripts/smoke-e2e.ts",
     "smoke:pix": "tsx --env-file=.env scripts/create-pix-once.ts",
+    "events:backfill": "tsx --env-file=.env scripts/backfill-events.ts",
     "telegram:poll": "tsx --env-file=.env scripts/telegram-poll.ts",
     "postinstall": "prisma generate",
     "test": "vitest run"

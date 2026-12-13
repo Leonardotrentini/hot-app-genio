@@ -1,5 +1,6 @@
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
+import { registrarEvento, tagPostLinks } from "./events";
 
 /** Transforma @bot em link clicável que abre o bot com /start */
 export function ensureBotStartMention(message: string, botUsername: string | null | undefined) {
@@ -44,7 +45,8 @@ export async function publishChannelPost(postId: string) {
 
   const tg = createTelegramClient(post.bot.tokenEnc);
   const chatId = post.channel.chatId;
-  const message = ensureBotStartMention(post.message || "", post.bot.username);
+  // links do bot no post levam o código do próprio post (?start=p_<id>) → /starts por post
+  const message = tagPostLinks(ensureBotStartMention(post.message || "", post.bot.username), post.id);
   const caption = message || undefined;
 
   try {
@@ -74,16 +76,31 @@ export async function publishChannelPost(postId: string) {
       );
     }
 
-    return prisma.channelPost.update({
+    const sent = await prisma.channelPost.update({
       where: { id: postId },
       data: { status: "sent", sentAt: new Date(), error: null, telegramMessageIdsJson: JSON.stringify(messageIds) },
     });
+    await registrarEvento({
+      tipo: "post_enviado",
+      botId: post.botId,
+      channelId: post.channelId,
+      postId: post.id,
+      meta: {
+        midias: libraryIds,
+        mediaType: libraryIds.length > 1 ? "album" : post.mediaType,
+        mensagens: messageIds.length,
+        caracteres: (post.message || "").length,
+        temLink: /t\.me\//.test(message),
+      },
+    });
+    return sent;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     await prisma.channelPost.update({
       where: { id: postId },
       data: { status: "failed", error: error.slice(0, 500) },
     });
+    await registrarEvento({ tipo: "post_falhou", botId: post.botId, channelId: post.channelId, postId: post.id, meta: { erro: error.slice(0, 200) } });
     throw e;
   }
 }

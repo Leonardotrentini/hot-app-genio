@@ -4,6 +4,7 @@ import { createTelegramClient } from "./telegram";
 import { createPixCharge, formatBRL, getTransactionStatus, isPaidStatus } from "./amplopay";
 import { deliverPlanAccess, notifySale } from "./delivery";
 import { logMessage } from "./conversations";
+import { atribuicao, registrarEvento, registrarPixPago, registrarReacoes, registrarStart } from "./events";
 
 function fillPix(template: string, vars: Record<string, string>) {
   return template
@@ -175,6 +176,18 @@ export async function createAndSendPix(input: {
     },
   });
 
+  const attr = await atribuicao(input.botId, String(input.chatId));
+  await registrarEvento({
+    tipo: "pix_gerado",
+    botId: input.botId,
+    telegramUserId: String(input.chatId),
+    orderId: order.id,
+    valorCents: amount,
+    origem: attr.origem,
+    stepId: attr.stepId,
+    meta: { tipoPedido: order.type, planId: plan.id, ...(input.discountPct ? { descontoPct: input.discountPct } : {}) },
+  });
+
   const { schedulePixCadence } = await import("./followups");
   await schedulePixCadence({
     botId: input.botId,
@@ -266,6 +279,7 @@ export async function markOrderPaid(orderId: string) {
     include: { plan: true, bot: true },
   });
   if (!order) return null;
+  await registrarPixPago(order);
 
   const { cancelOrderFollowUps } = await import("./followups");
   await cancelOrderFollowUps(orderId);
@@ -429,6 +443,12 @@ export async function handleBotUpdate(botId: string, update: any) {
     } catch (e) {
       console.error("[detected_chats]", e);
     }
+    // no privado, "kicked" = a pessoa bloqueou o bot
+    if (m.chat?.type === "private" && m.new_chat_member?.status === "kicked") {
+      const { markBlocked } = await import("./flow-steps");
+      await markBlocked(botId, String(m.chat.id)).catch((e) => console.error("[bloqueio]", e));
+      return;
+    }
     const isVault = bot.vaultChatId === String(m.chat?.id);
     if (
       !isVault &&
@@ -471,6 +491,7 @@ export async function handleBotUpdate(botId: string, update: any) {
     });
 
     if (msg.text?.startsWith("/start")) {
+      await registrarStart({ botId, telegramUserId: String(chatId), text: msg.text });
       const { startBotFlow } = await import("./flow-runtime");
       const ran = await startBotFlow(botId, chatId, username);
       const { onStartFlow } = await import("./flow-steps");
@@ -497,6 +518,15 @@ export async function handleBotUpdate(botId: string, update: any) {
       direction: "in",
       text: `[callback] ${data}`,
     });
+    if (cq.message.chat.type === "private") {
+      const [acao, alvo] = data.split(":");
+      await registrarEvento({
+        tipo: "clique",
+        botId,
+        telegramUserId: String(chatId),
+        meta: { acao, ...(alvo ? { alvo } : {}) },
+      });
+    }
 
     if (data.startsWith("flow:")) {
       const { handleFlowCallback } = await import("./flow-runtime");
@@ -662,6 +692,17 @@ export async function handleBotUpdate(botId: string, update: any) {
             },
           },
         });
+        const oldStatus = String(m.old_chat_member?.status || "");
+        const dentro = (s: string) => ["member", "administrator", "creator", "restricted"].includes(s);
+        if (dentro(status) !== dentro(oldStatus)) {
+          await registrarEvento({
+            tipo: dentro(status) ? "canal_entrou" : "canal_saiu",
+            botId,
+            channelId: channel.id,
+            telegramUserId: userId,
+            meta: { de: oldStatus, para: status },
+          });
+        }
         if (["member", "administrator", "restricted"].includes(status)) {
           if (existing && existing.status !== "active") {
             await prisma.membership.update({
@@ -686,6 +727,11 @@ export async function handleBotUpdate(botId: string, update: any) {
         }
       }
     }
+  }
+
+  // reações anônimas de posts do canal (bot admin + "message_reaction_count" no allowed_updates)
+  if (update.message_reaction_count) {
+    await registrarReacoes(botId, update.message_reaction_count);
   }
 
   // /paguei só em desenvolvimento + pedido mock
@@ -741,6 +787,13 @@ export async function expirePendingOrdersAndDownsell() {
       });
       if (claimed.count === 0) continue;
       expired += 1;
+      await registrarEvento({
+        tipo: "pix_expirado",
+        botId: o.botId,
+        telegramUserId: o.telegramUserId,
+        orderId: o.id,
+        valorCents: o.amountCents,
+      });
       const { cancelOrderFollowUps } = await import("./followups");
       await cancelOrderFollowUps(o.id, { keepAfterExpiry: true });
       if (o.downsellSentAt) continue;

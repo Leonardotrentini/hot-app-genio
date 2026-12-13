@@ -16,15 +16,47 @@ export async function setBotWebhook(tokenEnc: string, url: string, secret: strin
   await bot.api.setWebhook(url, {
     secret_token: secret,
     drop_pending_updates: true,
-    allowed_updates: [
-      "message",
-      "channel_post",
-      "callback_query",
-      "chat_join_request",
-      "chat_member",
-      "my_chat_member",
-    ],
+    allowed_updates: [...ALLOWED_UPDATES],
   });
+}
+
+/** Updates que o webhook precisa receber (message_reaction_count = reações dos posts para os insights). */
+export const ALLOWED_UPDATES = [
+  "message",
+  "channel_post",
+  "callback_query",
+  "chat_join_request",
+  "chat_member",
+  "message_reaction_count",
+  "my_chat_member",
+] as const;
+
+/**
+ * Regrava o webhook mantendo a MESMA URL que está no Telegram, só atualizando allowed_updates.
+ * Só mexe se a URL atual é a rota deste bot (/api/webhooks/telegram/<botId>). confirmar=false = só mostra.
+ */
+export async function refreshWebhookUpdates(
+  bot: { id: string; tokenEnc: string; webhookSecret: string },
+  confirmar: boolean,
+) {
+  const tg = createTelegramClient(bot.tokenEnc);
+  const info = await tg.api.getWebhookInfo();
+  const antes = info.allowed_updates || [];
+  const faltando = ALLOWED_UPDATES.filter((u) => !antes.includes(u));
+  if (!info.url) return { status: "sem_webhook" as const, antes, faltando };
+  const u = new URL(info.url);
+  if (u.pathname !== `/api/webhooks/telegram/${bot.id}`) {
+    return { status: "url_diferente" as const, host: u.host, antes, faltando };
+  }
+  if (!faltando.length) return { status: "ja_ok" as const, host: u.host, antes, faltando };
+  if (!confirmar) return { status: "preview" as const, host: u.host, antes, faltando };
+  await tg.api.setWebhook(info.url, {
+    secret_token: bot.webhookSecret,
+    drop_pending_updates: false,
+    allowed_updates: [...new Set([...antes, ...ALLOWED_UPDATES])] as typeof ALLOWED_UPDATES[number][],
+  });
+  const depois = (await tg.api.getWebhookInfo()).allowed_updates || [];
+  return { status: "atualizado" as const, host: u.host, antes, depois };
 }
 
 /** Troca a foto do canal/grupo. O bot precisa ser admin com "Alterar dados do canal". */
