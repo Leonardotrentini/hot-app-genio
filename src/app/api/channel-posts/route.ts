@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { avisosRepeticao } from "@/lib/channel-insights";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { modeloDaReq, viaBot } from "@/lib/modelos";
@@ -146,6 +147,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Mídia inválida" }, { status: 400 });
   }
 
+  // anti-repetição: avisa (não bloqueia) mídia já usada neste canal há menos de 14 dias
+  const avisos = await avisosRepeticao(
+    data.channelId,
+    items.map((i) => ({ mediaIds: i.mediaIds, quando: i.sendNow || !i.scheduledAt ? new Date() : new Date(i.scheduledAt) })),
+  ).catch(() => [] as string[]);
+
   try {
     const results = [];
     for (const item of items) {
@@ -171,6 +178,7 @@ export async function POST(req: Request) {
       failed: failed.length,
       posts: results.map((r) => r.post),
       errors: failed.map((r) => r.error),
+      ...(avisos.length ? { avisos } : {}),
     });
   } catch (e) {
     return NextResponse.json(

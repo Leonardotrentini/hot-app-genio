@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
@@ -299,6 +300,11 @@ export default function ChannelsPage() {
         title="Canais"
         subtitle="Crie o canal no Telegram, coloque o bot como admin e vincule aqui"
       />
+      <div className="-mt-3 mb-4">
+        <Link href="/channels/insights" className="text-sm text-[#9dff14] hover:underline">
+          Ver insights dos canais (melhores horários, posts que mais trazem /start e vendas) →
+        </Link>
+      </div>
 
       <div className="mb-6">
         <ChannelSetupGuide />

@@ -13,6 +13,7 @@ const groups = [
       { href: "/modelos", label: "Modelos" },
       { href: "/statistics", label: "Estatísticas" },
       { href: "/fluxo-insights", label: "Insights do fluxo" },
+      { href: "/channels/insights", label: "Insights de canais" },
       { href: "/transactions", label: "Transações" },
       { href: "/conversations", label: "Conversas" },
     ],
@@ -48,6 +49,7 @@ const groups = [
     ],
   },
 ];
+const TODOS_HREFS = groups.flatMap((g) => g.links.map((l) => l.href));
 
 type ModeloOpt = { id: string; nome: string; cor: string };
 
@@ -140,7 +142,11 @@ export function Sidebar() {
             <div className="mb-1 px-2 text-[10px] uppercase tracking-wider text-white/35">{g.title}</div>
             <div className="flex flex-col gap-0.5">
               {g.links.map((l) => {
-                const active = l.href === "/" ? pathname === "/" : pathname === l.href || pathname.startsWith(`${l.href}/`);
+                // subpáginas acendem o pai, a menos que a subpágina tenha link próprio (ex.: /channels/insights)
+                const active =
+                  l.href === "/"
+                    ? pathname === "/"
+                    : pathname === l.href || (pathname.startsWith(`${l.href}/`) && !TODOS_HREFS.includes(pathname));
                 return (
                   <Link
                     key={l.href}

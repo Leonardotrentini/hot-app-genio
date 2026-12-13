@@ -20,6 +20,7 @@ import {
 import { insightsFluxo, resolverPeriodo } from "@/lib/flow-insights";
 import { atribuirBots, botWhere, criarModelo, listarModelos, SEM_MODELO, visaoGeral } from "@/lib/modelos";
 import { copiarMidias, descreverUso, listarAcervo } from "@/lib/media/acervo";
+import { insightsCanais } from "@/lib/channel-insights";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
@@ -968,6 +969,31 @@ export const tools: McpTool[] = [
   }),
 
   tool({
+    name: "insights_canais",
+    description:
+      "Insights dos canais de venda/prévia no período: posts enviados, /start que vieram do link de cada post, PIX, vendas e receita, reações, " +
+      "entradas/saídas de membros, melhores horários (dia×hora, Brasília), desempenho por tipo de conteúdo, mídia repetida, situação de cada canal " +
+      "(bot admin, próximo post, buracos na agenda) e sacadas. Filtre por modeloId, botId ou channelId. Views não estão disponíveis na Bot API.",
+    input: z.object({
+      modeloId: z.string().optional(),
+      botId: id.optional(),
+      channelId: id.optional(),
+      dias: z.number().int().min(1).max(366).default(30),
+      desde: z.string().optional().describe("YYYY-MM-DD (Brasília); com ate, substitui dias"),
+      ate: z.string().optional(),
+      topPosts: z.number().int().min(0).max(200).default(15),
+    }),
+    annotations: { readOnlyHint: true },
+    run: async ({ modeloId, botId, channelId, dias, desde, ate, topPosts }) => {
+      const botIds = botId
+        ? [botId]
+        : (await prisma.bot.findMany({ where: botWhere(modeloId ?? null), select: { id: true } })).map((b) => b.id);
+      const r = await insightsCanais({ botIds, channelIds: channelId ? [channelId] : null, periodo: resolverPeriodo({ dias, desde, ate }) });
+      return { ...r, mapaCalor: r.mapaCalor.slice(0, 168), crescimento: r.crescimento.filter((d) => d.posts || d.entradas || d.saidas), posts: r.posts.slice(0, topPosts) };
+    },
+  }),
+
+  tool({
     name: "acervo_midias",
     description:
       "Acervo de mídias de uma modelo (ou de um bot): em qual bot/cofre cada mídia está e onde já foi usada (etapas de fluxo, /start, " +
@@ -1073,6 +1099,7 @@ export const tools: McpTool[] = [
       postsPorDia: z.number().int().min(1).max(48),
       horarios: z.array(z.string()).min(1).max(48).describe('Horários HH:MM, ex.: ["09:00","14:00","21:00"]'),
       legendas: z.array(z.string()).optional().describe("Legendas (HTML) usadas em rodízio"),
+      pularUsadas: z.boolean().default(false).describe("Pula mídias já postadas ou agendadas neste canal (anti-repetição)"),
       dryRun: z.boolean().default(true),
     }),
     annotations: { openWorldHint: true },

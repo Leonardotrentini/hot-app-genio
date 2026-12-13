@@ -71,6 +71,8 @@ export async function scheduleFolderBatch(input: {
   postsPorDia: number;
   horarios: string[];
   legendas?: string[];
+  /** pula mídias que já foram postadas (ou estão agendadas) neste canal */
+  pularUsadas?: boolean;
   dryRun: boolean;
 }) {
   const channel = await prisma.channel.findUnique({ where: { id: input.channelId } });
@@ -84,9 +86,18 @@ export async function scheduleFolderBatch(input: {
     select: { id: true, nomeArquivo: true, status: true },
   });
   if (!media.length) throw new Error(`Nenhuma mídia na pasta "${input.pasta}" deste bot`);
-  const ready = media.filter((m) => m.status === "ready");
-  const notReady = media.length - ready.length;
-  if (!ready.length) throw new Error("Nenhuma mídia pronta ainda nessa pasta (veja status_importacao)");
+  const prontas = media.filter((m) => m.status === "ready");
+  const notReady = media.length - prontas.length;
+  if (!prontas.length) throw new Error("Nenhuma mídia pronta ainda nessa pasta (veja status_importacao)");
+  let jaUsadas = 0;
+  let ready = prontas;
+  if (input.pularUsadas) {
+    const { usoDeMidiasNoCanal } = await import("@/lib/channel-insights");
+    const uso = await usoDeMidiasNoCanal(input.channelId, prontas.map((m) => m.id));
+    ready = prontas.filter((m) => !uso.get(m.id)?.vezesNoCanal);
+    jaUsadas = prontas.length - ready.length;
+    if (!ready.length) throw new Error(`Todas as ${prontas.length} mídias prontas dessa pasta já foram usadas neste canal`);
+  }
 
   const calendar = buildBatchCalendar({
     items: ready.map((m) => ({ id: m.id, nome: m.nomeArquivo })),
@@ -103,6 +114,7 @@ export async function scheduleFolderBatch(input: {
     primeiro: calendar[0]?.quando,
     ultimo: calendar[calendar.length - 1]?.quando,
     ignoradasNaoProntas: notReady,
+    ...(input.pularUsadas ? { puladasJaUsadas: jaUsadas } : {}),
   };
 
   if (input.dryRun) return { dryRun: true, ...summary, calendario: calendar };
