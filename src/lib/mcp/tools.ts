@@ -22,6 +22,7 @@ import { atribuirBots, botWhere, criarModelo, listarModelos, SEM_MODELO, visaoGe
 import { copiarMidias, descreverUso, listarAcervo } from "@/lib/media/acervo";
 import { insightsCanais } from "@/lib/channel-insights";
 import { relatorio } from "@/lib/relatorio";
+import { encerrarTesteAB, iniciarTesteAB, listarTestesAB, verTesteAB } from "@/lib/ab-test";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
@@ -966,6 +967,54 @@ export const tools: McpTool[] = [
       const r = await retryMedia({ botId, ids: midiaIds, pasta });
       if (r.reenfileirados) await kickMediaQueue();
       return r;
+    },
+  }),
+
+  tool({
+    name: "teste_ab",
+    description:
+      "Teste A/B de uma etapa do fluxo. A versão A é a etapa publicada; a B troca texto, mídia e/ou planos (botões, áudio e atraso iguais). " +
+      "Cada lead cai sempre na mesma versão (≈50/50) e o resultado compara quem recebeu cada uma: geraram PIX, compraram, receita, bloquearam, " +
+      "com veredito estatístico (só aponta vencedora com volume e ~95% de confiança). " +
+      "acao: listar (testes em andamento e encerrados da modelo/bot), ver (stepId), iniciar (stepId + texto/midiaId/planos da B; pede confirmar: true " +
+      "porque muda o que os leads recebem), encerrar (stepId + vencedora A|B; B grava a versão B na etapa; pede confirmar: true).",
+    input: z.object({
+      acao: z.enum(["listar", "ver", "iniciar", "encerrar"]),
+      botId: id.optional(),
+      modeloId: z.string().optional(),
+      stepId: id.optional(),
+      texto: z.string().max(4096).optional(),
+      midiaId: z.string().nullable().optional(),
+      planos: z.array(z.string()).optional(),
+      vencedora: z.enum(["A", "B"]).optional(),
+      confirmar: z.boolean().default(false),
+    }),
+    run: async (a) => {
+      if (a.acao === "listar") {
+        const botIds = a.botId
+          ? [a.botId]
+          : (await prisma.bot.findMany({ where: botWhere(a.modeloId ?? null), select: { id: true } })).map((b) => b.id);
+        return listarTestesAB(botIds);
+      }
+      if (!a.stepId) throw new Error("Informe stepId");
+      const step = await prisma.flowStep.findUnique({ where: { id: a.stepId }, select: { botId: true } });
+      if (!step) throw new Error("Etapa não encontrada");
+      if (a.acao === "ver") return verTesteAB(step.botId, a.stepId);
+      if (a.acao === "iniciar") {
+        if (!a.confirmar) {
+          return {
+            previa: true,
+            aviso: "Nada mudou. Com confirmar: true, metade dos leads que chegarem nesta etapa passa a receber a versão B.",
+            versaoB: { texto: a.texto, midiaId: a.midiaId ?? null, planos: a.planos ?? "(os mesmos da etapa)" },
+          };
+        }
+        return iniciarTesteAB(step.botId, a.stepId, { texto: a.texto, midiaId: a.midiaId, planos: a.planos });
+      }
+      if (!a.vencedora) throw new Error("Informe vencedora: A ou B");
+      if (!a.confirmar) {
+        return { previa: true, aviso: `Nada mudou. Com confirmar: true o teste termina e fica a versão ${a.vencedora}.`, atual: await verTesteAB(step.botId, a.stepId) };
+      }
+      return encerrarTesteAB(step.botId, a.stepId, a.vencedora);
     },
   }),
 

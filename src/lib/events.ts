@@ -17,7 +17,8 @@ export type TipoEvento =
   | "canal_saiu"
   | "post_enviado"
   | "post_falhou"
-  | "post_reacoes";
+  | "post_reacoes"
+  | "ab_encerrado";
 
 export type EventoInput = {
   tipo: TipoEvento;

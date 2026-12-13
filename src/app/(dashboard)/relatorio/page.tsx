@@ -27,6 +27,17 @@ type Relatorio = {
   melhoresPosts: { id: string; canal: string; sentAt: string; texto: string; midias: string[]; starts: number; vendas: number; reacoes: number; receitaCents: number }[];
   sacadas: { nivel: "bom" | "atencao" | "info"; texto: string }[];
   alertas: { nivel: "critico" | "atencao"; tipo: string; texto: string; link?: string }[];
+  testesAB: {
+    stepId: string;
+    bot: string;
+    gatilho: string;
+    texto: string;
+    desde?: string;
+    veredito?: string;
+    lider?: "A" | "B" | null;
+    confiavel?: boolean;
+    resultado?: Record<"A" | "B", { receberam: number; geraramPix: number; compraram: number; taxaCompra: number | null; taxaPix: number | null }>;
+  }[];
 };
 
 const TZ = "America/Sao_Paulo";
@@ -253,6 +264,35 @@ export default function RelatorioPage() {
               )}
             </Card>
           </div>
+
+          {r.testesAB?.length ? (
+            <Card>
+              <div className="mb-3 flex items-baseline justify-between">
+                <h2 className="text-lg font-medium text-white">Testes A/B rodando</h2>
+                <Link href="/bots" className="no-print text-xs text-white/50 underline hover:text-white">
+                  abrir no editor de Cadência
+                </Link>
+              </div>
+              <ul className="space-y-3">
+                {r.testesAB.map((t) => (
+                  <li key={t.stepId} className="text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-white">
+                        {t.bot} · {GATILHO[t.gatilho] || t.gatilho}
+                        <span className="ml-2 text-xs text-white/40">{t.texto}</span>
+                      </span>
+                      {t.resultado ? (
+                        <span className="text-xs text-white/60">
+                          A: {t.resultado.A.compraram}/{t.resultado.A.receberam} compraram · B: {t.resultado.B.compraram}/{t.resultado.B.receberam}
+                        </span>
+                      ) : null}
+                    </div>
+                    {t.veredito ? <div className={`text-xs ${t.confiavel ? "text-[#9dff14]" : "text-white/50"}`}>{t.veredito}</div> : null}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : null}
 
           {r.sacadas.length ? (
             <Card>

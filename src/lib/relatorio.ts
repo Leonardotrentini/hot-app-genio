@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { canaisDosBots, insightsCanais } from "@/lib/channel-insights";
 import { insightsFluxo, type Periodo } from "@/lib/flow-insights";
+import { listarTestesAB } from "@/lib/ab-test";
 
 const HORA = 3600_000;
 const DIA = 24 * HORA;
@@ -118,10 +119,11 @@ export async function alertasDosBots(botIds: string[], agora = new Date()): Prom
 /** Relatório do período para os bots informados. */
 export async function relatorio(input: { botIds: string[]; periodo: Periodo; agora?: Date }) {
   const { botIds, periodo } = input;
-  const [fluxo, canais, alertas] = await Promise.all([
+  const [fluxo, canais, alertas, testes] = await Promise.all([
     insightsFluxo({ botIds, periodo }),
     insightsCanais({ botIds, periodo }),
     alertasDosBots(botIds, input.agora),
+    listarTestesAB(botIds),
   ]);
   const etapas = [...fluxo.etapas]
     .filter((e) => e.vendas || e.pix)
@@ -144,5 +146,6 @@ export async function relatorio(input: { botIds: string[]; periodo: Periodo; ago
     // "nada agendado" já aparece nos alertas
     sacadas: canais.sacadas.filter((s) => !s.texto.includes("nada agendado")),
     alertas,
+    testesAB: testes.andamento,
   };
 }

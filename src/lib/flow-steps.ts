@@ -78,7 +78,29 @@ type StepRow = {
   publicado?: boolean;
   rascunhoJson?: string | null;
   excluirAoPublicar?: boolean;
+  abJson?: string | null;
 };
+
+/** Versão B de um teste A/B (texto, mídia e planos; botões e áudio são os da etapa). */
+export type VersaoB = { texto: string; midiaId: string | null; planos: string[]; desde: string };
+
+/** Sorteio fixo por lead: a mesma pessoa sempre cai na mesma versão (≈ metade em cada). */
+export function varianteDoLead(stepId: string, telegramUserId: string): "A" | "B" {
+  let h = 0x811c9dc5;
+  for (const ch of `${stepId}:${telegramUserId}`) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193);
+  return (h >>> 0) % 2 === 0 ? "A" : "B";
+}
+
+/** Conteúdo que este lead recebe: a etapa (A) ou a versão B do teste em andamento. */
+export function conteudoParaLead<T extends { id: string; texto: string; midiaId: string | null; planIdsJson?: string; abJson?: string | null }>(
+  step: T,
+  telegramUserId: string,
+): { step: T; variante: "A" | "B" | null } {
+  const b = step.abJson ? parseJson<VersaoB | null>(step.abJson, null) : null;
+  if (!b) return { step, variante: null };
+  if (varianteDoLead(step.id, telegramUserId) === "A") return { step, variante: "A" };
+  return { step: { ...step, texto: b.texto, midiaId: b.midiaId, planIdsJson: JSON.stringify(b.planos || []) }, variante: "B" };
+}
 
 const parseJson = <T,>(s: string | null | undefined, fallback: T): T => {
   try {
@@ -104,6 +126,7 @@ export function stepView(s: StepRow) {
     publicado: s.publicado ?? true,
     ...(s.rascunhoJson ? { rascunhoPendente: true } : {}),
     ...(s.excluirAoPublicar ? { excluirAoPublicar: true } : {}),
+    ...(s.abJson ? { testeAB: parseJson<VersaoB | null>(s.abJson, null) } : {}),
   };
 }
 
@@ -128,6 +151,7 @@ export function editorView(s: StepRow) {
     publicado: s.publicado ?? true,
     alterado: Boolean(s.rascunhoJson),
     excluirAoPublicar: Boolean(s.excluirAoPublicar),
+    testeAB: Boolean(s.abJson),
   };
 }
 
@@ -376,13 +400,21 @@ export async function sendStep(
   api: Api,
   botId: string,
   chatId: number,
-  step: StepRow,
+  etapa: StepRow,
   ctx: { membershipId?: string; teste?: boolean } = {},
 ) {
+  // teste A/B: metade dos leads recebe a versão B (o evento guarda qual foi)
+  const { step, variante } = conteudoParaLead(etapa, String(chatId));
   const evento = (tipo: "flow_enviado" | "flow_falhou", meta: Record<string, unknown> = {}) =>
     ctx.teste
       ? Promise.resolve()
-      : registrarEvento({ tipo, botId, telegramUserId: String(chatId), stepId: step.id, meta: { gatilho: step.gatilho, ...meta } });
+      : registrarEvento({
+          tipo,
+          botId,
+          telegramUserId: String(chatId),
+          stepId: step.id,
+          meta: { gatilho: step.gatilho, ...(variante ? { variante } : {}), ...meta },
+        });
   const reply_markup = keyboard(step.botoesJson);
   try {
     const texto = VAR_RE.test(step.texto)
@@ -521,7 +553,7 @@ export async function listFlowForEditor(botId: string) {
 }
 
 /** Valida mídia, planos e botões contra o bot. Lança erro com o número da etapa. */
-async function validateRefs(botId: string, steps: { midiaId?: string | null; planos?: string[]; botoes?: Botao[] }[]) {
+export async function validateRefs(botId: string, steps: { midiaId?: string | null; planos?: string[]; botoes?: Botao[] }[]) {
   const mediaIds = [...new Set(steps.map((s) => s.midiaId).filter((x): x is string => Boolean(x)))];
   if (mediaIds.length) {
     const { resolveLibraryMedia } = await import("./media/library");

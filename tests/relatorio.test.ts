@@ -27,6 +27,7 @@ vi.mock("@/lib/channel-insights", () => ({
     sacadas: [{ nivel: "atencao", texto: "Black: nada agendado para as próximas 48 h." }, { nivel: "bom", texto: "Vídeos trazem mais" }],
   }),
 }));
+vi.mock("@/lib/ab-test", () => ({ listarTestesAB: vi.fn().mockResolvedValue({ andamento: [], encerrados: [] }) }));
 const rel = await import("@/lib/relatorio");
 
 beforeEach(() => {

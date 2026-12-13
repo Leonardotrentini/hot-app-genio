@@ -6,6 +6,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AbTesteEtapa } from "@/components/ab-teste-etapa";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
@@ -41,6 +42,7 @@ type Step = {
   publicado: boolean;
   alterado: boolean;
   excluirAoPublicar: boolean;
+  testeAB?: boolean;
 };
 
 type Plan = { id: string; name: string; priceCents: number; isActive: boolean };
@@ -357,6 +359,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                         {!s.publicado ? <span className="rounded bg-amber-400/20 px-1.5 text-amber-300">rascunho</span> : null}
                         {s.alterado ? <span className="rounded bg-amber-400/20 px-1.5 text-amber-300">alterada</span> : null}
                         {!s.ativo ? <span className="rounded bg-white/10 px-1.5">inativa</span> : null}
+                        {s.testeAB ? <span className="rounded bg-sky-400/20 px-1.5 text-sky-200">A/B</span> : null}
                       </span>
                     </div>
                     <div className="mt-0.5 truncate text-white/90">{strip(s.texto) || "(sem texto)"}</div>
@@ -604,6 +607,21 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                   {busy ? "Salvando…" : "Salvar etapa"}
                 </Button>
               </div>
+
+              {draft.publicado && !draft.excluirAoPublicar ? (
+                <AbTesteEtapa
+                  key={draft.id}
+                  botId={botId}
+                  stepId={draft.id}
+                  base={{ texto: draft.texto, midiaId: draft.midiaId, planos: draft.planos }}
+                  midias={data.midias}
+                  plans={data.plans}
+                  onChanged={() => {
+                    void load();
+                    onChanged?.();
+                  }}
+                />
+              ) : null}
             </>
           )}
         </Card>
