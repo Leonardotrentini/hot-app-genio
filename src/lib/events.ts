@@ -121,7 +121,12 @@ export async function atribuicao(botId: string, telegramUserId: string) {
 
 /** /start: grava o evento e a origem do lead (primeiro toque em Lead.source). */
 export async function registrarStart(input: { botId: string; telegramUserId: string; text: string | null | undefined }) {
-  const origem = parseStartPayload(input.text);
+  const payload = parseStartPayload(input.text);
+  // Clique rastreado do /go (c_<clique>): liga o clique ao usuário e usa o slug do link como origem
+  const { clickIdFromPayload, vincularClique, dispararConversao } = await import("./tracking");
+  const clickId = clickIdFromPayload(payload);
+  const click = clickId ? await vincularClique(clickId, { telegramUserId: input.telegramUserId, botId: input.botId }) : null;
+  const origem = click ? click.slug || payload : payload;
   const postId = postIdFromOrigem(origem);
   let channelId: string | null = null;
   try {
@@ -145,7 +150,25 @@ export async function registrarStart(input: { botId: string; telegramUserId: str
     origem,
     postId: channelId ? postId : null,
     channelId,
+    meta: click ? { clickId: click.id } : null,
   });
+
+  // Conversão "start": 1ª vez neste bot, ou quando chega de um clique novo de anúncio
+  try {
+    const starts = await prisma.event.count({
+      where: { botId: input.botId, telegramUserId: input.telegramUserId, tipo: "start" },
+    });
+    if (starts <= 1 || click) {
+      await dispararConversao({
+        tipo: "start",
+        botId: input.botId,
+        telegramUserId: input.telegramUserId,
+        clickId: click?.id ?? null,
+      });
+    }
+  } catch (err) {
+    console.error("[tracking] start", err instanceof Error ? err.message : err);
+  }
 }
 
 /** PIX pago: copia origem/etapa do pix_gerado do mesmo pedido e mede o tempo até pagar. */
@@ -182,6 +205,16 @@ export async function registrarPixPago(order: {
       planId: order.planId,
       minutosAtePagar: Math.max(0, Math.round((paidAt.getTime() - order.createdAt.getTime()) / 60000)),
     },
+  });
+  const { dispararConversao } = await import("./tracking");
+  await dispararConversao({
+    tipo: "compra",
+    botId: order.botId,
+    telegramUserId: order.telegramUserId,
+    orderId: order.id,
+    valorCents: order.amountCents,
+    planId: order.planId,
+    eventTime: paidAt,
   });
 }
 

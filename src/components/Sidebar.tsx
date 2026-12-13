@@ -9,6 +9,7 @@ import {
   Bot,
   Boxes,
   CreditCard,
+  Crosshair,
   FileText,
   Filter,
   Gem,
@@ -68,6 +69,7 @@ const groups: { title: string; links: Item[] }[] = [
       { href: "/mailings", label: "Disparos e agenda", icon: Megaphone },
       { href: "/segments", label: "Segmentos", icon: Filter },
       { href: "/links", label: "Links e leads", icon: Link2 },
+      { href: "/tracking", label: "Rastreamento", icon: Crosshair },
     ],
   },
   {

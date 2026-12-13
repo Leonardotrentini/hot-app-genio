@@ -187,6 +187,17 @@ export async function createAndSendPix(input: {
     stepId: attr.stepId,
     meta: { tipoPedido: order.type, planId: plan.id, ...(input.discountPct ? { descontoPct: input.discountPct } : {}) },
   });
+  {
+    const { dispararConversao } = await import("./tracking");
+    await dispararConversao({
+      tipo: "pix_gerado",
+      botId: input.botId,
+      telegramUserId: String(input.chatId),
+      orderId: order.id,
+      valorCents: amount,
+      planName: plan.name,
+    });
+  }
 
   const { schedulePixCadence } = await import("./followups");
   await schedulePixCadence({
@@ -695,13 +706,35 @@ export async function handleBotUpdate(botId: string, update: any) {
         const oldStatus = String(m.old_chat_member?.status || "");
         const dentro = (s: string) => ["member", "administrator", "creator", "restricted"].includes(s);
         if (dentro(status) !== dentro(oldStatus)) {
+          // convite exclusivo de um clique do /go (nome "c_<clique>") → liga o clique a quem entrou
+          const { clickIdFromPayload, vincularClique, dispararConversao } = await import("./tracking");
+          const inviteName = (m as { invite_link?: { name?: string } }).invite_link?.name;
+          const clickId = clickIdFromPayload(inviteName);
+          if (clickId && dentro(status)) {
+            await vincularClique(clickId, { telegramUserId: userId, botId, channelId: channel.id });
+          }
           await registrarEvento({
             tipo: dentro(status) ? "canal_entrou" : "canal_saiu",
             botId,
             channelId: channel.id,
             telegramUserId: userId,
-            meta: { de: oldStatus, para: status },
+            meta: { de: oldStatus, para: status, ...(clickId ? { clickId } : {}) },
           });
+          if (dentro(status)) {
+            // conversão "entrou no grupo": só a 1ª entrada neste canal
+            const entradas = await prisma.event
+              .count({ where: { channelId: channel.id, telegramUserId: userId, tipo: "canal_entrou" } })
+              .catch(() => 1);
+            if (entradas <= 1 || clickId) {
+              await dispararConversao({
+                tipo: "entrou_grupo",
+                botId,
+                telegramUserId: userId,
+                channelId: channel.id,
+                clickId,
+              });
+            }
+          }
         }
         if (["member", "administrator", "restricted"].includes(status)) {
           if (existing && existing.status !== "active") {

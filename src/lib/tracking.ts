@@ -1,0 +1,353 @@
+/**
+ * Rastreamento de conversões (Pixel + API de Conversões do Meta, e webhook opcional).
+ *
+ * Quatro conversões, disparadas pelo servidor no momento em que acontecem de fato:
+ *   start        → a pessoa deu /start num bot (só a 1ª vez por bot, ou quando vem de um clique novo)
+ *   entrou_grupo → entrou de fato num grupo/canal (update chat_member do Telegram)
+ *   pix_gerado   → PIX gerado
+ *   compra       → PIX pago
+ *
+ * Qual pixel recebe: os pixels da modelo do bot + o pixel da operação (link /go) de onde a pessoa veio.
+ * Casamento com o anúncio: fbclid/fbc/fbp/IP/user-agent gravados no clique do /go/<slug> e ligados ao
+ * usuário do Telegram pelo payload do /start (c_<clique>) ou pelo convite exclusivo do grupo.
+ *
+ * Tudo "melhor esforço": erro aqui nunca derruba o fluxo do bot nem do pagamento.
+ */
+import { createHash, randomBytes } from "crypto";
+import { prisma } from "./prisma";
+import { decrypt } from "./crypto";
+
+export type Conversao = "start" | "entrou_grupo" | "pix_gerado" | "compra";
+
+const GRAPH_VERSION = process.env.META_GRAPH_VERSION || "v24.0";
+const CLICK_PREFIX = "c_";
+const JANELA_CLIQUE_MS = 90 * 86400_000;
+
+// ───────────────────────── Cliques ─────────────────────────
+
+export function novoClickId() {
+  // 12 chars base36 → cabe no /start (64) e no nome do convite (32)
+  return BigInt(`0x${randomBytes(8).toString("hex")}`).toString(36).padStart(12, "0").slice(0, 12);
+}
+
+export function clickPayload(clickId: string) {
+  return `${CLICK_PREFIX}${clickId}`;
+}
+
+export function clickIdFromPayload(payload: string | null | undefined) {
+  if (!payload?.startsWith(CLICK_PREFIX)) return null;
+  const id = payload.slice(CLICK_PREFIX.length);
+  return /^[a-z0-9]{6,32}$/.test(id) ? id : null;
+}
+
+/** fbc no formato do Meta: fb.1.<ms>.<fbclid> */
+export function fbcFromFbclid(fbclid: string, at = Date.now()) {
+  return `fb.1.${at}.${fbclid}`;
+}
+
+/** Liga um clique a um usuário do Telegram (1ª vez). Devolve o clique, se existir. */
+export async function vincularClique(
+  clickId: string,
+  dados: { telegramUserId: string; botId?: string | null; channelId?: string | null },
+) {
+  try {
+    await prisma.trackingClick.updateMany({
+      where: { id: clickId, telegramUserId: null },
+      data: {
+        telegramUserId: dados.telegramUserId,
+        botId: dados.botId ?? undefined,
+        channelId: dados.channelId ?? undefined,
+        linkedAt: new Date(),
+      },
+    });
+    return await prisma.trackingClick.findUnique({ where: { id: clickId } });
+  } catch (err) {
+    console.error("[tracking] vincular clique", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+async function ultimoClique(telegramUserId: string) {
+  return prisma.trackingClick.findFirst({
+    where: { telegramUserId, createdAt: { gte: new Date(Date.now() - JANELA_CLIQUE_MS) } },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+// ───────────────────────── Disparo ─────────────────────────
+
+export type ConversaoInput = {
+  tipo: Conversao;
+  botId: string;
+  telegramUserId: string;
+  channelId?: string | null;
+  orderId?: string | null;
+  valorCents?: number | null;
+  planName?: string | null;
+  planId?: string | null;
+  /** Força o clique (ex.: o que acabou de chegar no /start) */
+  clickId?: string | null;
+  eventTime?: Date;
+};
+
+const sha = (v: string) => createHash("sha256").update(v.trim().toLowerCase()).digest("hex");
+
+function normNome(v: string | null | undefined) {
+  if (!v) return null;
+  const s = v
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "");
+  return s || null;
+}
+
+/** Nome de evento aceito pelo Meta: letras, números e _, até 40. */
+export function montarNomeEvento(tpl: string, vars: { bot?: string | null; canal?: string | null; modelo?: string | null }) {
+  const limpa = (v: string | null | undefined) =>
+    (v || "")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^A-Za-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+  const nome = tpl
+    .replace(/\{bot\}/g, limpa(vars.bot))
+    .replace(/\{canal\}/g, limpa(vars.canal))
+    .replace(/\{modelo\}/g, limpa(vars.modelo))
+    .replace(/[^A-Za-z0-9_]/g, "")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+  return nome || "Evento";
+}
+
+function eventId(i: ConversaoInput) {
+  switch (i.tipo) {
+    case "pix_gerado":
+      return `pix_${i.orderId}`;
+    case "compra":
+      return `compra_${i.orderId}`;
+    case "start":
+      return `start_${i.botId}_${i.telegramUserId}_${i.clickId || "org"}`;
+    case "entrou_grupo":
+      return `join_${i.channelId}_${i.telegramUserId}`;
+  }
+}
+
+function templateDe(p: { evStart: string; evEntrou: string; evPix: string; evCompra: string }, tipo: Conversao) {
+  return tipo === "start" ? p.evStart : tipo === "entrou_grupo" ? p.evEntrou : tipo === "pix_gerado" ? p.evPix : p.evCompra;
+}
+
+async function gravarLog(data: Parameters<typeof prisma.trackingLog.create>[0]["data"]) {
+  try {
+    await prisma.trackingLog.create({ data });
+  } catch (err) {
+    console.error("[tracking] log", err instanceof Error ? err.message : err);
+  }
+}
+
+/** Dispara a conversão para todos os pixels que se aplicam. Nunca lança erro. */
+export async function dispararConversao(input: ConversaoInput) {
+  try {
+    const bot = await prisma.bot.findUnique({
+      where: { id: input.botId },
+      select: { name: true, username: true, modeloId: true, modelo: { select: { nome: true } } },
+    });
+    if (!bot) return;
+
+    const click = input.clickId
+      ? await prisma.trackingClick.findUnique({ where: { id: input.clickId } })
+      : await ultimoClique(input.telegramUserId);
+    const link = click?.linkId
+      ? await prisma.smartLink.findUnique({ where: { id: click.linkId }, select: { trackingPixelId: true, name: true } })
+      : null;
+
+    const or: { modeloId?: string; id?: string }[] = [];
+    if (bot.modeloId) or.push({ modeloId: bot.modeloId });
+    if (link?.trackingPixelId) or.push({ id: link.trackingPixelId });
+    if (!or.length) return;
+    const pixels = await prisma.trackingPixel.findMany({ where: { ativo: true, OR: or } });
+    if (!pixels.length) return;
+
+    const planName =
+      input.planName ??
+      (input.planId ? (await prisma.plan.findUnique({ where: { id: input.planId }, select: { name: true } }))?.name : null) ??
+      null;
+    const [lead, channel] = await Promise.all([
+      prisma.lead.findFirst({
+        where: { botId: input.botId, telegramUserId: input.telegramUserId },
+        select: { firstName: true, lastName: true },
+      }),
+      input.channelId
+        ? prisma.channel.findUnique({ where: { id: input.channelId }, select: { title: true } })
+        : Promise.resolve(null),
+    ]);
+
+    const eventTime = Math.floor((input.eventTime ?? new Date()).getTime() / 1000);
+    const evId = eventId(input);
+    const fn = normNome(lead?.firstName);
+    const ln = normNome(lead?.lastName);
+    const fbc = click?.fbc || (click?.fbclid ? fbcFromFbclid(click.fbclid, click.createdAt.getTime()) : null);
+
+    const userData: Record<string, unknown> = {
+      external_id: [sha(input.telegramUserId)],
+      country: [sha("br")],
+      ...(fn ? { fn: [sha(fn)] } : {}),
+      ...(ln ? { ln: [sha(ln)] } : {}),
+      ...(fbc ? { fbc } : {}),
+      ...(click?.fbp ? { fbp: click.fbp } : {}),
+      ...(click?.ip ? { client_ip_address: click.ip } : {}),
+      ...(click?.userAgent ? { client_user_agent: click.userAgent } : {}),
+    };
+
+    const valor = input.valorCents != null ? input.valorCents / 100 : null;
+    const customData: Record<string, unknown> = {
+      bot_name: bot.name,
+      ...(bot.username ? { bot_username: bot.username } : {}),
+      ...(bot.modelo?.nome ? { modelo: bot.modelo.nome } : {}),
+      ...(channel?.title ? { canal: channel.title } : {}),
+      ...(planName ? { content_name: planName } : {}),
+      ...(input.orderId ? { order_id: input.orderId } : {}),
+      ...(valor != null ? { value: valor, currency: "BRL" } : {}),
+      ...(link?.name ? { operacao: link.name } : {}),
+      ...(click?.utmSource ? { utm_source: click.utmSource } : {}),
+      ...(click?.utmMedium ? { utm_medium: click.utmMedium } : {}),
+      ...(click?.utmCampaign ? { utm_campaign: click.utmCampaign } : {}),
+      ...(click?.utmContent ? { utm_content: click.utmContent } : {}),
+      ...(click?.utmTerm ? { utm_term: click.utmTerm } : {}),
+    };
+
+    const temNavegador = Boolean(click?.userAgent);
+    const appUrl = process.env.APP_URL || "";
+
+    await Promise.allSettled(
+      pixels.map(async (p) => {
+        const eventName = montarNomeEvento(templateDe(p, input.tipo), {
+          bot: bot.name,
+          canal: channel?.title,
+          modelo: bot.modelo?.nome,
+        });
+        const evento = {
+          event_name: eventName,
+          event_time: eventTime,
+          event_id: evId,
+          action_source: temNavegador ? "website" : "system_generated",
+          ...(temNavegador ? { event_source_url: click?.url || appUrl || undefined } : {}),
+          user_data: userData,
+          custom_data: customData,
+        };
+        const base = {
+          pixelRowId: p.id,
+          evento: input.tipo,
+          eventName,
+          eventId: evId,
+          botId: input.botId,
+          telegramUserId: input.telegramUserId,
+          clickId: click?.id ?? null,
+          valorCents: input.valorCents ?? null,
+        };
+
+        // API de Conversões
+        try {
+          const res = await fetch(
+            `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(p.pixelId)}/events?access_token=${encodeURIComponent(decrypt(p.tokenEnc))}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ data: [evento], ...(p.testEventCode ? { test_event_code: p.testEventCode } : {}) }),
+              signal: AbortSignal.timeout(5000),
+            },
+          );
+          const txt = await res.text().catch(() => "");
+          await gravarLog({ ...base, destino: "capi", ok: res.ok, httpStatus: res.status, resposta: txt.slice(0, 1000) });
+        } catch (err) {
+          await gravarLog({ ...base, destino: "capi", ok: false, resposta: err instanceof Error ? err.message : String(err) });
+        }
+
+        // Webhook extra
+        if (p.webhookUrl) {
+          try {
+            const { assertSafeExternalUrl } = await import("./security");
+            const res = await fetch(assertSafeExternalUrl(p.webhookUrl), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                event: input.tipo,
+                event_name: eventName,
+                event_id: evId,
+                event_time: eventTime,
+                pixel_id: p.pixelId,
+                telegram_user_id: input.telegramUserId,
+                bot: { id: input.botId, name: bot.name, username: bot.username },
+                modelo: bot.modelo?.nome ?? null,
+                canal: channel?.title ?? null,
+                order_id: input.orderId ?? null,
+                value: valor,
+                currency: valor != null ? "BRL" : null,
+                plano: planName,
+                click: click
+                  ? {
+                      id: click.id,
+                      slug: click.slug,
+                      fbclid: click.fbclid,
+                      fbc,
+                      fbp: click.fbp,
+                      ip: click.ip,
+                      user_agent: click.userAgent,
+                      url: click.url,
+                      utm_source: click.utmSource,
+                      utm_medium: click.utmMedium,
+                      utm_campaign: click.utmCampaign,
+                      utm_content: click.utmContent,
+                      utm_term: click.utmTerm,
+                    }
+                  : null,
+              }),
+              signal: AbortSignal.timeout(5000),
+            });
+            await gravarLog({ ...base, destino: "webhook", ok: res.ok, httpStatus: res.status });
+          } catch (err) {
+            await gravarLog({ ...base, destino: "webhook", ok: false, resposta: err instanceof Error ? err.message : String(err) });
+          }
+        }
+      }),
+    );
+  } catch (err) {
+    console.error("[tracking]", input.tipo, err instanceof Error ? err.message : err);
+  }
+}
+
+/** Envia um evento de teste para o pixel (aparece em "Testar eventos" do Gerenciador se houver test_event_code). */
+export async function testarPixel(id: string) {
+  const p = await prisma.trackingPixel.findUnique({ where: { id } });
+  if (!p) throw new Error("Pixel não encontrado");
+  const evento = {
+    event_name: "TesteHotOps",
+    event_time: Math.floor(Date.now() / 1000),
+    event_id: `teste_${Date.now()}`,
+    action_source: "system_generated",
+    user_data: { external_id: [sha("teste")], country: [sha("br")] },
+    custom_data: { origem: "painel" },
+  };
+  const res = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(p.pixelId)}/events?access_token=${encodeURIComponent(decrypt(p.tokenEnc))}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: [evento], ...(p.testEventCode ? { test_event_code: p.testEventCode } : {}) }),
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  const resposta = await res.text().catch(() => "");
+  await gravarLog({
+    pixelRowId: p.id,
+    destino: "capi",
+    evento: "teste",
+    eventName: evento.event_name,
+    eventId: evento.event_id,
+    ok: res.ok,
+    httpStatus: res.status,
+    resposta: resposta.slice(0, 1000),
+  });
+  return { ok: res.ok, status: res.status, resposta };
+}

@@ -494,6 +494,10 @@ model SmartLink {
   distribution String   @default("priority")
   source       String   @default("facebook")
   botIdsJson   String   @default("[]")
+  /// Destino grupo/canal (em vez de bot): cada clique ganha um convite próprio para atribuir a entrada
+  channelId    String?
+  /// Pixel da operação (além dos pixels da modelo do bot)
+  trackingPixelId String?
   protectOrigin Boolean @default(false)
   blockDesktop Boolean  @default(false)
   clicks       Int      @default(0)
@@ -582,4 +586,77 @@ model AuditLog {
   meta      String?
   createdAt DateTime @default(now())
   bot       Bot?     @relation(fields: [botId], references: [id], onDelete: SetNull)
+}
+
+/// Pixel do Meta + token da API de Conversões. Dispara para os bots da modelo (modeloId) e para os links que apontam para ele.
+/// Nomes de evento aceitam {bot}, {canal} e {modelo}.
+model TrackingPixel {
+  id            String   @id @default(cuid())
+  nome          String
+  pixelId       String
+  tokenEnc      String
+  testEventCode String?
+  modeloId      String?
+  ativo         Boolean  @default(true)
+  evStart       String   @default("Start_{bot}")
+  evEntrou      String   @default("EntrouGrupo")
+  evPix         String   @default("InitiateCheckout")
+  evCompra      String   @default("Purchase")
+  /// Webhook extra (POST JSON) com cada conversão
+  webhookUrl    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([modeloId])
+  @@map("tracking_pixels")
+}
+
+/// Um clique no /go/<slug>: guarda fbclid/fbc/fbp/IP/UA/UTMs e depois o usuário do Telegram que veio dele.
+model TrackingClick {
+  id             String    @id
+  linkId         String?
+  slug           String?
+  fbclid         String?
+  fbc            String?
+  fbp            String?
+  ip             String?
+  userAgent      String?
+  url            String?
+  referer        String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmContent     String?
+  utmTerm        String?
+  botId          String?
+  channelId      String?
+  telegramUserId String?
+  linkedAt       DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([telegramUserId, createdAt])
+  @@index([linkId, createdAt])
+  @@map("tracking_clicks")
+}
+
+/// Cada envio para a API de Conversões / webhook (para conferir no painel).
+model TrackingLog {
+  id             String   @id @default(cuid())
+  pixelRowId     String?
+  destino        String // capi | webhook
+  evento         String // start | entrou_grupo | pix_gerado | compra
+  eventName      String
+  eventId        String
+  botId          String?
+  telegramUserId String?
+  clickId        String?
+  valorCents     Int?
+  ok             Boolean
+  httpStatus     Int?
+  resposta       String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([pixelRowId, createdAt])
+  @@map("tracking_logs")
 }

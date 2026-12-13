@@ -8,13 +8,15 @@ export async function GET() {
 
 const schema = z.object({
   name: z.string().min(1),
-  slug: z.string().min(2),
+  slug: z.string().min(2).regex(/^[A-Za-z0-9_-]+$/, "Slug só com letras, números, - e _"),
   botId: z.string().optional().nullable(),
   distribution: z.string().default("priority"),
   source: z.string().default("facebook"),
   botIdsJson: z.string().default("[]"),
   protectOrigin: z.boolean().optional(),
   blockDesktop: z.boolean().optional(),
+  channelId: z.string().optional().nullable(),
+  trackingPixelId: z.string().optional().nullable(),
 });
 
 export async function POST(req: Request) {

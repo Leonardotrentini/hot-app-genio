@@ -1,0 +1,491 @@
+"use client";
+
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Badge, Button, Card, CardHeader, Input, Label, PageHeader, Select } from "@/components/ui";
+
+type Modelo = { id: string; nome: string };
+type Bot = { id: string; name: string; username: string | null };
+type Channel = { id: string; title: string; bot?: { name: string } | null };
+type Pixel = {
+  id: string;
+  nome: string;
+  pixelId: string;
+  testEventCode: string | null;
+  modeloId: string | null;
+  ativo: boolean;
+  evStart: string;
+  evEntrou: string;
+  evPix: string;
+  evCompra: string;
+  webhookUrl: string | null;
+  temToken: boolean;
+};
+type LinkItem = {
+  id: string;
+  name: string;
+  slug: string;
+  botId: string | null;
+  channelId: string | null;
+  trackingPixelId: string | null;
+  clicks: number;
+};
+type Log = {
+  id: string;
+  destino: string;
+  evento: string;
+  eventName: string;
+  ok: boolean;
+  httpStatus: number | null;
+  resposta: string | null;
+  clickId: string | null;
+  valorCents: number | null;
+  createdAt: string;
+};
+type Logs = { logs: Log[]; resumo: { evento: string; ok: boolean; _count: number }[]; cliques: number; cliquesLigados: number };
+
+const PIXEL_VAZIO = {
+  nome: "",
+  pixelId: "",
+  token: "",
+  testEventCode: "",
+  modeloId: "",
+  evStart: "Start_{bot}",
+  evEntrou: "EntrouGrupo",
+  evPix: "InitiateCheckout",
+  evCompra: "Purchase",
+  webhookUrl: "",
+};
+
+const EVENTOS: Record<string, string> = {
+  start: "Start no bot",
+  entrou_grupo: "Entrou no grupo",
+  pix_gerado: "PIX gerado",
+  compra: "Compra",
+  teste: "Teste",
+};
+
+function snippetLP() {
+  return `<script>
+(function(){
+  function ck(n){var m=document.cookie.match('(^|;)\\\\s*'+n+'=([^;]*)');return m?decodeURIComponent(m[2]):''}
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[href*="/go/"]'); if(!a) return;
+    var u=new URL(a.href, location.href);
+    new URLSearchParams(location.search).forEach(function(v,k){ if(!u.searchParams.has(k)) u.searchParams.set(k,v) });
+    var fbp=ck('_fbp'), fbc=ck('_fbc');
+    if(fbp) u.searchParams.set('fbp',fbp);
+    if(fbc) u.searchParams.set('fbc',fbc);
+    u.searchParams.set('lp', location.origin+location.pathname);
+    a.href=u.toString();
+  }, true);
+})();
+</script>`;
+}
+
+export default function TrackingPage() {
+  const [modelos, setModelos] = useState<Modelo[]>([]);
+  const [bots, setBots] = useState<Bot[]>([]);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [pixels, setPixels] = useState<Pixel[]>([]);
+  const [links, setLinks] = useState<LinkItem[]>([]);
+  const [logs, setLogs] = useState<Logs | null>(null);
+  const [pf, setPf] = useState(PIXEL_VAZIO);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [lf, setLf] = useState({ name: "", slug: "", destino: "bot", botId: "", channelId: "", trackingPixelId: "" });
+  const [msg, setMsg] = useState("");
+  const [testando, setTestando] = useState<string | null>(null);
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+
+  async function load() {
+    const j = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : []));
+    const [m, b, c, p, l, g] = await Promise.all([
+      j("/api/modelos"),
+      j("/api/bots"),
+      j("/api/channels"),
+      j("/api/tracking/pixels"),
+      j("/api/links"),
+      fetch("/api/tracking/logs").then((r) => (r.ok ? r.json() : null)),
+    ]);
+    setModelos(Array.isArray(m) ? m : m.modelos || []);
+    setBots(b);
+    setChannels(c);
+    setPixels(p);
+    setLinks(l);
+    setLogs(g);
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const nomeModelo = useMemo(() => Object.fromEntries(modelos.map((m) => [m.id, m.nome])), [modelos]);
+  const nomePixel = useMemo(() => Object.fromEntries(pixels.map((p) => [p.id, p.nome])), [pixels]);
+
+  async function salvarPixel(e: FormEvent) {
+    e.preventDefault();
+    setMsg("");
+    const body = {
+      ...pf,
+      token: pf.token || undefined,
+      testEventCode: pf.testEventCode || null,
+      modeloId: pf.modeloId || null,
+      webhookUrl: pf.webhookUrl || null,
+    };
+    const res = await fetch(editId ? `/api/tracking/pixels/${editId}` : "/api/tracking/pixels", {
+      method: editId ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) return setMsg(data.error || "Erro ao salvar");
+    setMsg(editId ? "Pixel atualizado" : "Pixel criado");
+    setPf(PIXEL_VAZIO);
+    setEditId(null);
+    load();
+  }
+
+  function editar(p: Pixel) {
+    setEditId(p.id);
+    setPf({
+      nome: p.nome,
+      pixelId: p.pixelId,
+      token: "",
+      testEventCode: p.testEventCode || "",
+      modeloId: p.modeloId || "",
+      evStart: p.evStart,
+      evEntrou: p.evEntrou,
+      evPix: p.evPix,
+      evCompra: p.evCompra,
+      webhookUrl: p.webhookUrl || "",
+    });
+  }
+
+  async function alternar(p: Pixel) {
+    await fetch(`/api/tracking/pixels/${p.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ativo: !p.ativo }),
+    });
+    load();
+  }
+
+  async function excluir(p: Pixel) {
+    if (!confirm(`Excluir o pixel "${p.nome}"?`)) return;
+    await fetch(`/api/tracking/pixels/${p.id}`, { method: "DELETE" });
+    load();
+  }
+
+  async function testar(p: Pixel) {
+    setTestando(p.id);
+    const r = await fetch(`/api/tracking/pixels/${p.id}/test`, { method: "POST" }).then((x) => x.json());
+    setTestando(null);
+    setMsg(r.ok ? `Teste enviado para ${p.nome} ✓` : `Falhou (${r.status ?? ""}): ${r.resposta || r.error || ""}`.slice(0, 300));
+    load();
+  }
+
+  async function criarLink(e: FormEvent) {
+    e.preventDefault();
+    setMsg("");
+    const slug = lf.slug || lf.name.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    const body = {
+      name: lf.name,
+      slug,
+      botId: lf.destino === "bot" ? lf.botId || null : null,
+      botIdsJson: JSON.stringify(lf.destino === "bot" && lf.botId ? [lf.botId] : []),
+      channelId: lf.destino === "grupo" ? lf.channelId || null : null,
+      trackingPixelId: lf.trackingPixelId || null,
+      source: "facebook",
+    };
+    const res = await fetch("/api/links", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) return setMsg(data.error || "Erro ao criar link");
+    setMsg(`Link criado: ${origin}/go/${slug}`);
+    setLf({ name: "", slug: "", destino: lf.destino, botId: lf.botId, channelId: lf.channelId, trackingPixelId: lf.trackingPixelId });
+    load();
+  }
+
+  async function mudarPixelDoLink(l: LinkItem, trackingPixelId: string) {
+    await fetch(`/api/links/${l.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trackingPixelId: trackingPixelId || null }),
+    });
+    load();
+  }
+
+  const resumo = (evento: string) => {
+    const ok = logs?.resumo.find((r) => r.evento === evento && r.ok)?._count ?? 0;
+    const erro = logs?.resumo.find((r) => r.evento === evento && !r.ok)?._count ?? 0;
+    return { ok, erro };
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Marketing"
+        title="Rastreamento"
+        subtitle="Pixel + API de Conversões do Meta por modelo e por operação. Dispara pelo servidor: start no bot, entrada no grupo, PIX gerado e compra."
+      />
+
+      {msg ? <Card className="text-sm text-accent">{msg}</Card> : null}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Card>
+          <div className="text-[12px] text-white/45">Cliques rastreados (7d)</div>
+          <div className="mt-1 text-xl font-semibold text-white">{logs?.cliques ?? 0}</div>
+          <div className="text-[12px] text-white/40">{logs?.cliquesLigados ?? 0} ligados a um usuário do Telegram</div>
+        </Card>
+        {(["start", "entrou_grupo", "pix_gerado", "compra"] as const).map((ev) => {
+          const r = resumo(ev);
+          return (
+            <Card key={ev}>
+              <div className="text-[12px] text-white/45">{EVENTOS[ev]} (7d)</div>
+              <div className="mt-1 text-xl font-semibold text-white">{r.ok}</div>
+              <div className={`text-[12px] ${r.erro ? "text-red-300" : "text-white/40"}`}>{r.erro} com erro</div>
+            </Card>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title={editId ? "Editar pixel" : "Novo pixel"}
+            description="Pixel da modelo dispara para todos os bots dela. Sem modelo = só para os links (operações) que apontarem para ele."
+          />
+          <form onSubmit={salvarPixel} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Nome</Label>
+                <Input value={pf.nome} onChange={(e) => setPf({ ...pf, nome: e.target.value })} placeholder="Thayna — LP" required />
+              </div>
+              <div>
+                <Label>Pixel ID</Label>
+                <Input value={pf.pixelId} onChange={(e) => setPf({ ...pf, pixelId: e.target.value.trim() })} placeholder="1234567890" required />
+              </div>
+            </div>
+            <div>
+              <Label>Token da API de Conversões {editId ? "(deixe vazio para manter)" : ""}</Label>
+              <Input type="password" value={pf.token} onChange={(e) => setPf({ ...pf, token: e.target.value })} placeholder="EAAB..." required={!editId} />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Modelo</Label>
+                <Select value={pf.modeloId} onChange={(e) => setPf({ ...pf, modeloId: e.target.value })}>
+                  <option value="">— só operações (links) —</option>
+                  {modelos.map((m) => (
+                    <option key={m.id} value={m.id}>{m.nome}</option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label>Código de teste (opcional)</Label>
+                <Input value={pf.testEventCode} onChange={(e) => setPf({ ...pf, testEventCode: e.target.value })} placeholder="TEST12345" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Evento: start no bot</Label>
+                <Input value={pf.evStart} onChange={(e) => setPf({ ...pf, evStart: e.target.value })} />
+              </div>
+              <div>
+                <Label>Evento: entrou no grupo</Label>
+                <Input value={pf.evEntrou} onChange={(e) => setPf({ ...pf, evEntrou: e.target.value })} />
+              </div>
+              <div>
+                <Label>Evento: PIX gerado</Label>
+                <Input value={pf.evPix} onChange={(e) => setPf({ ...pf, evPix: e.target.value })} />
+              </div>
+              <div>
+                <Label>Evento: compra</Label>
+                <Input value={pf.evCompra} onChange={(e) => setPf({ ...pf, evCompra: e.target.value })} />
+              </div>
+            </div>
+            <p className="text-[12px] text-white/40">
+              Variáveis: <code>{"{bot}"}</code> nome do bot, <code>{"{canal}"}</code> nome do grupo, <code>{"{modelo}"}</code>. Ex.: <code>Start_{"{bot}"}</code> vira{" "}
+              <code>Start_Thayna_VIP</code>. Todo evento também leva <code>bot_name</code>, <code>canal</code>, <code>modelo</code>, <code>operacao</code> e UTMs no
+              custom_data, para montar conversões personalizadas.
+            </p>
+            <div>
+              <Label>Webhook extra (opcional)</Label>
+              <Input value={pf.webhookUrl} onChange={(e) => setPf({ ...pf, webhookUrl: e.target.value })} placeholder="https://… (recebe um POST JSON por conversão)" />
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit">{editId ? "Salvar" : "Adicionar pixel"}</Button>
+              {editId ? (
+                <Button type="button" variant="secondary" onClick={() => { setEditId(null); setPf(PIXEL_VAZIO); }}>
+                  Cancelar
+                </Button>
+              ) : null}
+            </div>
+          </form>
+        </Card>
+
+        <div className="space-y-3">
+          {pixels.length === 0 ? <Card className="text-sm text-white/45">Nenhum pixel ainda.</Card> : null}
+          {pixels.map((p) => (
+            <Card key={p.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-medium text-white">{p.nome}</div>
+                  <div className="text-[12px] text-white/45">
+                    Pixel {p.pixelId} · {p.modeloId ? `Modelo: ${nomeModelo[p.modeloId] ?? "?"}` : "Só operações"}
+                    {p.testEventCode ? ` · teste ${p.testEventCode}` : ""}
+                  </div>
+                  <div className="mt-1 text-[12px] text-white/40">
+                    {p.evStart} · {p.evEntrou} · {p.evPix} · {p.evCompra}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={p.ativo ? "success" : "neutral"} dot>{p.ativo ? "Ativo" : "Pausado"}</Badge>
+                  <Button size="sm" variant="secondary" loading={testando === p.id} onClick={() => testar(p)}>Testar</Button>
+                  <Button size="sm" variant="secondary" onClick={() => editar(p)}>Editar</Button>
+                  <Button size="sm" variant="secondary" onClick={() => alternar(p)}>{p.ativo ? "Pausar" : "Ativar"}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => excluir(p)}>Excluir</Button>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Novo link rastreado (operação)"
+            description="Use este link no botão da LP ou na bio do perfil. Cada clique grava fbclid/fbp/IP/UTMs e é ligado ao usuário quando ele dá /start ou entra no grupo."
+          />
+          <form onSubmit={criarLink} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Nome da operação</Label>
+                <Input value={lf.name} onChange={(e) => setLf({ ...lf, name: e.target.value })} placeholder="LP Thayna" required />
+              </div>
+              <div>
+                <Label>Slug</Label>
+                <Input value={lf.slug} onChange={(e) => setLf({ ...lf, slug: e.target.value })} placeholder="lp-thayna" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Destino</Label>
+                <Select value={lf.destino} onChange={(e) => setLf({ ...lf, destino: e.target.value })}>
+                  <option value="bot">Bot (start)</option>
+                  <option value="grupo">Grupo / canal (convite por clique)</option>
+                </Select>
+              </div>
+              {lf.destino === "bot" ? (
+                <div>
+                  <Label>Bot</Label>
+                  <Select value={lf.botId} onChange={(e) => setLf({ ...lf, botId: e.target.value })} required>
+                    <option value="">Escolha…</option>
+                    {bots.map((b) => (
+                      <option key={b.id} value={b.id}>{b.name} {b.username ? `@${b.username}` : ""}</option>
+                    ))}
+                  </Select>
+                </div>
+              ) : (
+                <div>
+                  <Label>Grupo / canal</Label>
+                  <Select value={lf.channelId} onChange={(e) => setLf({ ...lf, channelId: e.target.value })} required>
+                    <option value="">Escolha…</option>
+                    {channels.map((c) => (
+                      <option key={c.id} value={c.id}>{c.title}{c.bot?.name ? ` (${c.bot.name})` : ""}</option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+            </div>
+            <div>
+              <Label>Pixel da operação</Label>
+              <Select value={lf.trackingPixelId} onChange={(e) => setLf({ ...lf, trackingPixelId: e.target.value })}>
+                <option value="">— só o pixel da modelo —</option>
+                {pixels.map((p) => (
+                  <option key={p.id} value={p.id}>{p.nome} ({p.pixelId})</option>
+                ))}
+              </Select>
+            </div>
+            <Button type="submit">Gerar link</Button>
+          </form>
+        </Card>
+
+        <div className="space-y-3">
+          {links.map((l) => (
+            <Card key={l.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-medium text-white">{l.name}</div>
+                  <div className="truncate text-sm text-accent">{origin}/go/{l.slug}</div>
+                  <div className="text-[12px] text-white/45">
+                    {l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
+                    {l.trackingPixelId ? ` · pixel ${nomePixel[l.trackingPixelId] ?? "?"}` : ""}
+                  </div>
+                </div>
+                <Select className="max-w-[200px]" value={l.trackingPixelId ?? ""} onChange={(e) => mudarPixelDoLink(l, e.target.value)}>
+                  <option value="">Sem pixel de operação</option>
+                  {pixels.map((p) => (
+                    <option key={p.id} value={p.id}>{p.nome}</option>
+                  ))}
+                </Select>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader
+          title="Script da LP"
+          description="Cole antes do </body> da landing page (depois do Pixel do Meta). Ele repassa fbclid, _fbp, _fbc e UTMs para qualquer botão que aponte para /go/…"
+          actions={
+            <Button size="sm" variant="secondary" onClick={() => navigator.clipboard.writeText(snippetLP()).then(() => setMsg("Script copiado"))}>
+              Copiar
+            </Button>
+          }
+        />
+        <pre className="overflow-x-auto rounded-lg bg-black/40 p-3 text-[12px] text-white/70">{snippetLP()}</pre>
+      </Card>
+
+      <Card flush>
+        <div className="p-5 pb-0">
+          <CardHeader title="Últimos disparos" description="Cada envio para a API de Conversões e para o webhook." />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px]">
+            <thead className="text-white/40">
+              <tr>
+                <th className="px-5 py-2 font-medium">Quando</th>
+                <th className="px-3 py-2 font-medium">Conversão</th>
+                <th className="px-3 py-2 font-medium">Evento</th>
+                <th className="px-3 py-2 font-medium">Destino</th>
+                <th className="px-3 py-2 font-medium">Clique</th>
+                <th className="px-3 py-2 font-medium">Valor</th>
+                <th className="px-5 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(logs?.logs ?? []).map((g) => (
+                <tr key={g.id} className="border-t border-line text-white/75">
+                  <td className="px-5 py-2 whitespace-nowrap">{new Date(g.createdAt).toLocaleString("pt-BR")}</td>
+                  <td className="px-3 py-2">{EVENTOS[g.evento] ?? g.evento}</td>
+                  <td className="px-3 py-2 font-mono text-[12px]">{g.eventName}</td>
+                  <td className="px-3 py-2">{g.destino === "capi" ? "API Conversões" : "Webhook"}</td>
+                  <td className="px-3 py-2">{g.clickId ? <Badge tone="info">anúncio</Badge> : <span className="text-white/35">orgânico</span>}</td>
+                  <td className="px-3 py-2">{g.valorCents != null ? (g.valorCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—"}</td>
+                  <td className="px-5 py-2" title={g.resposta ?? ""}>
+                    <Badge tone={g.ok ? "success" : "danger"} dot>{g.ok ? "OK" : `Erro ${g.httpStatus ?? ""}`}</Badge>
+                  </td>
+                </tr>
+              ))}
+              {!logs?.logs.length ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-6 text-center text-white/40">Nenhum disparo ainda.</td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
