@@ -76,3 +76,16 @@ describe("atribuir bots", () => {
     await expect(m.criarModelo({ nome: " thayna " })).rejects.toThrow(/Já existe/);
   });
 });
+
+describe("visão geral", () => {
+  it("canais-cofre não contam como canal da modelo", async () => {
+    db.modelo.findUnique.mockResolvedValue({ id: "M1", nome: "Thayna", cor: "#fff", notas: null, ativo: true });
+    db.bot.findMany.mockResolvedValue([{ id: "b1", name: "B", username: "b", isActive: true, vaultChatId: "-100cofre", funnel: null }]);
+    db.channel.findMany.mockResolvedValue([]);
+    db.media.groupBy.mockResolvedValue([]);
+    db.flowStep.groupBy.mockResolvedValue([]);
+    (db.order as unknown as { aggregate: unknown }).aggregate = vi.fn().mockResolvedValue({ _sum: { amountCents: 0 }, _count: 0 });
+    await m.visaoGeral("M1");
+    expect(db.channel.findMany.mock.calls[0][0].where).toMatchObject({ botId: { in: ["b1"] }, chatId: { notIn: ["-100cofre"] } });
+  });
+});

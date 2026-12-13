@@ -135,10 +135,12 @@ export async function visaoGeral(modelo: string, dias = 30) {
   });
   const botIds = bots.map((b) => b.id);
   const inBots = { botId: { in: botIds } };
+  // canais-cofre guardam mídias: não entram como canal da modelo
+  const cofres = bots.map((b) => b.vaultChatId).filter((x): x is string => Boolean(x));
 
   const [channels, members, midias, etapas, pagos, pendentes, leads, starts] = await Promise.all([
     prisma.channel.findMany({
-      where: { ...inBots, isActive: true },
+      where: { ...inBots, isActive: true, ...(cofres.length ? { chatId: { notIn: cofres } } : {}) },
       select: { id: true, title: true, botId: true, chatId: true, _count: { select: { memberships: { where: { status: "active", expiresAt: { gt: now } } } } } },
       orderBy: { title: "asc" },
     }),
