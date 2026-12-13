@@ -27,9 +27,17 @@ export async function GET(_req: Request, ctx: Ctx) {
     const msg = e instanceof Error ? e.message : "";
     console.error("[media/preview] getFile", id, msg);
     const tooBig = /too big/i.test(msg);
+    // token não decifra: a ENCRYPTION_KEY deste servidor não é a mesma que cifrou o token do bot
+    const badKey = /unable to authenticate data|Unsupported state/i.test(msg);
     return NextResponse.json(
-      { error: tooBig ? "Arquivo acima de 20 MB: o Telegram não deixa baixar a prévia" : "Falha ao buscar no Telegram" },
-      { status: tooBig ? 413 : 502 },
+      {
+        error: tooBig
+          ? "Arquivo acima de 20 MB: o Telegram não deixa baixar a prévia"
+          : badKey
+            ? "Não deu para abrir o token do bot: a ENCRYPTION_KEY deste servidor é diferente da de produção"
+            : "Falha ao buscar no Telegram",
+      },
+      { status: tooBig ? 413 : badKey ? 500 : 502 },
     );
   }
   if (!filePath) return NextResponse.json({ error: "Telegram não devolveu o arquivo" }, { status: 502 });
