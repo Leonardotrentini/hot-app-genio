@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Button, Label, Select } from "@/components/ui";
+import { confirmar } from "@/components/feedback";
 
 type Midia = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
 type Plan = { id: string; name: string; priceCents: number; isActive: boolean };
@@ -52,8 +53,8 @@ export function AbTesteEtapa(props: {
     };
   }, [botId, stepId, versao]);
 
-  async function enviar(body: Record<string, unknown>, confirmar?: string) {
-    if (confirmar && !window.confirm(confirmar)) return;
+  async function enviar(body: Record<string, unknown>, aviso?: string) {
+    if (aviso && !(await confirmar({ titulo: "Confirmar teste A/B", descricao: aviso, acao: "Confirmar" }))) return;
     setBusy(true);
     setErro("");
     try {
@@ -88,7 +89,7 @@ export function AbTesteEtapa(props: {
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-medium text-white">Teste A/B</h4>
         {teste.ativo ? (
-          <span className="rounded-full bg-sky-400/15 px-2 py-0.5 text-[11px] text-sky-200">
+          <span className="rounded-full bg-sky-400/15 px-2 py-0.5 text-2xs text-sky-200">
             rodando desde {new Date(teste.desde).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
           </span>
         ) : null}
@@ -96,7 +97,7 @@ export function AbTesteEtapa(props: {
 
       {!teste.ativo && !form ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-white/50">
+          <p className="text-xs text-fg-3">
             Crie uma versão B (outro texto, mídia ou preço). Metade dos leads recebe cada uma e o painel mostra qual vende mais.
           </p>
           <Button variant="secondary" onClick={() => setForm({ ...base, planos: [...base.planos] })}>
@@ -107,7 +108,7 @@ export function AbTesteEtapa(props: {
 
       {!teste.ativo && form ? (
         <div className="space-y-3">
-          <p className="text-xs text-white/50">
+          <p className="text-xs text-fg-3">
             A versão A é a etapa publicada. Botões, áudio, atraso e gatilho são os mesmos nas duas.
           </p>
           <div>
@@ -140,7 +141,7 @@ export function AbTesteEtapa(props: {
                       key={p.id}
                       type="button"
                       onClick={() => setForm({ ...form, planos: on ? form.planos.filter((x) => x !== p.id) : [...form.planos, p.id] })}
-                      className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70"} ${p.isActive ? "" : "opacity-50"}`}
+                      className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2"} ${p.isActive ? "" : "opacity-50"}`}
                     >
                       {p.name} · {brl(p.priceCents)}
                     </button>
@@ -172,7 +173,7 @@ export function AbTesteEtapa(props: {
         <div className="space-y-3">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="text-white/40">
+              <thead className="text-fg-3">
                 <tr>
                   <th className="py-1 pr-2 font-normal">Versão</th>
                   <th className="px-2 py-1 text-right font-normal">Receberam</th>
@@ -182,7 +183,7 @@ export function AbTesteEtapa(props: {
                   <th className="py-1 pl-2 text-right font-normal">Bloquearam</th>
                 </tr>
               </thead>
-              <tbody className="text-white/85">
+              <tbody className="text-fg">
                 {(["A", "B"] as const).map((v) => {
                   const r = teste.resultado[v];
                   const lider = teste.veredito.lider === v;
@@ -190,14 +191,14 @@ export function AbTesteEtapa(props: {
                     <tr key={v} className="border-t border-white/5">
                       <td className="py-1.5 pr-2">
                         <span className={lider ? "font-semibold text-accent" : ""}>{v}</span>
-                        <span className="ml-1 text-white/40">{v === "A" ? "atual" : nomeMidia(teste.versaoB.midiaId)}</span>
+                        <span className="ml-1 text-fg-3">{v === "A" ? "atual" : nomeMidia(teste.versaoB.midiaId)}</span>
                       </td>
                       <td className="px-2 text-right tabular-nums">{r.receberam}</td>
                       <td className="px-2 text-right tabular-nums">
-                        {r.geraramPix} <span className="text-white/40">({pct(r.taxaPix)})</span>
+                        {r.geraramPix} <span className="text-fg-3">({pct(r.taxaPix)})</span>
                       </td>
                       <td className="px-2 text-right tabular-nums">
-                        {r.compraram} <span className="text-white/40">({pct(r.taxaCompra)})</span>
+                        {r.compraram} <span className="text-fg-3">({pct(r.taxaCompra)})</span>
                       </td>
                       <td className="px-2 text-right tabular-nums">{brl(r.receitaCents)}</td>
                       <td className="pl-2 text-right tabular-nums">{r.bloquearam}</td>
@@ -207,9 +208,9 @@ export function AbTesteEtapa(props: {
               </tbody>
             </table>
           </div>
-          <p className={`text-xs ${teste.veredito.confiavel ? "text-accent" : "text-white/60"}`}>{teste.veredito.texto}</p>
-          <details className="text-xs text-white/60">
-            <summary className="cursor-pointer text-white/50">Ver texto da versão B</summary>
+          <p className={`text-xs ${teste.veredito.confiavel ? "text-accent" : "text-fg-2"}`}>{teste.veredito.texto}</p>
+          <details className="text-xs text-fg-2">
+            <summary className="cursor-pointer text-fg-3">Ver texto da versão B</summary>
             <p className="mt-1 whitespace-pre-wrap">{teste.versaoB.texto.replace(/<[^>]+>/g, "") || "(sem texto)"}</p>
           </details>
           <div className="flex flex-wrap justify-end gap-2">

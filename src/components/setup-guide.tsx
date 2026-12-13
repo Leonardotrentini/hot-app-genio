@@ -3,8 +3,8 @@ import { Card } from "@/components/ui";
 export function BotSetupGuide() {
   return (
     <Card className="border-accent/20 bg-accent/5">
-      <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Como criar o bot</h2>
-      <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-white/75">
+      <h2 className="mb-3 text-lg font-medium tracking-[-0.01em] text-white">Como criar o bot</h2>
+      <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-fg-2">
         <li>
           Abra o Telegram e fale com{" "}
           <a
@@ -40,7 +40,7 @@ export function BotSetupGuide() {
           para o bot responder sem túnel. Em produção (Vercel/HTTPS) o webhook registra sozinho.
         </li>
       </ol>
-      <p className="mt-3 text-xs text-white/45">
+      <p className="mt-3 text-xs text-fg-3">
         Dica: se já tiver um bot, use <code className="rounded bg-black/40 px-1">/token</code> no
         BotFather para gerar um token novo (e invalide o antigo se vazou).
       </p>
@@ -51,8 +51,8 @@ export function BotSetupGuide() {
 export function ChannelSetupGuide() {
   return (
     <Card className="border-accent/20 bg-accent/5">
-      <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Como criar e vincular o canal</h2>
-      <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-white/75">
+      <h2 className="mb-3 text-lg font-medium tracking-[-0.01em] text-white">Como criar e vincular o canal</h2>
+      <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-fg-2">
         <li>
           No Telegram: <strong className="text-white">Novo canal</strong> → nome (ex.: previas -
           teste) → público ou privado.
@@ -99,7 +99,7 @@ export function ChannelSetupGuide() {
           entrega automática após o PIX.
         </li>
       </ol>
-      <p className="mt-3 text-xs text-white/45">
+      <p className="mt-3 text-xs text-fg-3">
         Sem o bot como admin, invite links e kick por expiração não funcionam.
       </p>
     </Card>

@@ -99,8 +99,8 @@ export default function ConversationsPage() {
                   {c.telegramUsername ? `@${c.telegramUsername}` : c.telegramUserId}
                   {c.unreadCount ? ` (${c.unreadCount})` : ""}
                 </div>
-                <div className="truncate text-xs text-white/50">{c.lastMessage}</div>
-                <div className="mt-1 text-[10px] text-white/35">
+                <div className="truncate text-xs text-fg-3">{c.lastMessage}</div>
+                <div className="mt-1 text-2xs text-fg-4">
                   {c.bot.name} · {format(new Date(c.lastMessageAt), "dd/MM HH:mm")}
                 </div>
               </Card>
@@ -110,14 +110,14 @@ export default function ConversationsPage() {
 
         <Card className="min-h-[70vh]">
           {!selected ? (
-            <p className="text-sm text-white/50">Selecione uma conversa</p>
+            <p className="text-sm text-fg-3">Selecione uma conversa</p>
           ) : (
             <div className="flex h-full flex-col">
               <div className="mb-3 border-b border-line pb-3">
                 <div className="font-medium text-white">
                   {selected.telegramUsername || selected.telegramUserId}
                 </div>
-                <div className="text-xs text-white/50">
+                <div className="text-xs text-fg-3">
                   {selected.bot.name} · ID {selected.telegramUserId}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -138,7 +138,7 @@ export default function ConversationsPage() {
                     }`}
                   >
                     <div className="whitespace-pre-wrap">{m.text}</div>
-                    <div className="mt-1 text-[10px] opacity-50">{format(new Date(m.createdAt), "HH:mm")}</div>
+                    <div className="mt-1 text-2xs opacity-50">{format(new Date(m.createdAt), "HH:mm")}</div>
                   </div>
                 ))}
               </div>

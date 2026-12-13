@@ -6,7 +6,7 @@ export default function AcessoPage() {
       <Card className="max-w-lg text-center">
         <div className="text-xs tracking-[0.2em] text-accent uppercase">Acesso</div>
         <h1 className="mt-2 text-2xl font-semibold text-white">Pagamento em breve</h1>
-        <p className="mt-3 text-sm text-white/60">
+        <p className="mt-3 text-sm text-fg-2">
           A cobrança automática via AmploPay (PIX) entra na próxima fase. Por enquanto o
           acesso é liberado manualmente pelo painel HOT Ops.
         </p>

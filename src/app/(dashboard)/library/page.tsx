@@ -6,6 +6,7 @@ import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui"
 import { VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { MediaAcervo } from "@/components/media-acervo";
+import { confirmar } from "@/components/feedback";
 
 type Bot = { id: string; name: string; username: string | null };
 type Vault = { botId: string; status: VaultStatus; titulo?: string | null; erro?: string | null };
@@ -156,7 +157,7 @@ export default function LibraryPage() {
   }
 
   async function remove(body: { ids?: string[]; pasta?: string; soErros?: boolean }, descricao: string) {
-    if (!window.confirm(`Excluir ${descricao}? A mídia sai da biblioteca (a cópia no canal-cofre continua lá).`)) return;
+    if (!(await confirmar({ titulo: `Excluir ${descricao}?`, descricao: "A mídia sai da biblioteca. A cópia no canal-cofre continua lá.", acao: "Excluir", perigo: true }))) return;
     setLibBusy(true);
     setLibMsg(null);
     try {
@@ -316,7 +317,7 @@ export default function LibraryPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
         <Card>
-          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Enviar do computador</h2>
+          <h2 className="mb-4 text-lg font-medium tracking-[-0.01em] text-white">Enviar do computador</h2>
           <div className="space-y-3">
             <div>
               <Label>Bot</Label>
@@ -330,7 +331,7 @@ export default function LibraryPage() {
               {vault ? (
                 <div className="mt-2 flex items-center gap-2 text-xs">
                   <span className={`rounded-full px-2 py-0.5 ${vaultBadgeClass(vault.status)}`}>{VAULT_LABEL[vault.status]}</span>
-                  {vault.titulo ? <span className="text-white/50">{vault.titulo}</span> : null}
+                  {vault.titulo ? <span className="text-fg-3">{vault.titulo}</span> : null}
                 </div>
               ) : null}
               {vault && !vaultOk ? (
@@ -344,7 +345,7 @@ export default function LibraryPage() {
             <div>
               <Label>Pasta</Label>
               <Input value={pasta} onChange={(e) => setPasta(e.target.value)} placeholder="ex.: videos, previas, vip" />
-              <p className="mt-1 text-xs text-white/40">
+              <p className="mt-1 text-xs text-fg-3">
                 A ordem segue o nome dos arquivos (1, 2, 10…) e continua depois do que já existe nessa pasta.
               </p>
             </div>
@@ -361,11 +362,11 @@ export default function LibraryPage() {
                 addFiles(e.dataTransfer.files);
               }}
               className={`rounded-xl border-2 border-dashed px-4 py-8 text-center text-sm ${
-                drag ? "border-accent bg-accent/5 text-white" : "border-white/15 text-white/60"
+                drag ? "border-accent bg-accent/5 text-white" : "border-white/15 text-fg-2"
               }`}
             >
               <p>Arraste os vídeos e fotos aqui</p>
-              <p className="mt-1 text-xs text-white/40">MP4, MOV, M4V, WEBM, JPG, PNG, WEBP · até 50 MB cada</p>
+              <p className="mt-1 text-xs text-fg-3">MP4, MOV, M4V, WEBM, JPG, PNG, WEBP · até 50 MB cada</p>
               <div className="mt-3 flex justify-center gap-2">
                 <Button variant="secondary" type="button" onClick={() => fileInput.current?.click()}>
                   Escolher arquivos
@@ -400,7 +401,7 @@ export default function LibraryPage() {
 
             {rows.length ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-2">
                   <span>
                     {rows.length} arquivo(s) · {counts.aguardando} para enviar · {counts.enviado} enviados
                     {counts.recusado ? ` · ${counts.recusado} recusados` : ""}
@@ -415,7 +416,7 @@ export default function LibraryPage() {
                 <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
                   {rows.map((r) => (
                     <div key={r.key} className="flex items-center justify-between gap-3 text-xs">
-                      <span className="truncate text-white/80" title={r.file.name}>{r.file.name}</span>
+                      <span className="truncate text-fg" title={r.file.name}>{r.file.name}</span>
                       <span
                         className={`shrink-0 ${
                           r.state === "enviado"
@@ -424,7 +425,7 @@ export default function LibraryPage() {
                               ? "text-red-300"
                               : r.state === "enviando"
                                 ? "text-yellow-300"
-                                : "text-white/40"
+                                : "text-fg-3"
                         }`}
                         title={r.motivo}
                       >
@@ -468,7 +469,7 @@ export default function LibraryPage() {
 
         <Card>
           <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Biblioteca do bot</h2>
+            <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Biblioteca do bot</h2>
             {pendingTotal ? (
               <Button variant="secondary" onClick={() => void runQueue()} disabled={processing}>
                 {processing ? `Mandando ao Telegram… (${pendingTotal})` : `Processar fila (${pendingTotal})`}
@@ -476,7 +477,7 @@ export default function LibraryPage() {
             ) : null}
           </div>
           {!folders.length ? (
-            <p className="text-sm text-white/50">Nenhuma mídia ainda.</p>
+            <p className="text-sm text-fg-3">Nenhuma mídia ainda.</p>
           ) : (
             <div className="space-y-2">
               {folders.map(([nome, st]) => {
@@ -491,7 +492,7 @@ export default function LibraryPage() {
                     }`}
                   >
                     <span className="text-white">{nome || "(sem pasta)"}</span>
-                    <span className="text-xs text-white/50">
+                    <span className="text-xs text-fg-3">
                       {total} · <span className="text-accent">{st.ready || 0} prontos</span>
                       {(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)
                         ? ` · ${(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)} na fila`
@@ -529,9 +530,9 @@ export default function LibraryPage() {
                 {shown.map((i) => (
                   <div key={i.id} className="border-b border-white/5 py-1 text-xs">
                     <div className="flex items-center justify-between gap-3">
-                      <span className="truncate text-white/80">
-                        <span className="text-white/40">#{i.ordem}</span> {i.nome}
-                        {i.parte && i.partes ? <span className="text-white/40"> · parte {i.parte}/{i.partes}</span> : null}
+                      <span className="truncate text-fg">
+                        <span className="text-fg-3">#{i.ordem}</span> {i.nome}
+                        {i.parte && i.partes ? <span className="text-fg-3"> · parte {i.parte}/{i.partes}</span> : null}
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
                         <span
@@ -549,7 +550,7 @@ export default function LibraryPage() {
                           {i.status === "compressing" && i.progresso != null ? ` ${i.progresso}%` : ""}
                         </span>
                         {i.status === "error" ? (
-                          <button type="button" disabled={libBusy} onClick={() => void retry({ ids: [i.id] })} className="text-white/60 underline hover:text-white">
+                          <button type="button" disabled={libBusy} onClick={() => void retry({ ids: [i.id] })} className="text-fg-2 underline hover:text-white">
                             tentar de novo
                           </button>
                         ) : null}
@@ -558,7 +559,7 @@ export default function LibraryPage() {
                             type="button"
                             disabled={libBusy}
                             onClick={() => void remove({ ids: [i.id] }, `"${i.nome}"`)}
-                            className="text-white/40 hover:text-red-300"
+                            className="text-fg-3 hover:text-red-300"
                             title="Excluir"
                           >
                             ✕
@@ -566,11 +567,11 @@ export default function LibraryPage() {
                         ) : null}
                       </span>
                     </div>
-                    <div className="mt-0.5 text-[11px] text-white/40">
+                    <div className="mt-0.5 text-2xs text-fg-3">
                       {i.tamanhoMB != null ? (
                         i.comprimido && i.tamanhoOriginalMB ? (
                           <span>
-                            comprimido {i.tamanhoOriginalMB} MB → <span className="text-white/70">{i.tamanhoMB} MB</span>
+                            comprimido {i.tamanhoOriginalMB} MB → <span className="text-fg-2">{i.tamanhoMB} MB</span>
                           </span>
                         ) : (
                           <span>{i.tamanhoMB} MB</span>
@@ -584,7 +585,7 @@ export default function LibraryPage() {
               </div>
             </div>
           ) : null}
-          <p className="mt-4 text-xs text-white/40">
+          <p className="mt-4 text-xs text-fg-3">
             Use as mídias prontas pelo Claude (agendar_lote_pasta, agendar_post_canal com midiaId, criar_etapa_fluxo).
           </p>
         </Card>
@@ -689,10 +690,10 @@ function LinkImport({
 
   return (
     <Card>
-      <h2 className="mb-1 text-[15px] font-medium tracking-[-0.01em] text-white">Importar do Google Drive / Dropbox</h2>
-      <p className="mb-4 text-xs text-white/40">
+      <h2 className="mb-1 text-lg font-medium tracking-[-0.01em] text-white">Importar do Google Drive / Dropbox</h2>
+      <p className="mb-4 text-xs text-fg-3">
         Cole o link de uma pasta compartilhada (“qualquer pessoa com o link”, com “Leitores podem baixar” marcado). O painel escaneia,
-        mostra o que achou e baixa tudo para o cofre de <b className="text-white/60">{botName}</b>. Subpastas viram pastas na biblioteca;
+        mostra o que achou e baixa tudo para o cofre de <b className="text-fg-2">{botName}</b>. Subpastas viram pastas na biblioteca;
         o que estiver solto entra em “{pasta.trim() || "videos"}”. Vídeos acima de 49 MB são comprimidos (ou divididos em partes).
       </p>
       <div className="space-y-3">
@@ -728,14 +729,14 @@ function LinkImport({
         ) : null}
 
         {preview ? (
-          <div className="rounded-lg border border-line bg-white/5 p-3 text-sm text-white/80">
+          <div className="rounded-lg border border-line bg-white/5 p-3 text-sm text-fg">
             <div className="font-medium text-white">
               Achei {preview.videos} vídeo(s) e {preview.fotos} foto(s) · ~{preview.tamanhoMB} MB
             </div>
-            <ul className="mt-1 space-y-0.5 text-xs text-white/60">
+            <ul className="mt-1 space-y-0.5 text-xs text-fg-2">
               {Object.entries(preview.porPasta).map(([p, n]) => (
                 <li key={p}>
-                  pasta <b className="text-white/80">{p}</b>: {n}
+                  pasta <b className="text-fg">{p}</b>: {n}
                 </li>
               ))}
               <li>
@@ -762,7 +763,7 @@ function LinkImport({
               ) : null}
             </ul>
             {preview.exemplos.length ? (
-              <p className="mt-2 truncate text-[11px] text-white/40">Ex.: {preview.exemplos.join(" · ")}</p>
+              <p className="mt-2 truncate text-2xs text-fg-3">Ex.: {preview.exemplos.join(" · ")}</p>
             ) : null}
           </div>
         ) : null}

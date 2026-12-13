@@ -4,7 +4,8 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
-import { salvarModeloCookie } from "@/components/modelo-cookie";
+import { useModelo } from "@/components/modelo-context";
+import { confirmar } from "@/components/feedback";
 
 type BotLite = { id: string; name: string; username: string | null; isActive: boolean };
 type Modelo = { id: string; nome: string; cor: string; notas: string | null; ativo: boolean; bots: BotLite[] };
@@ -20,6 +21,7 @@ export default function ModelosPage() {
   const [salvando, setSalvando] = useState(false);
   const [versao, setVersao] = useState(0);
   const router = useRouter();
+  const { trocar: trocarModelo } = useModelo();
   const load = () => setVersao((x) => x + 1);
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export default function ModelosPage() {
   }
 
   async function excluir(m: Modelo) {
-    if (!confirm(`Excluir a modelo "${m.nome}"? Os ${m.bots.length} bot(s) dela ficam "sem modelo"; nada mais é apagado.`)) return;
+    if (!(await confirmar({ titulo: `Excluir a modelo "${m.nome}"?`, descricao: `Os ${m.bots.length} bot(s) dela ficam "sem modelo"; nada mais é apagado.`, acao: "Excluir modelo", perigo: true }))) return;
     const res = await fetch(`/api/modelos/${m.id}`, { method: "DELETE" });
     const d = await res.json();
     if (!res.ok) return setMsg({ tipo: "erro", texto: d.error || "Erro ao excluir" });
@@ -76,7 +78,7 @@ export default function ModelosPage() {
   }
 
   function filtrarPor(id: string) {
-    salvarModeloCookie(id);
+    trocarModelo(id);
     router.push("/");
   }
 
@@ -129,7 +131,7 @@ export default function ModelosPage() {
         <div className="space-y-4 lg:col-span-2">
           {modelos.length === 0 ? (
             <Card>
-              <p className="text-sm text-white/60">Nenhuma modelo ainda. Crie a primeira ao lado e atribua os bots dela.</p>
+              <p className="text-sm text-fg-2">Nenhuma modelo ainda. Crie a primeira ao lado e atribua os bots dela.</p>
             </Card>
           ) : null}
           {modelos.map((m) => (
@@ -140,7 +142,7 @@ export default function ModelosPage() {
                   <Link href={`/modelos/${m.id}`} className="text-lg font-semibold text-white hover:underline">
                     {m.nome}
                   </Link>
-                  <span className="text-xs text-white/40">{m.bots.length} bot(s)</span>
+                  <span className="text-xs text-fg-3">{m.bots.length} bot(s)</span>
                 </div>
                 <div className="flex gap-2">
                   <Button variant="secondary" onClick={() => filtrarPor(m.id)}>
@@ -156,20 +158,20 @@ export default function ModelosPage() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {m.bots.map((b) => (
-                  <span key={b.id} className="flex items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-xs text-white/80">
+                  <span key={b.id} className="flex items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-xs text-fg">
                     {b.username ? `@${b.username}` : b.name}
                     {!b.isActive ? <span className="text-amber-300">pausado</span> : null}
                     <button
                       type="button"
                       title="Tirar desta modelo"
                       onClick={() => atribuir(b.id, "")}
-                      className="text-white/40 hover:text-red-300"
+                      className="text-fg-3 hover:text-red-300"
                     >
                       ×
                     </button>
                   </span>
                 ))}
-                {m.bots.length === 0 ? <span className="text-xs text-white/40">Nenhum bot atribuído</span> : null}
+                {m.bots.length === 0 ? <span className="text-xs text-fg-3">Nenhum bot atribuído</span> : null}
               </div>
             </Card>
           ))}
@@ -178,7 +180,7 @@ export default function ModelosPage() {
 
       <Card className="mt-6">
         <h2 className="mb-1 font-medium text-white">Bots e modelos</h2>
-        <p className="mb-4 text-xs text-white/50">
+        <p className="mb-4 text-xs text-fg-3">
           Cada bot pertence a uma modelo. Canais, planos, mídias, fluxos e vendas do bot passam a aparecer no filtro dela.
           {semModelo.length ? ` ${semModelo.length} bot(s) ainda sem modelo.` : ""}
         </p>
@@ -187,7 +189,7 @@ export default function ModelosPage() {
             <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
               <div className="text-sm text-white">
                 {b.username ? `@${b.username}` : b.name}
-                <span className="ml-2 text-xs text-white/40">{b.name}</span>
+                <span className="ml-2 text-xs text-fg-3">{b.name}</span>
               </div>
               <div className="w-56">
                 <Select aria-label={`Modelo do bot ${b.name}`} value={b.modeloId || ""} onChange={(e) => atribuir(b.id, e.target.value)}>

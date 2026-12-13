@@ -254,7 +254,7 @@ function InsightsFluxo() {
       </Card>
 
       {erro ? <p className="mb-4 text-sm text-red-300">{erro}</p> : null}
-      {carregando && !data ? <p className="text-white/50">Carregando...</p> : null}
+      {carregando && !data ? <p className="text-fg-3">Carregando...</p> : null}
 
       {data && r ? (
         <>
@@ -264,12 +264,12 @@ function InsightsFluxo() {
             <Kpi
               label="PIX gerados → pagos"
               value={`${r.pixGerados} → ${r.pixPagos}`}
-              sub={<span className="text-xs text-white/50">{pctTxt(r.taxaPagamentoPix)} pagos · {r.pixExpirados} expirados</span>}
+              sub={<span className="text-xs text-fg-3">{pctTxt(r.taxaPagamentoPix)} pagos · {r.pixExpirados} expirados</span>}
             />
             <Kpi label="Leads novos" value={r.leadsNovos} sub={<Delta atual={r.leadsNovos} anterior={a?.leadsNovos} />} />
-            <Kpi label="Conversão lead → venda" value={pctTxt(r.conversaoLeadVenda)} sub={<span className="text-xs text-white/50">ticket médio {brl(r.ticketMedioCents)}</span>} />
+            <Kpi label="Conversão lead → venda" value={pctTxt(r.conversaoLeadVenda)} sub={<span className="text-xs text-fg-3">ticket médio {brl(r.ticketMedioCents)}</span>} />
             <Kpi label="Tempo até pagar (mediana)" value={minTxt(r.minutosAtePagarMediana)} />
-            <Kpi label="Order bump" value={pctTxt(r.orderBumpPct)} sub={<span className="text-xs text-white/50">das vendas principais</span>} />
+            <Kpi label="Order bump" value={pctTxt(r.orderBumpPct)} sub={<span className="text-xs text-fg-3">das vendas principais</span>} />
             <Kpi label="Bloquearam o bot" value={r.bloqueios} sub={<Delta atual={r.bloqueios} anterior={a?.bloqueios} inverso />} />
           </div>
 
@@ -278,7 +278,7 @@ function InsightsFluxo() {
             return s.length ? (
               <Card className="mt-6">
                 <h2 className="mb-2 font-medium text-white">Sacadas do período</h2>
-                <ul className="list-disc space-y-1.5 pl-5 text-sm text-white/80">
+                <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg">
                   {s.map((t, i) => (
                     <li key={i}>{t}</li>
                   ))}
@@ -318,12 +318,12 @@ function InsightsFluxo() {
           <div className="mb-3 mt-8 flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold text-white">Funil por etapa</h2>
-              <p className="text-xs text-white/50">
+              <p className="text-xs text-fg-3">
                 Recebeu = leads únicos que receberam a etapa no período. PIX, vendas e bloqueios contam para a última etapa recebida antes deles.
                 Aguardando = leads cuja próxima etapa é esta.
               </p>
             </div>
-            <label className="flex items-center gap-2 text-xs text-white/70">
+            <label className="flex items-center gap-2 text-xs text-fg-2">
               <input type="checkbox" checked={soComEnvio} onChange={(e) => setSoComEnvio(e.target.checked)} />
               Só etapas com movimento
             </label>
@@ -331,7 +331,7 @@ function InsightsFluxo() {
 
           {grupos.length === 0 ? (
             <Card>
-              <p className="text-sm text-white/60">Nenhuma etapa com movimento no período.</p>
+              <p className="text-sm text-fg-2">Nenhuma etapa com movimento no período.</p>
             </Card>
           ) : null}
 
@@ -345,10 +345,10 @@ function InsightsFluxo() {
                     <div className="text-sm font-medium text-white">
                       {g.bot} · {GATILHO_LABEL[g.gatilho] || g.gatilho}
                     </div>
-                    <div className="text-xs text-white/40">{g.etapas.length} etapa(s)</div>
+                    <div className="text-xs text-fg-3">{g.etapas.length} etapa(s)</div>
                   </div>
                   <table className="w-full min-w-[760px] text-sm">
-                    <thead className="text-left text-[11px] uppercase tracking-wide text-white/40">
+                    <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
                       <tr>
                         <th className="px-4 py-2 font-normal">Quando</th>
                         <th className="px-2 py-2 font-normal">Mensagem</th>
@@ -365,13 +365,13 @@ function InsightsFluxo() {
                         const destaque = topVenda > 0 && e.pix + e.vendas * 3 === topVenda;
                         return (
                           <tr key={e.stepId} className={`${e.ativa ? "" : "opacity-50"} ${destaque ? "bg-accent/5" : ""}`}>
-                            <td className="whitespace-nowrap px-4 py-2 text-white/70">{atrasoTxt(e.atrasoMinutos)}</td>
+                            <td className="whitespace-nowrap px-4 py-2 text-fg-2">{atrasoTxt(e.atrasoMinutos)}</td>
                             <td className="max-w-[340px] px-2 py-2">
-                              <div className="truncate text-white/90" title={e.texto}>
+                              <div className="truncate text-fg" title={e.texto}>
                                 {destaque ? "★ " : ""}
                                 {e.texto || "(sem texto)"}
                               </div>
-                              <div className="text-[11px] text-white/40">
+                              <div className="text-2xs text-fg-3">
                                 {[e.temMidia ? "mídia" : "", e.temPlanos ? "planos" : "", e.ativa ? "" : "inativa/removida", e.falhas ? `${e.falhas} falha(s)` : ""]
                                   .filter(Boolean)
                                   .join(" · ")}
@@ -381,19 +381,19 @@ function InsightsFluxo() {
                               {e.leads}
                               <MiniBar v={e.leads} max={maxLeads} />
                             </td>
-                            <td className="px-2 py-2 text-right text-white/70">{e.aguardando || "—"}</td>
+                            <td className="px-2 py-2 text-right text-fg-2">{e.aguardando || "—"}</td>
                             <td className="px-2 py-2 text-right text-white">
                               {e.pix || "—"}
-                              {e.pix ? <div className="text-[10px] text-white/40">{pctTxt(e.taxaPix)}</div> : null}
+                              {e.pix ? <div className="text-2xs text-fg-3">{pctTxt(e.taxaPix)}</div> : null}
                             </td>
                             <td className="px-2 py-2 text-right text-white">
                               {e.vendas || "—"}
-                              {e.vendas ? <div className="text-[10px] text-white/40">{pctTxt(e.taxaVenda)}</div> : null}
+                              {e.vendas ? <div className="text-2xs text-fg-3">{pctTxt(e.taxaVenda)}</div> : null}
                             </td>
-                            <td className="px-2 py-2 text-right text-white/80">{e.receitaCents ? brl(e.receitaCents) : "—"}</td>
-                            <td className={`px-4 py-2 text-right ${(e.taxaBloqueio || 0) >= 5 ? "text-red-300" : "text-white/70"}`}>
+                            <td className="px-2 py-2 text-right text-fg">{e.receitaCents ? brl(e.receitaCents) : "—"}</td>
+                            <td className={`px-4 py-2 text-right ${(e.taxaBloqueio || 0) >= 5 ? "text-red-300" : "text-fg-2"}`}>
                               {e.bloqueios || "—"}
-                              {e.bloqueios ? <div className="text-[10px] opacity-70">{pctTxt(e.taxaBloqueio)}</div> : null}
+                              {e.bloqueios ? <div className="text-2xs opacity-70">{pctTxt(e.taxaBloqueio)}</div> : null}
                             </td>
                           </tr>
                         );
@@ -406,19 +406,19 @@ function InsightsFluxo() {
           </div>
 
           {data.semEtapa.pix || data.semEtapa.vendas || data.semEtapa.bloqueios ? (
-            <p className="mt-3 text-xs text-white/50">
+            <p className="mt-3 text-xs text-fg-3">
               Antes de qualquer etapa (compra direta pelo /start ou pelos planos): {data.semEtapa.pix} PIX, {data.semEtapa.vendas} venda(s),{" "}
               {brl(data.semEtapa.receitaCents)}, {data.semEtapa.bloqueios} bloqueio(s).
             </p>
           ) : null}
 
           <h2 className="mb-1 mt-8 text-lg font-semibold text-white">De onde vêm os leads</h2>
-          <p className="mb-3 text-xs text-white/50">
+          <p className="mb-3 text-xs text-fg-3">
             Pelo código do link do /start. Posts de canal ganham código próprio automaticamente; leads antigos aparecem como &quot;Direto&quot;.
           </p>
           <Card className="overflow-x-auto !p-0">
             <table className="w-full min-w-[560px] text-sm">
-              <thead className="text-left text-[11px] uppercase tracking-wide text-white/40">
+              <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
                 <tr>
                   <th className="px-4 py-2 font-normal">Origem</th>
                   <th className="px-2 py-2 text-right font-normal">/start</th>
@@ -431,17 +431,17 @@ function InsightsFluxo() {
               <tbody className="divide-y divide-white/5">
                 {data.origens.map((o) => (
                   <tr key={o.origem}>
-                    <td className="px-4 py-2 text-white/90">{o.nome}</td>
+                    <td className="px-4 py-2 text-fg">{o.nome}</td>
                     <td className="px-2 py-2 text-right text-white">{o.starts}</td>
                     <td className="px-2 py-2 text-right text-white">{o.pix}</td>
                     <td className="px-2 py-2 text-right text-white">{o.vendas}</td>
-                    <td className="px-2 py-2 text-right text-white/70">{pctTxt(o.conversao)}</td>
-                    <td className="px-4 py-2 text-right text-white/80">{brl(o.receitaCents)}</td>
+                    <td className="px-2 py-2 text-right text-fg-2">{pctTxt(o.conversao)}</td>
+                    <td className="px-4 py-2 text-right text-fg">{brl(o.receitaCents)}</td>
                   </tr>
                 ))}
                 {data.origens.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-4 text-center text-xs text-white/40">
+                    <td colSpan={6} className="px-4 py-4 text-center text-xs text-fg-3">
                       Nenhum /start no período
                     </td>
                   </tr>
@@ -457,7 +457,7 @@ function InsightsFluxo() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="text-white/50">Carregando...</p>}>
+    <Suspense fallback={<p className="text-fg-3">Carregando...</p>}>
       <InsightsFluxo />
     </Suspense>
   );

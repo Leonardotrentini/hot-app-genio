@@ -145,16 +145,16 @@ export default function RelatorioPage() {
       </Card>
 
       {erro ? <p className="mb-4 text-sm text-red-300">{erro}</p> : null}
-      {carregando && !r ? <p className="text-sm text-white/50">Montando o relatório…</p> : null}
+      {carregando && !r ? <p className="text-sm text-fg-3">Montando o relatório…</p> : null}
 
       {r && v && c ? (
         <div className="space-y-6">
-          <p className="text-xs text-white/40">
+          <p className="text-xs text-fg-3">
             {data(r.periodo.desde, true)} até {data(r.periodo.ate, true)} · comparado com o mesmo intervalo logo antes
           </p>
 
           <Card>
-            <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Alertas agora</h2>
+            <h2 className="mb-3 text-lg font-medium tracking-[-0.01em] text-white">Alertas agora</h2>
             {!r.alertas.length ? (
               <p className="text-sm text-accent">Nada pedindo atenção: cofres ok, canais com post agendado, PIX e /start dentro do normal.</p>
             ) : (
@@ -162,16 +162,16 @@ export default function RelatorioPage() {
                 {r.alertas.map((a) => (
                   <li key={a.texto} className="flex items-start gap-2 text-sm">
                     <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${
+                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-2xs ${
                         a.nivel === "critico" ? "border-red-400/40 text-red-300" : "border-amber-400/40 text-amber-300"
                       }`}
                     >
                       !
                     </span>
-                    <span className="text-white/85">
+                    <span className="text-fg">
                       {a.texto}
                       {a.link ? (
-                        <Link href={a.link} className="no-print ml-2 text-xs text-white/50 underline hover:text-white">
+                        <Link href={a.link} className="no-print ml-2 text-xs text-fg-3 underline hover:text-white">
                           abrir
                         </Link>
                       ) : null}
@@ -185,46 +185,46 @@ export default function RelatorioPage() {
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Kpi label="Receita" value={brl(v.receitaCents)} sub={<Delta atual={v.receitaCents} anterior={va?.receitaCents} />} />
             <Kpi label="Vendas" value={v.pixPagos} sub={<Delta atual={v.pixPagos} anterior={va?.pixPagos} />} />
-            <Kpi label="PIX gerados" value={v.pixGerados} sub={<span className="text-xs text-white/50">{pctTxt(v.taxaPagamentoPix)} pagos</span>} />
+            <Kpi label="PIX gerados" value={v.pixGerados} sub={<span className="text-xs text-fg-3">{pctTxt(v.taxaPagamentoPix)} pagos</span>} />
             <Kpi label="Leads novos" value={v.leadsNovos} sub={<Delta atual={v.leadsNovos} anterior={va?.leadsNovos} />} />
-            <Kpi label="Conversão" value={pctTxt(v.conversaoLeadVenda)} sub={<span className="text-xs text-white/50">lead → venda</span>} />
+            <Kpi label="Conversão" value={pctTxt(v.conversaoLeadVenda)} sub={<span className="text-xs text-fg-3">lead → venda</span>} />
             <Kpi label="Bloqueios" value={v.bloqueios} sub={<Delta atual={v.bloqueios} anterior={va?.bloqueios} inverso />} />
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Etapas que mais venderam</h2>
-                <Link href="/fluxo-insights" className="no-print text-xs text-white/50 underline hover:text-white">
+                <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Etapas que mais venderam</h2>
+                <Link href="/fluxo-insights" className="no-print text-xs text-fg-3 underline hover:text-white">
                   insights do fluxo
                 </Link>
               </div>
               {!r.etapasQueMaisVenderam.length ? (
-                <p className="text-sm text-white/50">Nenhuma etapa gerou PIX no período.</p>
+                <p className="text-sm text-fg-3">Nenhuma etapa gerou PIX no período.</p>
               ) : (
                 <ol className="space-y-3">
                   {r.etapasQueMaisVenderam.map((e, i) => (
                     <li key={e.stepId} className="text-sm">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="text-white">
-                          <span className="text-white/40">{i + 1}.</span> {e.bot} · {GATILHO[e.gatilho] || e.gatilho}
+                          <span className="text-fg-3">{i + 1}.</span> {e.bot} · {GATILHO[e.gatilho] || e.gatilho}
                         </span>
-                        <span className="shrink-0 text-xs text-white/60">
+                        <span className="shrink-0 text-xs text-fg-2">
                           {e.vendas} venda(s) · {e.pix} PIX{e.receitaCents ? ` · ${brl(e.receitaCents)}` : ""}
                         </span>
                       </div>
-                      <div className="line-clamp-2 text-xs text-white/50">{e.texto}</div>
+                      <div className="line-clamp-2 text-xs text-fg-3">{e.texto}</div>
                     </li>
                   ))}
                 </ol>
               )}
-              <p className="mt-3 text-xs text-white/40">{r.leadsNaCadencia} leads ainda recebendo a cadência.</p>
+              <p className="mt-3 text-xs text-fg-3">{r.leadsNaCadencia} leads ainda recebendo a cadência.</p>
             </Card>
 
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Canais</h2>
-                <Link href="/channels/insights" className="no-print text-xs text-white/50 underline hover:text-white">
+                <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Canais</h2>
+                <Link href="/channels/insights" className="no-print text-xs text-fg-3 underline hover:text-white">
                   insights de canais
                 </Link>
               </div>
@@ -236,26 +236,26 @@ export default function RelatorioPage() {
                   ["Membros", c.entradas - c.saidas, undefined],
                 ].map(([l, val, ant]) => (
                   <div key={l as string} className="rounded-lg bg-white/5 p-2">
-                    <div className="text-[10px] uppercase text-white/40">{l}</div>
+                    <div className="text-2xs uppercase text-fg-3">{l}</div>
                     <div className="text-lg text-white">{l === "Membros" && (val as number) > 0 ? `+${val}` : val}</div>
-                    {ant !== undefined ? <Delta atual={val as number} anterior={ant as number} /> : <span className="text-[11px] text-white/40">+{c.entradas}/−{c.saidas}</span>}
+                    {ant !== undefined ? <Delta atual={val as number} anterior={ant as number} /> : <span className="text-2xs text-fg-3">+{c.entradas}/−{c.saidas}</span>}
                   </div>
                 ))}
               </div>
-              <h3 className="mb-2 text-sm text-white/70">Melhores posts</h3>
+              <h3 className="mb-2 text-sm text-fg-2">Melhores posts</h3>
               {!r.melhoresPosts.length ? (
-                <p className="text-sm text-white/50">Nenhum post trouxe /start, venda ou reação no período.</p>
+                <p className="text-sm text-fg-3">Nenhum post trouxe /start, venda ou reação no período.</p>
               ) : (
                 <ul className="space-y-2">
                   {r.melhoresPosts.map((p) => (
                     <li key={p.id} className="text-sm">
                       <div className="flex items-baseline justify-between gap-2">
                         <span className="truncate text-white">{p.canal}</span>
-                        <span className="shrink-0 text-xs text-white/60">
+                        <span className="shrink-0 text-xs text-fg-2">
                           {p.starts} /start · {p.vendas} venda(s){p.reacoes ? ` · ${p.reacoes} reações` : ""}
                         </span>
                       </div>
-                      <div className="truncate text-xs text-white/50">
+                      <div className="truncate text-xs text-fg-3">
                         {data(p.sentAt, true)} · {p.midias.join(", ") || "sem mídia"} · {p.texto}
                       </div>
                     </li>
@@ -268,8 +268,8 @@ export default function RelatorioPage() {
           {r.testesAB?.length ? (
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Testes A/B rodando</h2>
-                <Link href="/bots" className="no-print text-xs text-white/50 underline hover:text-white">
+                <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Testes A/B rodando</h2>
+                <Link href="/bots" className="no-print text-xs text-fg-3 underline hover:text-white">
                   abrir no editor de Cadência
                 </Link>
               </div>
@@ -279,15 +279,15 @@ export default function RelatorioPage() {
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <span className="text-white">
                         {t.bot} · {GATILHO[t.gatilho] || t.gatilho}
-                        <span className="ml-2 text-xs text-white/40">{t.texto}</span>
+                        <span className="ml-2 text-xs text-fg-3">{t.texto}</span>
                       </span>
                       {t.resultado ? (
-                        <span className="text-xs text-white/60">
+                        <span className="text-xs text-fg-2">
                           A: {t.resultado.A.compraram}/{t.resultado.A.receberam} compraram · B: {t.resultado.B.compraram}/{t.resultado.B.receberam}
                         </span>
                       ) : null}
                     </div>
-                    {t.veredito ? <div className={`text-xs ${t.confiavel ? "text-accent" : "text-white/50"}`}>{t.veredito}</div> : null}
+                    {t.veredito ? <div className={`text-xs ${t.confiavel ? "text-accent" : "text-fg-3"}`}>{t.veredito}</div> : null}
                   </li>
                 ))}
               </ul>
@@ -296,8 +296,8 @@ export default function RelatorioPage() {
 
           {r.sacadas.length ? (
             <Card>
-              <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Sacadas</h2>
-              <ul className="list-disc space-y-1 pl-5 text-sm text-white/80">
+              <h2 className="mb-3 text-lg font-medium tracking-[-0.01em] text-white">Sacadas</h2>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
                 {r.sacadas.map((s) => (
                   <li key={s.texto}>{s.texto}</li>
                 ))}

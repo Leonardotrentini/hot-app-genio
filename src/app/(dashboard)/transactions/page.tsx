@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Receipt } from "lucide-react";
-import { Button, Card, EmptyState, PageHeader, Segmented, Skeleton, Stat, StatusBadge } from "@/components/ui";
+import { Button, PageHeader, Segmented, Stat, StatusBadge } from "@/components/ui";
+import { DataTable } from "@/components/data-table";
+import { toast } from "@/components/feedback";
 
 type Order = {
   id: string;
@@ -39,12 +41,14 @@ export default function TransactionsPage() {
 
   async function markPaid(id: string) {
     setMarcando(id);
-    await fetch("/api/orders", {
+    const res = await fetch("/api/orders", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "mark_paid", id }),
     });
     setMarcando(null);
+    if (res.ok) toast.success("Pedido marcado como pago", { descricao: "A entrega foi disparada." });
+    else toast.error("Não deu para marcar como pago", { descricao: (await res.json().catch(() => ({}))).error });
     load();
   }
 
@@ -62,76 +66,84 @@ export default function TransactionsPage() {
         <Stat label="Pendentes" value={orders ? pending.length : "—"} />
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <Segmented<Filtro>
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "", label: "Todos" },
-            { value: "pending", label: "Pendentes" },
-            { value: "paid", label: "Pagos" },
-            { value: "expired", label: "Expirados" },
-          ]}
-        />
-        {orders ? <span className="text-[13px] text-white/40">{lista.length} pedidos</span> : null}
-      </div>
-
-      <Card flush>
-        {orders === null ? (
-          <div className="space-y-3 p-5">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-10" />
-            ))}
-          </div>
-        ) : lista.length === 0 ? (
-          <EmptyState icon={<Receipt className="h-4 w-4" />} title="Nenhuma transação" description="Os pedidos PIX aparecem aqui assim que forem gerados." />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b border-line text-left text-xs text-white/40">
-                  <th className="px-5 py-3 font-medium">Pedido</th>
-                  <th className="px-3 py-3 font-medium">Cliente</th>
-                  <th className="px-3 py-3 font-medium">Status</th>
-                  <th className="px-3 py-3 text-right font-medium">Valor</th>
-                  <th className="px-3 py-3 font-medium">Data</th>
-                  <th className="px-5 py-3" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {lista.map((o) => (
-                  <tr key={o.id} className="transition-colors hover:bg-white/[0.02]">
-                    <td className="px-5 py-3">
-                      <div className="font-medium text-white/90">{o.plan.name}</div>
-                      <div className="text-xs text-white/40">
-                        <span className="font-mono">#{o.id.slice(-5)}</span> · {o.type} · {o.bot.name}
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="text-white/75">{o.telegramUsername ? `@${o.telegramUsername.replace(/^@/, "")}` : o.telegramUserId}</div>
-                      <div className="text-xs text-white/35">{o.provider}</div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <StatusBadge status={o.status} />
-                    </td>
-                    <td className="px-3 py-3 text-right font-medium text-white tabular-nums">{brl(o.amountCents)}</td>
-                    <td className="px-3 py-3 whitespace-nowrap text-white/50 tabular-nums">
-                      {format(new Date(o.createdAt), "dd/MM/yy HH:mm")}
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      {o.status === "pending" ? (
-                        <Button size="sm" variant="secondary" loading={marcando === o.id} onClick={() => markPaid(o.id)}>
-                          Marcar pago e entregar
-                        </Button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+      <DataTable<Order>
+        rows={orders}
+        rowKey={(o) => o.id}
+        search={(o) => [o.id, o.plan.name, o.bot.name, o.telegramUsername ?? '', o.telegramUserId, o.type].join(' ')}
+        searchPlaceholder="Buscar por plano, @usuário, bot…"
+        initialSort={{ key: "data", dir: "desc" }}
+        toolbar={
+          <Segmented<Filtro>
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: "", label: "Todos" },
+              { value: "pending", label: "Pendentes" },
+              { value: "paid", label: "Pagos" },
+              { value: "expired", label: "Expirados" },
+            ]}
+          />
+        }
+        empty={{
+          icon: <Receipt className="h-4 w-4" />,
+          title: "Nenhuma transação",
+          description: "Os pedidos PIX aparecem aqui assim que forem gerados.",
+        }}
+        columns={[
+          {
+            key: "pedido",
+            header: "Pedido",
+            sort: (o) => o.plan.name,
+            cell: (o) => (
+              <>
+                <div className="font-medium text-fg">{o.plan.name}</div>
+                <div className="text-xs text-fg-3">
+                  <span className="font-mono">#{o.id.slice(-5)}</span> · {o.type} · {o.bot.name}
+                </div>
+              </>
+            ),
+          },
+          {
+            key: "cliente",
+            header: "Cliente",
+            sort: (o) => o.telegramUsername ?? o.telegramUserId,
+            cell: (o) => (
+              <>
+                <div className="text-fg-2">{o.telegramUsername ? `@${o.telegramUsername.replace(/^@/, "")}` : o.telegramUserId}</div>
+                <div className="text-xs text-fg-4">{o.provider}</div>
+              </>
+            ),
+          },
+          { key: "status", header: "Status", sort: (o) => o.status, cell: (o) => <StatusBadge status={o.status} /> },
+          {
+            key: "valor",
+            header: "Valor",
+            align: "right",
+            sort: (o) => o.amountCents,
+            cell: (o) => <span className="font-medium text-fg tabular-nums">{brl(o.amountCents)}</span>,
+          },
+          {
+            key: "data",
+            header: "Data",
+            sort: (o) => new Date(o.createdAt).getTime(),
+            hideOnMobile: true,
+            cell: (o) => (
+              <span className="whitespace-nowrap text-fg-3 tabular-nums">{format(new Date(o.createdAt), "dd/MM/yy HH:mm")}</span>
+            ),
+          },
+          {
+            key: "acao",
+            header: "",
+            align: "right",
+            cell: (o) =>
+              o.status === "pending" ? (
+                <Button size="sm" variant="secondary" loading={marcando === o.id} onClick={() => markPaid(o.id)}>
+                  Marcar pago e entregar
+                </Button>
+              ) : null,
+          },
+        ]}
+      />
     </div>
   );
 }

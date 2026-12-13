@@ -147,7 +147,7 @@ export default function FunnelPage() {
             <Card key={t.id}>
               <div className="mb-2 font-medium text-white">{t.label}</div>
               {offers.filter((o) => o.type === t.id).length === 0 ? (
-                <p className="text-sm text-white/40">Nenhuma sequência configurada</p>
+                <p className="text-sm text-fg-3">Nenhuma sequência configurada</p>
               ) : (
                 offers
                   .filter((o) => o.type === t.id)
@@ -156,8 +156,8 @@ export default function FunnelPage() {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="text-sm text-white">{o.name}</div>
-                          <div className="text-xs text-white/50 whitespace-pre-wrap">{o.message}</div>
-                          <div className="mt-1 text-xs text-white/40">
+                          <div className="text-xs text-fg-3 whitespace-pre-wrap">{o.message}</div>
+                          <div className="mt-1 text-xs text-fg-3">
                             {o.isActive ? "Ativo" : "Inativo"}
                             {o.priceCents != null ? ` · +R$ ${(o.priceCents / 100).toFixed(2)}` : ""}
                             {o.discountPct != null ? ` · -${o.discountPct}%` : ""}

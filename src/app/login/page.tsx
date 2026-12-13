@@ -43,8 +43,8 @@ export default function LoginPage() {
           <span className="mb-5 flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-fg shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_8px_30px_-6px_rgb(197_242_107/0.45)]">
             <Boxes className="h-5 w-5" strokeWidth={2.25} />
           </span>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-white">Entrar no HOT Ops</h1>
-          <p className="mt-1.5 text-sm text-white/45">Painel de bots e canais</p>
+          <h1 className="text-lg font-semibold tracking-[-0.02em] text-white">Entrar no HOT Ops</h1>
+          <p className="mt-1.5 text-sm text-fg-3">Painel de bots e canais</p>
         </div>
 
         <form
@@ -75,7 +75,7 @@ export default function LoginPage() {
             />
           </div>
           {error ? (
-            <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-[13px] text-red-300">{error}</p>
+            <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>
           ) : null}
           <Button type="submit" loading={loading} className="w-full">
             {loading ? "Entrando" : "Entrar"}

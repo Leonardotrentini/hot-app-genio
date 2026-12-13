@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, CardHeader, Input, Label, PageHeader, Select } from "@/components/ui";
+import { confirmar } from "@/components/feedback";
 
 type Modelo = { id: string; nome: string };
 type Bot = { id: string; name: string; username: string | null };
@@ -170,7 +171,7 @@ export default function TrackingPage() {
   }
 
   async function excluir(p: Pixel) {
-    if (!confirm(`Excluir o pixel "${p.nome}"?`)) return;
+    if (!(await confirmar({ titulo: `Excluir o pixel "${p.nome}"?`, acao: "Excluir", perigo: true }))) return;
     await fetch(`/api/tracking/pixels/${p.id}`, { method: "DELETE" });
     load();
   }
@@ -231,17 +232,17 @@ export default function TrackingPage() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card>
-          <div className="text-[12px] text-white/45">Cliques rastreados (7d)</div>
-          <div className="mt-1 text-xl font-semibold text-white">{logs?.cliques ?? 0}</div>
-          <div className="text-[12px] text-white/40">{logs?.cliquesLigados ?? 0} ligados a um usuário do Telegram</div>
+          <div className="text-xs text-fg-3">Cliques rastreados (7d)</div>
+          <div className="mt-1 text-lg font-semibold text-white">{logs?.cliques ?? 0}</div>
+          <div className="text-xs text-fg-3">{logs?.cliquesLigados ?? 0} ligados a um usuário do Telegram</div>
         </Card>
         {(["start", "entrou_grupo", "pix_gerado", "compra"] as const).map((ev) => {
           const r = resumo(ev);
           return (
             <Card key={ev}>
-              <div className="text-[12px] text-white/45">{EVENTOS[ev]} (7d)</div>
-              <div className="mt-1 text-xl font-semibold text-white">{r.ok}</div>
-              <div className={`text-[12px] ${r.erro ? "text-red-300" : "text-white/40"}`}>{r.erro} com erro</div>
+              <div className="text-xs text-fg-3">{EVENTOS[ev]} (7d)</div>
+              <div className="mt-1 text-lg font-semibold text-white">{r.ok}</div>
+              <div className={`text-xs ${r.erro ? "text-red-300" : "text-fg-3"}`}>{r.erro} com erro</div>
             </Card>
           );
         })}
@@ -301,7 +302,7 @@ export default function TrackingPage() {
                 <Input value={pf.evCompra} onChange={(e) => setPf({ ...pf, evCompra: e.target.value })} />
               </div>
             </div>
-            <p className="text-[12px] text-white/40">
+            <p className="text-xs text-fg-3">
               Variáveis: <code>{"{bot}"}</code> nome do bot, <code>{"{canal}"}</code> nome do grupo, <code>{"{modelo}"}</code>. Ex.: <code>Start_{"{bot}"}</code> vira{" "}
               <code>Start_Thayna_VIP</code>. Todo evento também leva <code>bot_name</code>, <code>canal</code>, <code>modelo</code>, <code>operacao</code> e UTMs no
               custom_data, para montar conversões personalizadas.
@@ -322,17 +323,17 @@ export default function TrackingPage() {
         </Card>
 
         <div className="space-y-3">
-          {pixels.length === 0 ? <Card className="text-sm text-white/45">Nenhum pixel ainda.</Card> : null}
+          {pixels.length === 0 ? <Card className="text-sm text-fg-3">Nenhum pixel ainda.</Card> : null}
           {pixels.map((p) => (
             <Card key={p.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="font-medium text-white">{p.nome}</div>
-                  <div className="text-[12px] text-white/45">
+                  <div className="text-xs text-fg-3">
                     Pixel {p.pixelId} · {p.modeloId ? `Modelo: ${nomeModelo[p.modeloId] ?? "?"}` : "Só operações"}
                     {p.testEventCode ? ` · teste ${p.testEventCode}` : ""}
                   </div>
-                  <div className="mt-1 text-[12px] text-white/40">
+                  <div className="mt-1 text-xs text-fg-3">
                     {p.evStart} · {p.evEntrou} · {p.evPix} · {p.evCompra}
                   </div>
                 </div>
@@ -416,7 +417,7 @@ export default function TrackingPage() {
                 <div className="min-w-0">
                   <div className="font-medium text-white">{l.name}</div>
                   <div className="truncate text-sm text-accent">{origin}/go/{l.slug}</div>
-                  <div className="text-[12px] text-white/45">
+                  <div className="text-xs text-fg-3">
                     {l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
                     {l.trackingPixelId ? ` · pixel ${nomePixel[l.trackingPixelId] ?? "?"}` : ""}
                   </div>
@@ -443,7 +444,7 @@ export default function TrackingPage() {
             </Button>
           }
         />
-        <pre className="overflow-x-auto rounded-lg bg-black/40 p-3 text-[12px] text-white/70">{snippetLP()}</pre>
+        <pre className="overflow-x-auto rounded-lg bg-black/40 p-3 text-xs text-fg-2">{snippetLP()}</pre>
       </Card>
 
       <Card flush>
@@ -451,8 +452,8 @@ export default function TrackingPage() {
           <CardHeader title="Últimos disparos" description="Cada envio para a API de Conversões e para o webhook." />
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[13px]">
-            <thead className="text-white/40">
+          <table className="w-full text-left text-xs">
+            <thead className="text-fg-3">
               <tr>
                 <th className="px-5 py-2 font-medium">Quando</th>
                 <th className="px-3 py-2 font-medium">Conversão</th>
@@ -465,12 +466,12 @@ export default function TrackingPage() {
             </thead>
             <tbody>
               {(logs?.logs ?? []).map((g) => (
-                <tr key={g.id} className="border-t border-line text-white/75">
+                <tr key={g.id} className="border-t border-line text-fg-2">
                   <td className="px-5 py-2 whitespace-nowrap">{new Date(g.createdAt).toLocaleString("pt-BR")}</td>
                   <td className="px-3 py-2">{EVENTOS[g.evento] ?? g.evento}</td>
-                  <td className="px-3 py-2 font-mono text-[12px]">{g.eventName}</td>
+                  <td className="px-3 py-2 font-mono text-xs">{g.eventName}</td>
                   <td className="px-3 py-2">{g.destino === "capi" ? "API Conversões" : "Webhook"}</td>
-                  <td className="px-3 py-2">{g.clickId ? <Badge tone="info">anúncio</Badge> : <span className="text-white/35">orgânico</span>}</td>
+                  <td className="px-3 py-2">{g.clickId ? <Badge tone="info">anúncio</Badge> : <span className="text-fg-4">orgânico</span>}</td>
                   <td className="px-3 py-2">{g.valorCents != null ? (g.valorCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—"}</td>
                   <td className="px-5 py-2" title={g.resposta ?? ""}>
                     <Badge tone={g.ok ? "success" : "danger"} dot>{g.ok ? "OK" : `Erro ${g.httpStatus ?? ""}`}</Badge>
@@ -479,7 +480,7 @@ export default function TrackingPage() {
               ))}
               {!logs?.logs.length ? (
                 <tr>
-                  <td colSpan={7} className="px-5 py-6 text-center text-white/40">Nenhum disparo ainda.</td>
+                  <td colSpan={7} className="px-5 py-6 text-center text-fg-3">Nenhum disparo ainda.</td>
                 </tr>
               ) : null}
             </tbody>

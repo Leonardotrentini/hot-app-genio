@@ -17,6 +17,32 @@
   --color-accent-soft: #e3f9b8;
   --color-accent-fg: #0a0a0b;
 
+  /* níveis de texto: primário, secundário, terciário, desabilitado */
+  --color-fg: rgb(255 255 255 / 0.95);
+  --color-fg-2: rgb(255 255 255 / 0.65);
+  --color-fg-3: rgb(255 255 255 / 0.45);
+  --color-fg-4: rgb(255 255 255 / 0.3);
+
+  /* escala tipográfica fechada: 11 · 12.5 · 14 · 16 · 22 · 28 */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.78125rem;
+  --text-xs--line-height: 1.15rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.35rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-2xl: 1.375rem;
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 1.1;
+
+  --animate-toast-in: hot-toast-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  --animate-pop-in: hot-pop-in 0.16s ease-out both;
+  --animate-fade: hot-fade 0.16s ease-out both;
+  --animate-sheet-in: hot-sheet-in 0.24s cubic-bezier(0.32, 0.72, 0, 1) both;
+  --animate-menu-in: hot-pop-in 0.12s ease-out both;
+
   --radius-card: 12px;
   --shadow-card: inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 1px 2px 0 rgb(0 0 0 / 0.4);
   --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
@@ -126,6 +152,46 @@ table {
   }
   to {
     opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hot-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hot-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hot-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hot-sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
     transform: none;
   }
 }

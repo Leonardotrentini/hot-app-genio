@@ -6,9 +6,13 @@ import { Button, Card, Input, Label, PageHeader } from "@/components/ui";
 import { BotSetupGuide } from "@/components/setup-guide";
 import { FlowStepsEditor } from "@/components/flow-steps-editor";
 import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
-import { PhotoButton } from "@/components/photo-button";
+import { usePhotoPicker } from "@/components/photo-button";
 import { VaultSection, VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
 import type { BotFlow } from "@/lib/bot-flow";
+import { confirmar, pedirTexto } from "@/components/feedback";
+import { ActionMenu } from "@/components/overlays";
+import { toast } from "@/components/feedback";
+import { Image as ImageIcon, Pause, Pencil, Play, Trash2, Vault, Workflow } from "lucide-react";
 
 type Bot = {
   id: string;
@@ -116,10 +120,13 @@ export default function BotsPage() {
 
   /** Troca o nome que aparece no Telegram (e o nome no painel junto). */
   async function rename(bot: Bot) {
-    const next = window.prompt(
-      `Novo nome de @${bot.username || bot.name} no Telegram (aparece no topo da conversa):`,
-      bot.name,
-    );
+    const next = await pedirTexto({
+      titulo: "Trocar nome no Telegram",
+      descricao: `Novo nome de @${bot.username || bot.name}. Aparece no topo da conversa.`,
+      rotulo: "Nome",
+      valor: bot.name,
+      acao: "Trocar nome",
+    });
     if (next === null || !next.trim() || next.trim() === bot.name) return;
     const res = await fetch(`/api/bots/${bot.id}/name`, {
       method: "POST",
@@ -152,7 +159,14 @@ export default function BotsPage() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Excluir este bot?")) return;
+    const bot = bots.find((b) => b.id === id);
+    const ok = await confirmar({
+      titulo: `Excluir ${bot ? `@${bot.username || bot.name}` : "este bot"}?`,
+      descricao: "O bot sai do painel junto com o fluxo dele. Isso não pode ser desfeito.",
+      acao: "Excluir bot",
+      perigo: true,
+    });
+    if (!ok) return;
     await fetch(`/api/bots/${id}`, { method: "DELETE" });
     if (editing?.id === id) setEditing(null);
     load();
@@ -170,7 +184,7 @@ export default function BotsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Novo bot</h2>
+          <h2 className="mb-4 text-lg font-medium tracking-[-0.01em] text-white">Novo bot</h2>
           <form onSubmit={onCreate} className="space-y-3">
             <div>
               <Label>Nome interno</Label>
@@ -193,7 +207,7 @@ export default function BotsPage() {
                 onChange={(e) => setStartMessage(e.target.value)}
               />
             </div>
-            <p className="text-xs text-white/40">
+            <p className="text-xs text-fg-3">
               Localhost: depois de conectar, deixe rodando{" "}
               <code className="rounded bg-black/40 px-1 text-accent">npm run telegram:poll</code>
             </p>
@@ -208,7 +222,7 @@ export default function BotsPage() {
             <div className="flex justify-end">
               <button
                 type="button"
-                className="text-xs text-white/50 hover:text-accent hover:underline"
+                className="text-xs text-fg-3 hover:text-accent hover:underline"
                 onClick={() => void syncNames()}
                 title="Usa no painel o nome que cada bot tem hoje no Telegram"
               >
@@ -221,7 +235,7 @@ export default function BotsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="font-medium text-white">{bot.name}</div>
-                  <div className="text-sm text-white/50">
+                  <div className="text-sm text-fg-3">
                     @{bot.username || "—"} · {bot.channels} canais · {bot.memberships} membros
                     {typeof bot.flowSteps === "number" ? ` · ${bot.flowSteps} fluxos` : ""}
                   </div>
@@ -229,7 +243,7 @@ export default function BotsPage() {
                     className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${
                       bot.isActive
                         ? "bg-accent/15 text-accent"
-                        : "bg-white/10 text-white/50"
+                        : "bg-white/10 text-fg-3"
                     }`}
                   >
                     {bot.isActive ? "Ativo" : "Pausado"}
@@ -246,35 +260,24 @@ export default function BotsPage() {
                     </button>
                   ) : null}
                 </div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button variant="secondary" onClick={() => openEdit(bot.id)}>
-                    Editar fluxo
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => openEdit(bot.id)}>
+                    <Workflow className="h-3.5 w-3.5" /> Editar fluxo
                   </Button>
-                  <Button variant="secondary" onClick={() => void rename(bot)}>
-                    Nome
-                  </Button>
-                  <Button variant="secondary" onClick={() => setVaultBot(bot)}>
-                    Cofre
-                  </Button>
-                  <PhotoButton
-                    endpoint={`/api/bots/${bot.id}/photo`}
-                    label="Foto"
-                    confirmText={`Usar esta foto no perfil do @${bot.username || bot.name}?`}
-                    onDone={(m) => setMsg(`@${bot.username || bot.name}: ${m}`)}
+                  <BotActions
+                    bot={bot}
+                    onRename={() => void rename(bot)}
+                    onVault={() => setVaultBot(bot)}
+                    onToggle={() => toggle(bot)}
+                    onRemove={() => remove(bot.id)}
                   />
-                  <Button variant="secondary" onClick={() => toggle(bot)}>
-                    {bot.isActive ? "Pausar" : "Ativar"}
-                  </Button>
-                  <Button variant="danger" onClick={() => remove(bot.id)}>
-                    Excluir
-                  </Button>
                 </div>
               </div>
             </Card>
           ))}
           {bots.length === 0 ? (
             <Card>
-              <p className="text-sm text-white/50">Nenhum bot conectado ainda.</p>
+              <p className="text-sm text-fg-3">Nenhum bot conectado ainda.</p>
             </Card>
           ) : null}
         </div>
@@ -305,7 +308,7 @@ export default function BotsPage() {
               className={`-mb-px border-b-2 px-4 py-2 text-sm ${
                 editorTab === key
                   ? "border-accent text-white"
-                  : "border-transparent text-white/50 hover:text-white"
+                  : "border-transparent text-fg-3 hover:text-white"
               }`}
             >
               {label}
@@ -330,5 +333,47 @@ export default function BotsPage() {
         <FlowStepsEditor key={editing.id} botId={editing.id} onClose={() => setEditing(null)} onChanged={() => void load()} />
       ) : null}
     </div>
+  );
+}
+
+/** Ações secundárias do card de bot, no menu ⋯. */
+function BotActions({
+  bot,
+  onRename,
+  onVault,
+  onToggle,
+  onRemove,
+}: {
+  bot: Bot;
+  onRename: () => void;
+  onVault: () => void;
+  onToggle: () => void;
+  onRemove: () => void;
+}) {
+  const nome = `@${bot.username || bot.name}`;
+  const foto = usePhotoPicker({
+    endpoint: `/api/bots/${bot.id}/photo`,
+    confirmText: `Vai para o perfil do ${nome} no Telegram.`,
+    onDone: (m, ok) => (ok ? toast.success(`${nome}: ${m}`) : toast.error(m)),
+  });
+  return (
+    <>
+      {foto.input}
+      <ActionMenu
+        label={`Ações de ${nome}`}
+        items={[
+          { label: "Trocar nome", icon: <Pencil className="h-3.5 w-3.5" />, onSelect: onRename },
+          { label: foto.busy ? "Enviando foto…" : "Trocar foto", icon: <ImageIcon className="h-3.5 w-3.5" />, onSelect: foto.open, disabled: foto.busy },
+          { label: "Canal-cofre", icon: <Vault className="h-3.5 w-3.5" />, onSelect: onVault },
+          {
+            label: bot.isActive ? "Pausar bot" : "Ativar bot",
+            icon: bot.isActive ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />,
+            onSelect: onToggle,
+          },
+          "separator",
+          { label: "Excluir bot", icon: <Trash2 className="h-3.5 w-3.5" />, onSelect: onRemove, danger: true },
+        ]}
+      />
+    </>
   );
 }

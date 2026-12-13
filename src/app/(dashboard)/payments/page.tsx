@@ -64,12 +64,12 @@ export default function PaymentsPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <h2 className="mb-2 text-lg text-white">AmploPay</h2>
-          <p className="mb-4 text-sm text-white/50">
+          <p className="mb-4 text-sm text-fg-3">
             Status: {configured ? "Chaves salvas" : "Não configurado"} ·{" "}
             {mockPayments ? "MOCK ativo (local)" : "Produção"}
           </p>
           <form onSubmit={saveGateway} className="space-y-3">
-            <label className="flex items-center gap-2 text-sm text-white/70">
+            <label className="flex items-center gap-2 text-sm text-fg-2">
               <input type="checkbox" checked={mockPayments} onChange={(e) => setMockPayments(e.target.checked)} />
               Usar pagamentos MOCK (sem cobrança real)
             </label>
@@ -104,11 +104,11 @@ export default function PaymentsPage() {
         <Card>
           <h2 className="mb-4 text-lg text-white">Mensagem do PIX</h2>
           <form onSubmit={savePix} className="space-y-3">
-            <label className="flex items-center gap-2 text-sm text-white/70">
+            <label className="flex items-center gap-2 text-sm text-fg-2">
               <input type="checkbox" checked={pix.humanizedMode} onChange={(e) => setPix({ ...pix, humanizedMode: e.target.checked })} />
               Modo humanizado (só copia e cola)
             </label>
-            <label className="flex items-center gap-2 text-sm text-white/70">
+            <label className="flex items-center gap-2 text-sm text-fg-2">
               <input type="checkbox" checked={pix.disableQr} onChange={(e) => setPix({ ...pix, disableQr: e.target.checked })} />
               Desativar QR Code
             </label>

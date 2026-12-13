@@ -164,7 +164,7 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
               </button>
             ))}
           </div>
-          <div className="mb-1 text-[11px] uppercase tracking-wide text-white/40">{CATEGORIES[cat].label}</div>
+          <div className="mb-1 text-2xs uppercase tracking-wide text-fg-3">{CATEGORIES[cat].label}</div>
           <div className="grid max-h-48 grid-cols-8 gap-0.5 overflow-y-auto">
             {CATEGORIES[cat].emojis.map((em) => (
               <button
@@ -177,13 +177,13 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
                   const caret = insertAtCursor(el, em, posRef.current);
                   posRef.current = { start: caret, end: caret };
                 }}
-                className="rounded-md p-1 text-xl leading-none hover:bg-white/10"
+                className="rounded-md p-1 text-lg leading-none hover:bg-white/10"
               >
                 {em}
               </button>
             ))}
           </div>
-          <div className="mt-1 text-[11px] text-white/40">Clique para inserir onde está o cursor.</div>
+          <div className="mt-1 text-2xs text-fg-3">Clique para inserir onde está o cursor.</div>
         </div>
       ) : null}
     </div>

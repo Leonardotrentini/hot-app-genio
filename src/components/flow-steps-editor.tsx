@@ -10,6 +10,8 @@ import { AbTesteEtapa } from "@/components/ab-teste-etapa";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
+import { confirmar } from "@/components/feedback";
+import { FileDrop } from "@/components/file-drop";
 
 const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
 type Gatilho = (typeof GATILHOS)[number];
@@ -211,7 +213,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
 
   async function removeStep(undo = false) {
     if (!draft) return;
-    if (!undo && !window.confirm(draft.publicado ? "Marcar esta etapa para excluir ao publicar?" : "Excluir esta etapa (rascunho)?")) return;
+    if (!undo && !(await confirmar(draft.publicado ? { titulo: "Excluir esta etapa?", descricao: "Ela fica marcada e sai do fluxo quando você publicar.", acao: "Marcar para excluir", perigo: true } : { titulo: "Excluir esta etapa?", descricao: "É um rascunho: some na hora.", acao: "Excluir", perigo: true }))) return;
     const d = await call(
       `/api/bots/${botId}/flow-steps/${draft.id}${undo ? "?desfazer=1" : ""}`,
       { method: "DELETE" },
@@ -223,7 +225,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
   }
 
   async function publish() {
-    if (!window.confirm("Publicar o fluxo? As etapas em rascunho passam a valer para os próximos leads.")) return;
+    if (!(await confirmar({ titulo: "Publicar o fluxo?", descricao: "As etapas em rascunho passam a valer para os próximos leads.", acao: "Publicar" }))) return;
     const d = await call(`/api/bots/${botId}/flow-steps/publish`, { method: "POST" }, "");
     if (!d) return;
     setMsg({
@@ -236,7 +238,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
   }
 
   async function discard() {
-    if (!window.confirm("Descartar o rascunho? Etapas novas somem e alterações pendentes são desfeitas.")) return;
+    if (!(await confirmar({ titulo: "Descartar o rascunho?", descricao: "Etapas novas somem e alterações pendentes são desfeitas.", acao: "Descartar", perigo: true }))) return;
     const d = await call(`/api/bots/${botId}/flow-steps/discard`, { method: "POST" }, "Rascunho descartado");
     if (!d) return;
     const fresh = await load();
@@ -276,7 +278,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
   if (!data) {
     return (
       <Card className="mt-8">
-        <p className="text-sm text-white/50">{msg?.text || "Carregando fluxo…"}</p>
+        <p className="text-sm text-fg-3">{msg?.text || "Carregando fluxo…"}</p>
       </Card>
     );
   }
@@ -287,8 +289,8 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
     <div className="mt-8 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-white">Cadência · {data.bot.name}</h2>
-          <p className="text-sm text-white/50">
+          <h2 className="text-lg font-semibold text-white">Cadência · {data.bot.name}</h2>
+          <p className="text-sm text-fg-3">
             @{data.bot.username || "—"} · {data.steps.length} etapa(s) · mesmas etapas do Claude (MCP) ·{" "}
             {pend ? <span className="text-amber-300">{pend} alteração(ões) em rascunho até publicar</span> : "tudo publicado"}
           </p>
@@ -312,7 +314,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
       {msg?.text ? <p className={`text-sm ${msg.ok ? "text-accent" : "text-red-300"}`}>{msg.text}</p> : null}
 
       {!hasImmediateStart ? (
-        <p className="rounded-lg border border-line bg-white/5 px-3 py-2 text-xs text-white/60">
+        <p className="rounded-lg border border-line bg-white/5 px-3 py-2 text-xs text-fg-2">
           Sem etapa <b>No /start</b> com atraso 0, o bot responde o /start com a mensagem padrão: “{strip(data.bot.startMessage).slice(0, 120)}”.
         </p>
       ) : null}
@@ -325,7 +327,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                 key={g}
                 type="button"
                 onClick={() => setFilter(g)}
-                className={`rounded-full px-2.5 py-1 text-xs ${filter === g ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
+                className={`rounded-full px-2.5 py-1 text-xs ${filter === g ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2 hover:bg-white/15"}`}
               >
                 {g === "todos" ? `Todos (${data.steps.length})` : `${GATILHO_INFO[g].label} (${counts[g] || 0})`}
               </button>
@@ -335,14 +337,14 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
             + Nova mensagem{filter !== "todos" ? ` · ${GATILHO_INFO[filter].label}` : ""}
           </Button>
           <div className="max-h-[70vh] space-y-1.5 overflow-y-auto pr-1">
-            {visible.length === 0 ? <p className="text-sm text-white/40">Nenhuma etapa aqui.</p> : null}
+            {visible.length === 0 ? <p className="text-sm text-fg-3">Nenhuma etapa aqui.</p> : null}
             {visible.map((s, i) => {
               const prev = visible[i - 1];
               const m = s.midiaId ? mediaById.get(s.midiaId) : null;
               return (
                 <div key={s.id}>
                   {filter === "todos" && prev?.gatilho !== s.gatilho ? (
-                    <div className="mb-1 mt-3 text-[11px] font-semibold uppercase tracking-wide text-white/40">
+                    <div className="mb-1 mt-3 text-2xs font-semibold uppercase tracking-wide text-fg-3">
                       {GATILHO_INFO[s.gatilho].label}
                     </div>
                   ) : null}
@@ -353,7 +355,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                       s.id === selectedId ? "border-accent/60 bg-accent/10" : "border-line bg-white/5 hover:bg-white/10"
                     } ${s.excluirAoPublicar ? "opacity-50 line-through" : ""}`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs text-white/50">
+                    <div className="flex items-center justify-between gap-2 text-xs text-fg-3">
                       <span>{formatDelay(s.atrasoMinutos, s.gatilho)}</span>
                       <span className="flex gap-1">
                         {!s.publicado ? <span className="rounded bg-amber-400/20 px-1.5 text-amber-300">rascunho</span> : null}
@@ -362,8 +364,8 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                         {s.testeAB ? <span className="rounded bg-sky-400/20 px-1.5 text-sky-200">A/B</span> : null}
                       </span>
                     </div>
-                    <div className="mt-0.5 truncate text-white/90">{strip(s.texto) || "(sem texto)"}</div>
-                    <div className="mt-0.5 text-[11px] text-white/40">
+                    <div className="mt-0.5 truncate text-fg">{strip(s.texto) || "(sem texto)"}</div>
+                    <div className="mt-0.5 text-2xs text-fg-3">
                       {[
                         m ? `${m.tipo === "video" ? "🎬" : "🖼"} ${m.pasta}/${m.nome}` : s.midiaId ? "🖼 mídia" : "",
                         s.audioUrl ? "🎵 áudio" : "",
@@ -377,7 +379,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                       const st = stats.get(s.id);
                       if (!st || !(st.leads || st.aguardando || st.pix || st.vendas)) return null;
                       return (
-                        <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-white/60" title="Últimos 30 dias">
+                        <div className="mt-1 flex flex-wrap gap-x-2 text-2xs text-fg-2" title="Últimos 30 dias">
                           <span>👥 {st.leads} receberam</span>
                           {st.aguardando ? <span>⏳ {st.aguardando} aguardando</span> : null}
                           {st.pix ? <span className="text-sky-300">PIX {st.pix}</span> : null}
@@ -395,7 +397,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
 
         <Card className="space-y-4">
           {!draft ? (
-            <p className="text-sm text-white/50">Escolha uma etapa à esquerda ou crie uma nova.</p>
+            <p className="text-sm text-fg-3">Escolha uma etapa à esquerda ou crie uma nova.</p>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -403,7 +405,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                   Etapa {draft.publicado ? "publicada" : "em rascunho"}
                   {draft.alterado ? " · com alteração pendente" : ""}
                 </h3>
-                <label className="flex items-center gap-2 text-xs text-white/70">
+                <label className="flex items-center gap-2 text-xs text-fg-2">
                   <input type="checkbox" checked={draft.ativo} onChange={(e) => setDraft({ ...draft, ativo: e.target.checked })} />
                   Ativa
                 </label>
@@ -440,7 +442,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                   </Select>
                 </div>
               </div>
-              <p className="-mt-2 text-xs text-white/40">
+              <p className="-mt-2 text-xs text-fg-3">
                 {GATILHO_INFO[draft.gatilho].ajuda} Resultado:{" "}
                 {formatDelay(Math.round(delay.amount * UNITS.find((u) => u.v === delay.unit)!.f), draft.gatilho)}. O bot manda no
                 máximo 1 etapa por minuto para cada pessoa.
@@ -466,7 +468,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                     </optgroup>
                   ))}
                 </Select>
-                <p className="mt-1 text-xs text-white/40">
+                <p className="mt-1 text-xs text-fg-3">
                   {data.midias.length} mídia(s) prontas neste bot.{" "}
                   <a href="/library" target="_blank" className="text-accent hover:underline">
                     Enviar mais na Biblioteca ↗
@@ -484,11 +486,11 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                     </Button>
                   </div>
                 ) : (
-                  <input
-                    type="file"
+                  <FileDrop
+                    compact
+                    label="Escolher áudio"
                     accept="audio/*"
                     disabled={busy}
-                    className="text-xs text-white/60"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
                       if (f) void uploadAudio(f);
@@ -501,7 +503,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
               <div>
                 <Label>Produtos mostrados depois (planos)</Label>
                 <div className="flex flex-wrap gap-2">
-                  {data.plans.length === 0 ? <span className="text-xs text-white/40">Nenhum plano neste bot.</span> : null}
+                  {data.plans.length === 0 ? <span className="text-xs text-fg-3">Nenhum plano neste bot.</span> : null}
                   {data.plans.map((p) => {
                     const on = draft.planos.includes(p.id);
                     return (
@@ -511,7 +513,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                         onClick={() =>
                           setDraft({ ...draft, planos: on ? draft.planos.filter((x) => x !== p.id) : [...draft.planos, p.id] })
                         }
-                        className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70"} ${p.isActive ? "" : "opacity-50"}`}
+                        className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2"} ${p.isActive ? "" : "opacity-50"}`}
                       >
                         {p.name} · {brl(p.priceCents)}
                       </button>
@@ -590,7 +592,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                     onChange={(e) => setDraft({ ...draft, ordem: Math.max(0, Number(e.target.value) || 0) })}
                   />
                 </div>
-                <p className="self-end pb-2 text-xs text-white/40">Desempate entre etapas com o mesmo atraso (menor sai primeiro).</p>
+                <p className="self-end pb-2 text-xs text-fg-3">Desempate entre etapas com o mesmo atraso (menor sai primeiro).</p>
               </div>
 
               <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-3">

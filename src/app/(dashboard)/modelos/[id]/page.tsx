@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button, Card, PageHeader, Select, Stat } from "@/components/ui";
-import { salvarModeloCookie } from "@/components/modelo-cookie";
+import { useModelo } from "@/components/modelo-context";
 
 type Visao = {
   modelo: { id: string; nome: string; cor: string; notas: string | null };
@@ -38,12 +38,13 @@ const COFRE: Record<string, { txt: string; cls: string }> = {
   ok: { txt: "Cofre ok", cls: "text-accent" },
   quebrado: { txt: "Cofre quebrado", cls: "text-red-300" },
   nao_verificado: { txt: "Cofre não verificado", cls: "text-amber-300" },
-  nao_definido: { txt: "Sem cofre", cls: "text-white/40" },
+  nao_definido: { txt: "Sem cofre", cls: "text-fg-3" },
 };
 
 export default function ModeloPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const { trocar: trocarModelo } = useModelo();
   const [dias, setDias] = useState(30);
   const [v, setV] = useState<Visao | null>(null);
   const [erro, setErro] = useState("");
@@ -61,7 +62,7 @@ export default function ModeloPage() {
   }, [id, dias]);
 
   if (erro) return <p className="text-red-300">{erro}</p>;
-  if (!v) return <p className="text-white/50">Carregando...</p>;
+  if (!v) return <p className="text-fg-3">Carregando...</p>;
 
   const botNome = (botId: string) => {
     const b = v.bots.find((x) => x.id === botId);
@@ -88,7 +89,7 @@ export default function ModeloPage() {
             <Button
               variant="secondary"
               onClick={() => {
-                salvarModeloCookie(v.modelo.id);
+                trocarModelo(v.modelo.id);
                 router.push("/");
               }}
             >
@@ -115,7 +116,7 @@ export default function ModeloPage() {
       <h2 className="mb-3 mt-8 text-lg font-semibold text-white">Bots</h2>
       {v.bots.length === 0 ? (
         <Card>
-          <p className="text-sm text-white/60">
+          <p className="text-sm text-fg-2">
             Nenhum bot nesta modelo. <Link href="/modelos" className="text-accent hover:underline">Atribuir bots</Link>
           </p>
         </Card>
@@ -128,7 +129,7 @@ export default function ModeloPage() {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="font-medium text-white">{b.username ? `@${b.username}` : b.nome}</div>
-                  <div className="text-xs text-white/40">
+                  <div className="text-xs text-fg-3">
                     {b.nome}
                     {b.funil ? ` · funil ${b.funil}` : ""}
                   </div>
@@ -137,20 +138,20 @@ export default function ModeloPage() {
               </div>
               <div className="mt-3 grid grid-cols-3 gap-3 text-sm">
                 <div>
-                  <div className="text-xs text-white/40">Cofre</div>
+                  <div className="text-xs text-fg-3">Cofre</div>
                   <div className={cofre.cls} title={b.cofre.erro || b.cofre.titulo || ""}>
                     {cofre.txt}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-white/40">Mídias</div>
+                  <div className="text-xs text-fg-3">Mídias</div>
                   <div className="text-white">
                     {b.midias.prontas}/{b.midias.total} prontas
                     {b.midias.erro ? <span className="ml-1 text-red-300">· {b.midias.erro} erro</span> : null}
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs text-white/40">Fluxo</div>
+                  <div className="text-xs text-fg-3">Fluxo</div>
                   <div className="text-white">
                     {b.etapas.publicadas} etapas
                     {b.etapas.rascunho ? <span className="ml-1 text-amber-300">· {b.etapas.rascunho} rascunho</span> : null}
@@ -164,16 +165,16 @@ export default function ModeloPage() {
 
       <h2 className="mb-3 mt-8 text-lg font-semibold text-white">Canais</h2>
       <Card>
-        {v.canais.length === 0 ? <p className="text-sm text-white/60">Nenhum canal ativo.</p> : null}
+        {v.canais.length === 0 ? <p className="text-sm text-fg-2">Nenhum canal ativo.</p> : null}
         <div className="divide-y divide-white/5">
           {v.canais.map((c) => (
             <div key={c.id} className="flex items-center justify-between py-2 text-sm">
               <div className="text-white">
                 {c.titulo}
                 {c.pendente ? <span className="ml-2 text-xs text-amber-300">Chat ID pendente</span> : null}
-                <span className="ml-2 text-xs text-white/40">{botNome(c.botId)}</span>
+                <span className="ml-2 text-xs text-fg-3">{botNome(c.botId)}</span>
               </div>
-              <div className="text-white/70">{c.membrosAtivos} membros ativos</div>
+              <div className="text-fg-2">{c.membrosAtivos} membros ativos</div>
             </div>
           ))}
         </div>

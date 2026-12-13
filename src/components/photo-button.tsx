@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui";
+import { confirmar } from "@/components/feedback";
 
 /** Recorta no centro, reduz para size×size e converte para JPG (o Telegram exige JPG no perfil do bot). */
 async function toSquareJpeg(file: File, size = 640): Promise<Blob> {
@@ -22,21 +23,17 @@ async function toSquareJpeg(file: File, size = 640): Promise<Blob> {
   );
 }
 
-/**
- * Botão "Trocar foto": escolhe uma imagem, mostra a prévia e envia para `endpoint`
- * (POST multipart com o campo "file").
- */
-export function PhotoButton({
-  endpoint,
-  label = "Trocar foto",
-  confirmText,
-  onDone,
-}: {
+type PhotoOpts = {
   endpoint: string;
-  label?: string;
   confirmText: string;
   onDone?: (message: string, ok: boolean) => void;
-}) {
+};
+
+/**
+ * Seletor de foto reutilizável: `open()` abre o explorador, mostra a prévia recortada e envia
+ * para `endpoint` (POST multipart, campo "file"). Renderize `input` em qualquer lugar.
+ */
+export function usePhotoPicker({ endpoint, confirmText, onDone }: PhotoOpts) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -49,7 +46,17 @@ export function PhotoButton({
     try {
       const jpeg = await toSquareJpeg(file);
       const preview = URL.createObjectURL(jpeg);
-      const ok = await confirmWithPreview(preview, confirmText);
+      const ok = await confirmar({
+        titulo: "Usar esta foto?",
+        descricao: (
+          <span className="flex flex-col items-center gap-3 pt-2 text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img alt="" src={preview} className="h-36 w-36 rounded-full object-cover ring-1 ring-white/10" />
+            <span>{confirmText}</span>
+          </span>
+        ),
+        acao: "Usar esta foto",
+      });
       URL.revokeObjectURL(preview);
       if (!ok) return;
 
@@ -61,7 +68,7 @@ export function PhotoButton({
         onDone?.(data.error || "Falha ao trocar a foto", false);
         return;
       }
-      onDone?.("Foto atualizada no Telegram ✅", true);
+      onDone?.("Foto atualizada no Telegram", true);
     } catch (e) {
       onDone?.(e instanceof Error ? e.message : "Falha ao trocar a foto", false);
     } finally {
@@ -69,57 +76,31 @@ export function PhotoButton({
     }
   }
 
+  const input = (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/jpeg,image/png,image/webp"
+      className="hidden"
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) void handle(file);
+      }}
+    />
+  );
+  return { open: () => inputRef.current?.click(), input, busy };
+}
+
+/** Botão "Trocar foto" pronto. */
+export function PhotoButton({ label = "Trocar foto", ...opts }: PhotoOpts & { label?: string }) {
+  const p = usePhotoPicker(opts);
   return (
     <>
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) void handle(file);
-        }}
-      />
-      <Button
-        type="button"
-        variant="secondary"
-        disabled={busy}
-        onClick={() => inputRef.current?.click()}
-      >
-        {busy ? "Enviando..." : label}
+      {p.input}
+      <Button type="button" variant="secondary" loading={p.busy} onClick={p.open}>
+        {p.busy ? "Enviando" : label}
       </Button>
     </>
   );
-}
-
-/** Modal simples com a prévia recortada; resolve true em "Usar esta foto". */
-function confirmWithPreview(src: string, text: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const overlay = document.createElement("div");
-    overlay.className =
-      "fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4";
-    overlay.innerHTML = `
-      <div class="w-full max-w-xs rounded-xl border border-line bg-surface p-5 text-center">
-        <img alt="" class="mx-auto h-40 w-40 rounded-full object-cover" />
-        <p class="mt-4 text-sm text-white/80"></p>
-        <div class="mt-4 flex justify-center gap-2">
-          <button data-act="no" class="rounded-lg bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/15">Cancelar</button>
-          <button data-act="yes" class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:brightness-110">Usar esta foto</button>
-        </div>
-      </div>`;
-    (overlay.querySelector("img") as HTMLImageElement).src = src;
-    (overlay.querySelector("p") as HTMLParagraphElement).textContent = text;
-    const done = (v: boolean) => {
-      overlay.remove();
-      resolve(v);
-    };
-    overlay.addEventListener("click", (e) => {
-      const act = (e.target as HTMLElement).dataset.act;
-      if (act === "yes") done(true);
-      else if (act === "no" || e.target === overlay) done(false);
-    });
-    document.body.appendChild(overlay);
-  });
 }

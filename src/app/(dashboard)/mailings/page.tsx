@@ -141,7 +141,7 @@ export default function MailingsPage() {
               <Label>Desconto exclusivo %</Label>
               <Input type="number" value={form.discountPct} onChange={(e) => setForm({ ...form, discountPct: Number(e.target.value) || 0 })} />
             </div>
-            <label className="flex items-center gap-2 text-sm text-white/70">
+            <label className="flex items-center gap-2 text-sm text-fg-2">
               <input type="checkbox" checked={form.bumpEnabled} onChange={(e) => setForm({ ...form, bumpEnabled: e.target.checked })} />
               Ativar Order Bump neste disparo
             </label>
@@ -153,13 +153,13 @@ export default function MailingsPage() {
           {items.map((m) => (
             <Card key={m.id}>
               <div className="font-medium text-white">{m.name}</div>
-              <div className="text-sm text-white/50">
+              <div className="text-sm text-fg-3">
                 {m.bot.name} · {AUDIENCES.find(([v]) => v === m.audience)?.[1] || m.audience} · {m.sendType} · {m.status}
               </div>
-              <div className="mt-2 whitespace-pre-wrap text-xs text-white/40">{m.message}</div>
+              <div className="mt-2 whitespace-pre-wrap text-xs text-fg-3">{m.message}</div>
             </Card>
           ))}
-          {items.length === 0 ? <Card><p className="text-sm text-white/50">Nenhum disparo.</p></Card> : null}
+          {items.length === 0 ? <Card><p className="text-sm text-fg-3">Nenhum disparo.</p></Card> : null}
         </div>
       </div>
     </div>

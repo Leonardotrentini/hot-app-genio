@@ -15,6 +15,8 @@ import {
   seedFlowFromBot,
 } from "@/lib/bot-flow";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
+import { pedirTexto } from "@/components/feedback";
+import { FileDrop } from "@/components/file-drop";
 
 type PlanOption = {
   id: string;
@@ -197,14 +199,14 @@ function TimingEditor({
               </p>
             </div>
           ) : (
-            <p className="text-xs text-white/45">
-              Conta a partir do <strong className="text-white/70">/START</strong> do lead. Máx.{" "}
+            <p className="text-xs text-fg-3">
+              Conta a partir do <strong className="text-fg-2">/START</strong> do lead. Máx.{" "}
               {MAX_JOURNEY_DAYS} dias.
             </p>
           )}
         </div>
       ) : (
-        <p className="text-xs text-white/45">
+        <p className="text-xs text-fg-3">
           Só envia se o lead clicar em um botão que aponta pra cá.
         </p>
       )}
@@ -330,7 +332,7 @@ export function BotFlowEditor({
     });
   }
 
-  function applyTextFormat(kind: "b" | "i" | "u" | "a") {
+  async function applyTextFormat(kind: "b" | "i" | "u" | "a") {
     if (!selected || selected.type !== "message") return;
     const el = messageTextRef.current;
     const value = selected.text || "";
@@ -342,7 +344,7 @@ export function BotFlowEditor({
     let open = "";
     let close = "";
     if (kind === "a") {
-      const url = window.prompt("URL do link:", "https://");
+      const url = await pedirTexto({ titulo: "Inserir link", rotulo: "URL", valor: "https://", acao: "Inserir" });
       if (!url) return;
       const safe = url.replace(/"/g, "");
       open = `<a href="${safe}">`;
@@ -492,8 +494,8 @@ export function BotFlowEditor({
     <div className="mt-8 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-white">Cadência · {botName}</h2>
-          <p className="text-sm text-white/50">
+          <h2 className="text-lg font-semibold text-white">Cadência · {botName}</h2>
+          <p className="text-sm text-fg-3">
             @{username || "—"} · modo {mode}
             {mode === "flow" ? " (ativo)" : " (rascunho até publicar)"} · até {MAX_JOURNEY_DAYS} dias
           </p>
@@ -522,14 +524,14 @@ export function BotFlowEditor({
             <h3 className="text-sm font-medium text-white">Timeline da jornada</h3>
             <button
               type="button"
-              className="text-xs text-white/40 hover:text-white/70"
+              className="text-xs text-fg-3 hover:text-fg-2"
               onClick={resetSeed}
             >
               Reset seed
             </button>
           </div>
 
-          <p className="text-[11px] text-white/40">Arraste os cards pra reordenar · posição 1 = /START</p>
+          <p className="text-2xs text-fg-3">Arraste os cards pra reordenar · posição 1 = /START</p>
           <div className="space-y-2">
             {flow.steps.map((step, idx) => {
               const active = step.id === selectedId;
@@ -578,7 +580,7 @@ export function BotFlowEditor({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span
-                        className="select-none text-white/35"
+                        className="select-none text-fg-4"
                         title="Arrastar"
                         aria-hidden
                       >
@@ -589,19 +591,19 @@ export function BotFlowEditor({
                       </div>
                     </div>
                     {start ? (
-                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-black">
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-2xs font-semibold text-black">
                         /START
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-1 line-clamp-2 text-sm text-white/70">
+                  <div className="mt-1 line-clamp-2 text-sm text-fg-2">
                     {stepSummary(step, start)}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
                     <span
                       role="button"
                       tabIndex={0}
-                      className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-white/60"
+                      className="rounded bg-white/10 px-2 py-0.5 text-2xs text-fg-2"
                       onClick={(e) => {
                         e.stopPropagation();
                         moveStep(step.id, -1);
@@ -612,7 +614,7 @@ export function BotFlowEditor({
                     <span
                       role="button"
                       tabIndex={0}
-                      className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-white/60"
+                      className="rounded bg-white/10 px-2 py-0.5 text-2xs text-fg-2"
                       onClick={(e) => {
                         e.stopPropagation();
                         moveStep(step.id, 1);
@@ -623,7 +625,7 @@ export function BotFlowEditor({
                     <span
                       role="button"
                       tabIndex={0}
-                      className="rounded bg-red-500/20 px-2 py-0.5 text-[10px] text-red-300"
+                      className="rounded bg-red-500/20 px-2 py-0.5 text-2xs text-red-300"
                       onClick={(e) => {
                         e.stopPropagation();
                         removeStep(step.id);
@@ -646,17 +648,17 @@ export function BotFlowEditor({
 
         <Card>
           {!selected ? (
-            <p className="text-sm text-white/50">Selecione um passo na timeline.</p>
+            <p className="text-sm text-fg-3">Selecione um passo na timeline.</p>
           ) : selected.type === "message" ? (
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[15px] font-medium tracking-[-0.01em] text-white">Mensagem</h3>
+                <h3 className="text-lg font-medium tracking-[-0.01em] text-white">Mensagem</h3>
                 {isStart(selected.id) ? (
                   <span className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black">
                     /START · posição 1
                   </span>
                 ) : (
-                  <span className="text-xs text-white/40">Suba com ↑ para virar /START</span>
+                  <span className="text-xs text-fg-3">Suba com ↑ para virar /START</span>
                 )}
               </div>
 
@@ -676,18 +678,18 @@ export function BotFlowEditor({
                     </button>
                   ) : null}
                 </div>
-                <p className="text-xs leading-relaxed text-white/50">
-                  Foto: <strong className="text-white/70">JPG, PNG, WEBP ou GIF</strong> (até 10MB
+                <p className="text-xs leading-relaxed text-fg-3">
+                  Foto: <strong className="text-fg-2">JPG, PNG, WEBP ou GIF</strong> (até 10MB
                   recomendado).
                   <br />
-                  Vídeo: <strong className="text-white/70">MP4 ou WEBM</strong> (até 50MB · H.264
+                  Vídeo: <strong className="text-fg-2">MP4 ou WEBM</strong> (até 50MB · H.264
                   preferível para Telegram).
                 </p>
-                <input
-                  type="file"
+                <FileDrop
+                  compact
+                  label="Escolher imagem ou vídeo" hint="até 50MB"
                   accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                   disabled={uploading}
-                  className="block w-full cursor-pointer rounded-lg border border-line bg-field px-3 py-2 text-sm text-white/80 file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-black"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) void uploadMedia(file, "visual");
@@ -771,14 +773,14 @@ export function BotFlowEditor({
                       key={btn.kind}
                       type="button"
                       title={btn.title}
-                      className={`min-w-8 rounded-md px-2.5 py-1.5 text-sm text-white/80 transition hover:bg-white/10 hover:text-white ${btn.className}`}
+                      className={`min-w-8 rounded-md px-2.5 py-1.5 text-sm text-fg transition hover:bg-white/10 hover:text-white ${btn.className}`}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => applyTextFormat(btn.kind)}
                     >
                       {btn.label}
                     </button>
                   ))}
-                  <span className="ml-1 text-[10px] text-white/35">
+                  <span className="ml-1 text-2xs text-fg-4">
                     selecione o trecho e clique
                   </span>
                 </div>
@@ -791,15 +793,15 @@ export function BotFlowEditor({
                 />
                 <div className="pt-1">
                   <Label>Ou envie um áudio (MP3)</Label>
-                  <p className="mb-2 text-xs text-white/45">
-                    Formatos: <strong className="text-white/65">MP3, OGG, WAV, M4A</strong> · até
+                  <p className="mb-2 text-xs text-fg-3">
+                    Formatos: <strong className="text-fg-2">MP3, OGG, WAV, M4A</strong> · até
                     50MB. Depois do upload você pode ouvir a prévia abaixo.
                   </p>
-                  <input
-                    type="file"
+                  <FileDrop
+                    compact
+                    label="Escolher áudio" hint="MP3, OGG, WAV, M4A"
                     accept="audio/mpeg,audio/mp3,audio/ogg,audio/wav,audio/x-wav,audio/mp4,audio/webm,.mp3,.ogg,.wav,.m4a"
                     disabled={uploading}
-                    className="block w-full cursor-pointer rounded-lg border border-line bg-field px-3 py-2 text-sm text-white/80 file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-black"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) void uploadMedia(file, "audio");
@@ -825,7 +827,7 @@ export function BotFlowEditor({
                     + Botão
                   </Button>
                 </div>
-                <p className="text-xs text-white/45">
+                <p className="text-xs text-fg-3">
                   Texto do botão + vincule a um produto (PIX) ou escolha outra ação.
                 </p>
                 {(selected.buttons || []).map((btn, i) => (
@@ -834,7 +836,7 @@ export function BotFlowEditor({
                     className="space-y-2 rounded-xl border border-line bg-field p-3"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-white/40">Botão {i + 1}</span>
+                      <span className="text-xs text-fg-3">Botão {i + 1}</span>
                       <button
                         type="button"
                         className="text-xs text-red-300"
@@ -958,7 +960,7 @@ export function BotFlowEditor({
                   </div>
                 ))}
                 {(selected.buttons || []).length === 0 ? (
-                  <p className="text-sm text-white/40">Nenhum botão. Clique em + Botão.</p>
+                  <p className="text-sm text-fg-3">Nenhum botão. Clique em + Botão.</p>
                 ) : null}
               </section>
 
@@ -966,7 +968,7 @@ export function BotFlowEditor({
               <section className="space-y-2 rounded-xl border border-line bg-black/20 p-4">
                 <h4 className="text-sm font-semibold text-white">4. Horário de envio</h4>
                 {isStart(selected.id) ? (
-                  <p className="rounded-lg border border-line bg-field px-3 py-2 text-sm text-white/60">
+                  <p className="rounded-lg border border-line bg-field px-3 py-2 text-sm text-fg-2">
                     Esta é a mensagem do <strong className="text-white">/START</strong> — envia na
                     hora. Os próximos passos usam tempo relativo ou dia da jornada.
                   </p>
@@ -983,13 +985,13 @@ export function BotFlowEditor({
           ) : selected.type === "plans" ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[15px] font-medium tracking-[-0.01em] text-white">Produtos</h3>
+                <h3 className="text-lg font-medium tracking-[-0.01em] text-white">Produtos</h3>
                 {isStart(selected.id) ? (
                   <span className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black">
                     /START · posição 1
                   </span>
                 ) : (
-                  <span className="text-xs text-white/40">Suba com ↑ para virar /START</span>
+                  <span className="text-xs text-fg-3">Suba com ↑ para virar /START</span>
                 )}
               </div>
               {!isStart(selected.id) ? (
@@ -1026,7 +1028,7 @@ export function BotFlowEditor({
                       />
                       <div>
                         <div className="text-sm text-white">{p.name}</div>
-                        <div className="text-xs text-white/45">
+                        <div className="text-xs text-fg-3">
                           {formatBRL(p.priceCents)} · {p.durationDays}d
                           {p.channelTitle ? ` · ${p.channelTitle}` : ""}
                         </div>
@@ -1038,8 +1040,8 @@ export function BotFlowEditor({
             </div>
           ) : selected.type === "schedule" ? (
             <div className="space-y-3">
-              <h3 className="text-[15px] font-medium tracking-[-0.01em] text-white">Agenda em massa</h3>
-              <p className="text-xs text-white/45">
+              <h3 className="text-lg font-medium tracking-[-0.01em] text-white">Agenda em massa</h3>
+              <p className="text-xs text-fg-3">
                 Disparo para a audiência (não é cadência 1:1 do lead). A jornada do lead usa
                 &quot;Quando enviar&quot; nas mensagens.
               </p>
@@ -1079,7 +1081,7 @@ export function BotFlowEditor({
                         key={label}
                         type="button"
                         className={`rounded-lg px-2 py-1 text-xs ${
-                          on ? "bg-accent text-black" : "bg-white/10 text-white/60"
+                          on ? "bg-accent text-black" : "bg-white/10 text-fg-2"
                         }`}
                         onClick={() => {
                           const daysOfWeek = on
@@ -1121,8 +1123,8 @@ export function BotFlowEditor({
             </div>
           ) : (
             <div className="space-y-3">
-              <h3 className="text-[15px] font-medium tracking-[-0.01em] text-white">Espera (legado)</h3>
-              <p className="text-sm text-white/50">
+              <h3 className="text-lg font-medium tracking-[-0.01em] text-white">Espera (legado)</h3>
+              <p className="text-sm text-fg-3">
                 Passos de espera antigos são migrados para &quot;Quando enviar&quot; da próxima
                 mensagem. Remova este passo e configure o timing no próximo.
               </p>
@@ -1134,10 +1136,10 @@ export function BotFlowEditor({
         </Card>
 
         <Card className="bg-field">
-          <h3 className="mb-3 text-sm font-medium text-white/70">Preview Telegram</h3>
+          <h3 className="mb-3 text-sm font-medium text-fg-2">Preview Telegram</h3>
           <div className="rounded-xl border border-line bg-[#17212b] p-3">
             {selected && (selected.type === "message" || selected.type === "plans") ? (
-              <div className="mb-2 text-[11px] text-accent">
+              <div className="mb-2 text-2xs text-accent">
                 {isStart(selected.id)
                   ? "/START · agora"
                   : formatTimingLabel(getStepTiming(selected))}
@@ -1168,7 +1170,7 @@ export function BotFlowEditor({
                     {selected.text.replace(/<[^>]+>/g, "")}
                   </div>
                 ) : !selected.mediaUrl && !selected.audioUrl ? (
-                  <div className="rounded-xl rounded-tl-sm bg-[#2b5278] px-3 py-2 text-sm text-white/60">
+                  <div className="rounded-xl rounded-tl-sm bg-[#2b5278] px-3 py-2 text-sm text-fg-2">
                     …
                   </div>
                 ) : null}
@@ -1211,7 +1213,7 @@ export function BotFlowEditor({
                 </div>
               </div>
             ) : (
-              <p className="text-sm text-white/40">Sem preview</p>
+              <p className="text-sm text-fg-3">Sem preview</p>
             )}
           </div>
         </Card>

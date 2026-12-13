@@ -265,7 +265,7 @@ export default function DeliveriesPage() {
       {msg ? <p className="mb-4 text-sm text-accent">{msg}</p> : null}
 
       <Card className="mb-6 space-y-3 border border-accent/20 bg-accent/5">
-        <p className="text-sm text-white/80">
+        <p className="text-sm text-fg">
           Automático: pagou no bot → AmploPay confirma → invite do canal na hora. Sem renovar →
           remove ao fim dos dias. A lista abaixo atualiza sozinha.
         </p>
@@ -298,14 +298,14 @@ export default function DeliveriesPage() {
 
       {!selectedPlan ? (
         <Card>
-          <p className="text-sm text-white/50">Escolha um produto para configurar a entrega.</p>
+          <p className="text-sm text-fg-3">Escolha um produto para configurar a entrega.</p>
         </Card>
       ) : (
         <div className="grid gap-6 xl:grid-cols-2">
           <div className="space-y-4">
-            <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Regra deste produto</h2>
+            <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Regra deste produto</h2>
             <Card className="space-y-3">
-              <p className="text-sm text-white/70">
+              <p className="text-sm text-fg-2">
                 Quem pagar <span className="text-white">{selectedPlan.name}</span> →{" "}
                 <span className="text-accent">{destinationLabel}</span> por{" "}
                 <span className="text-white">{rule.durationDays}</span> dia(s)
@@ -332,7 +332,7 @@ export default function DeliveriesPage() {
                   {botChannels
                     .filter((c) => c.id !== rule.channelId)
                     .map((c) => (
-                      <label key={c.id} className="flex items-center gap-2 text-sm text-white/70">
+                      <label key={c.id} className="flex items-center gap-2 text-sm text-fg-2">
                         <input
                           type="checkbox"
                           checked={rule.extraChannelIds.includes(c.id)}
@@ -342,7 +342,7 @@ export default function DeliveriesPage() {
                       </label>
                     ))}
                   {botChannels.filter((c) => c.id !== rule.channelId).length === 0 ? (
-                    <p className="text-xs text-white/40">Nenhum outro canal neste bot.</p>
+                    <p className="text-xs text-fg-3">Nenhum outro canal neste bot.</p>
                   ) : null}
                 </div>
               </div>
@@ -357,15 +357,15 @@ export default function DeliveriesPage() {
                     setRule({ ...rule, durationDays: Number(e.target.value) || 1 })
                   }
                 />
-                <p className="mt-1 text-[11px] text-white/40">
+                <p className="mt-1 text-2xs text-fg-3">
                   Novos pagamentos usam esta regra automaticamente. Botões abaixo só para
                   reaplicar em quem já pagou antes.
                 </p>
               </div>
 
               {(payersData?.plan.deliveryChannels || []).length ? (
-                <div className="rounded-lg border border-line bg-black/20 p-3 text-xs text-white/60">
-                  <div className="mb-1 font-medium text-white/80">Assinantes nos canais</div>
+                <div className="rounded-lg border border-line bg-black/20 p-3 text-xs text-fg-2">
+                  <div className="mb-1 font-medium text-fg">Assinantes nos canais</div>
                   {payersData?.plan.deliveryChannels.map((ch) => (
                     <div key={ch.id} className="mt-1">
                       {ch.title}: {ch.trackedActive} ativos no sistema
@@ -403,8 +403,8 @@ export default function DeliveriesPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Quem pagou este produto</h2>
-                <p className="text-xs text-white/45">
+                <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Quem pagou este produto</h2>
+                <p className="text-xs text-fg-3">
                   {payersData
                     ? `${payersData.payersCount} pessoa(s) · ${payersData.paidOrdersCount} pedido(s) pago(s)`
                     : "Carregando..."}
@@ -419,23 +419,23 @@ export default function DeliveriesPage() {
                     <div>
                       <div className="text-sm text-white">
                         {p.telegramUsername ? `@${p.telegramUsername}` : "sem @"} ·{" "}
-                        <span className="text-white/50">{p.telegramUserId}</span>
+                        <span className="text-fg-3">{p.telegramUserId}</span>
                       </div>
-                      <div className="mt-1 text-xs text-white/50">
+                      <div className="mt-1 text-xs text-fg-3">
                         {p.ordersCount} pagamento(s) · {formatBRL(p.totalCents)}
                         {p.lastPaidAt
                           ? ` · último ${new Date(p.lastPaidAt).toLocaleString("pt-BR")}`
                           : ""}
                       </div>
                       {p.activeAccess.length ? (
-                        <div className="mt-1 text-[11px] text-accent/80">
+                        <div className="mt-1 text-2xs text-accent/80">
                           acesso ativo até{" "}
                           {p.activeAccess
                             .map((a) => new Date(a.expiresAt).toLocaleDateString("pt-BR"))
                             .join(", ")}
                         </div>
                       ) : (
-                        <div className="mt-1 text-[11px] text-amber-300/80">sem membership ativa</div>
+                        <div className="mt-1 text-2xs text-amber-300/80">sem membership ativa</div>
                       )}
                     </div>
                   </div>
@@ -444,7 +444,7 @@ export default function DeliveriesPage() {
 
               {!loadingPayers && payersData && payersData.payers.length === 0 ? (
                 <Card>
-                  <p className="text-sm text-white/50">
+                  <p className="text-sm text-fg-3">
                     Nenhum pagamento confirmado deste produto ainda. Use “Puxar status AmploPay” se
                     houver PIX pendente.
                   </p>
@@ -453,7 +453,7 @@ export default function DeliveriesPage() {
 
               {loadingPayers ? (
                 <Card>
-                  <p className="text-sm text-white/50">Carregando pagantes...</p>
+                  <p className="text-sm text-fg-3">Carregando pagantes...</p>
                 </Card>
               ) : null}
             </div>

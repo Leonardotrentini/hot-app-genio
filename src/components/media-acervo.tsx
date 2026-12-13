@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vault-section";
+import { confirmar } from "@/components/feedback";
 
 type Uso = {
   fluxo: { stepId: string; gatilho: string; atrasoMinutos: number; ativa: boolean }[];
@@ -70,7 +71,7 @@ function UsoChips({ u }: { u: Uso }) {
     const ativas = u.fluxo.filter((f) => f.ativa).length;
     chips.push({
       txt: `fluxo ×${u.fluxo.length}`,
-      cls: ativas ? "bg-accent/15 text-accent" : "bg-white/10 text-white/60",
+      cls: ativas ? "bg-accent/15 text-accent" : "bg-white/10 text-fg-2",
       dica: u.fluxo.map((f) => `${GATILHO[f.gatilho] || f.gatilho} · ${f.atrasoMinutos} min${f.ativa ? "" : " (inativa)"}`).join("\n"),
     });
   }
@@ -82,12 +83,12 @@ function UsoChips({ u }: { u: Uso }) {
       dica: `Canais: ${u.canais.join(", ")}${d != null ? `\nÚltimo envio há ${d} dia(s)` : ""}`,
     });
   }
-  if (u.postsAgendados) chips.push({ txt: `agendada ×${u.postsAgendados}`, cls: "bg-white/10 text-white/70" });
-  if (!chips.length) return <span className="text-[11px] text-white/35">nunca usada</span>;
+  if (u.postsAgendados) chips.push({ txt: `agendada ×${u.postsAgendados}`, cls: "bg-white/10 text-fg-2" });
+  if (!chips.length) return <span className="text-2xs text-fg-4">nunca usada</span>;
   return (
     <div className="flex flex-wrap gap-1">
       {chips.map((c) => (
-        <span key={c.txt} title={c.dica} className={`rounded px-1.5 py-0.5 text-[11px] ${c.cls}`}>
+        <span key={c.txt} title={c.dica} className={`rounded px-1.5 py-0.5 text-2xs ${c.cls}`}>
           {c.txt}
         </span>
       ))}
@@ -163,7 +164,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
   }
 
   async function excluir() {
-    if (!window.confirm(`Excluir ${selecionados.length} mídia(s)? Mídias em uso em fluxo, /start ou post agendado não são excluídas.`)) return;
+    if (!(await confirmar({ titulo: `Excluir ${selecionados.length} mídia(s)?`, descricao: "Mídias em uso em fluxo, /start ou post agendado não são excluídas.", acao: "Excluir", perigo: true }))) return;
     setBusy(true);
     try {
       const { res } = await porBot("/api/media", "DELETE", "excluir");
@@ -221,13 +222,13 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
     <Card className="mt-6">
       <div className="mb-1 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Acervo</h2>
-          <p className="text-xs text-white/50">
+          <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Acervo</h2>
+          <p className="text-xs text-fg-3">
             Mídias de todos os bots da modelo selecionada no menu: em qual bot/cofre estão e onde já foram usadas — para não repetir sempre as mesmas.
           </p>
         </div>
         {r ? (
-          <div className="text-xs text-white/60">
+          <div className="text-xs text-fg-2">
             {r.total} mídias · <span className="text-accent">{r.prontas} prontas</span> ·{" "}
             <button type="button" className="underline hover:text-white" onClick={() => {
                 setFiltros((f) => ({ ...f, uso: "nunca", status: "ready" }));
@@ -337,7 +338,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
           <Button variant="danger" onClick={() => void excluir()} disabled={busy}>
             Excluir
           </Button>
-          <button type="button" className="text-xs text-white/50 hover:text-white" onClick={() => setSel(new Set())}>
+          <button type="button" className="text-xs text-fg-3 hover:text-white" onClick={() => setSel(new Set())}>
             limpar seleção
           </button>
         </div>
@@ -347,7 +348,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
 
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="text-left text-[11px] uppercase tracking-wide text-white/40">
+          <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
             <tr>
               <th className="w-8 py-2">
                 <input
@@ -374,26 +375,26 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
                     <input type="checkbox" aria-label={`Selecionar ${i.nome}`} checked={sel.has(i.id)} onChange={() => toggle(i.id)} />
                   </td>
                   <td className="max-w-[240px] py-2 pr-2 align-top">
-                    <div className="truncate text-white/90" title={i.nome}>
+                    <div className="truncate text-fg" title={i.nome}>
                       {i.tipo === "video" ? "🎬" : i.tipo === "photo" ? "🖼" : "📄"} {i.nome}
                     </div>
-                    <div className="text-[11px] text-white/40">
+                    <div className="text-2xs text-fg-3">
                       {i.pasta || "(sem pasta)"} #{i.ordem}
                       {i.parte && i.partes ? ` · parte ${i.parte}/${i.partes}` : ""}
                     </div>
                   </td>
                   <td className="py-2 pr-2 align-top">
-                    <div className="text-white/80">{b?.nome || "?"}</div>
+                    <div className="text-fg">{b?.nome || "?"}</div>
                     {b ? (
-                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${vaultBadgeClass(b.cofre.status)}`} title={b.cofre.titulo || ""}>
+                      <span className={`rounded-full px-1.5 py-0.5 text-2xs ${vaultBadgeClass(b.cofre.status)}`} title={b.cofre.titulo || ""}>
                         {b.cofre.titulo || VAULT_LABEL[b.cofre.status]}
                       </span>
                     ) : null}
                   </td>
-                  <td className="py-2 pr-2 align-top text-xs text-white/60">
+                  <td className="py-2 pr-2 align-top text-xs text-fg-2">
                     {i.tamanhoMB != null ? `${i.tamanhoMB} MB` : ""}
                     {i.duracaoSeg ? ` · ${Math.floor(i.duracaoSeg / 60)}:${String(i.duracaoSeg % 60).padStart(2, "0")}` : ""}
-                    <div className="text-[11px] text-white/35">{i.origem === "gdrive" ? "Drive" : i.origem === "dropbox" ? "Dropbox" : "computador"}</div>
+                    <div className="text-2xs text-fg-4">{i.origem === "gdrive" ? "Drive" : i.origem === "dropbox" ? "Dropbox" : "computador"}</div>
                   </td>
                   <td className="py-2 pr-2 align-top text-xs">
                     <span
@@ -402,18 +403,18 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
                     >
                       {STATUS[i.status] || i.status}
                     </span>
-                    {i.status === "error" && i.erro ? <div className="max-w-[180px] truncate text-[11px] text-red-300/70" title={i.erro}>{i.erro}</div> : null}
+                    {i.status === "error" && i.erro ? <div className="max-w-[180px] truncate text-2xs text-red-300/70" title={i.erro}>{i.erro}</div> : null}
                   </td>
                   <td className="py-2 pr-2 align-top">
                     <UsoChips u={i.uso} />
                   </td>
-                  <td className="py-2 text-right align-top text-xs text-white/50">{dataBR(i.criadoEm)}</td>
+                  <td className="py-2 text-right align-top text-xs text-fg-3">{dataBR(i.criadoEm)}</td>
                 </tr>
               );
             })}
             {data && !itens.length ? (
               <tr>
-                <td colSpan={7} className="py-6 text-center text-xs text-white/40">
+                <td colSpan={7} className="py-6 text-center text-xs text-fg-3">
                   Nenhuma mídia com esses filtros
                 </td>
               </tr>
@@ -428,7 +429,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
           </Button>
         </div>
       ) : null}
-      <p className="mt-3 text-[11px] text-white/35">
+      <p className="mt-3 text-2xs text-fg-4">
         Copiar para outro bot baixa de novo o arquivo original do Drive/Dropbox para o cofre do destino (o arquivo do Telegram só vale no bot que importou).
         Envios do computador não podem ser copiados.
       </p>

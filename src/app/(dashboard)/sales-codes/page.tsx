@@ -42,7 +42,7 @@ export default function SalesCodesPage() {
           {items.map((c) => (
             <Card key={c.id}>
               <div className="font-medium text-white">{c.code}</div>
-              <div className="text-sm text-white/50">
+              <div className="text-sm text-fg-3">
                 {c.name || "—"} · {c.salesCount} vendas · R$ {(c.revenueCents / 100).toFixed(2)}
               </div>
             </Card>

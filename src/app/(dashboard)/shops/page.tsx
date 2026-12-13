@@ -42,11 +42,11 @@ export default function ShopsPage() {
           {items.map((s) => (
             <Card key={s.id}>
               <div className="font-medium text-white">{s.publicName}</div>
-              <div className="text-sm text-white/50">{s.internalName} · {s.template}</div>
-              <div className="text-xs text-white/40">{s.bio}</div>
+              <div className="text-sm text-fg-3">{s.internalName} · {s.template}</div>
+              <div className="text-xs text-fg-3">{s.bio}</div>
             </Card>
           ))}
-          {items.length === 0 ? <Card><p className="text-sm text-white/50">Nenhuma lojinha.</p></Card> : null}
+          {items.length === 0 ? <Card><p className="text-sm text-fg-3">Nenhuma lojinha.</p></Card> : null}
         </div>
       </div>
     </div>

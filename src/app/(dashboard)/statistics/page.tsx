@@ -40,7 +40,7 @@ export default function StatisticsPage() {
         <Stat label="Downsell" value={stats ? brl(stats.downsellCents) : "—"} />
         <Stat label="Conversas" value={stats?.conversations ?? "—"} />
       </div>
-      <Card className="mt-6 text-sm text-white/60">
+      <Card className="mt-6 text-sm text-fg-2">
         Funil operacional: lead → planos → order bump → PIX → entrega → upsell/downsell.
         Use Transações e Conversas para detalhar cada etapa.
       </Card>

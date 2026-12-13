@@ -68,7 +68,7 @@ export function PixRecoveryEditor({
     };
   }, [botId]);
 
-  if (!config) return <p className="mt-8 text-sm text-white/50">Carregando recuperação…</p>;
+  if (!config) return <p className="mt-8 text-sm text-fg-3">Carregando recuperação…</p>;
 
   const steps = config.steps;
   const ordered = [...steps].sort(
@@ -174,14 +174,14 @@ export function PixRecoveryEditor({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-white">Recuperação de PIX · {botName}</h2>
-          <p className="text-sm text-white/50">
+          <h2 className="text-lg font-semibold text-white">Recuperação de PIX · {botName}</h2>
+          <p className="text-sm text-fg-3">
             Começa quando alguém gera um PIX e não paga. Para sozinha se a pessoa pagar ou gerar outro PIX.
             {!saved ? " (usando o padrão — salve para personalizar)" : ""}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-sm text-white/80">
+          <label className="flex items-center gap-2 text-sm text-fg">
             <input
               type="checkbox"
               checked={config.enabled}
@@ -210,7 +210,7 @@ export function PixRecoveryEditor({
 
       {msg ? <p className="text-sm text-accent">{msg}</p> : null}
 
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-fg-3">
         O PIX vale 30 min. Etapas “após gerar o PIX” só saem enquanto ele não venceu. Variáveis: {"{valor}"},{" "}
         {"{plano}"}, {"{nome}"}. Aceita negrito com &lt;b&gt;texto&lt;/b&gt;.
       </p>
@@ -278,7 +278,7 @@ export function PixRecoveryEditor({
                 <EmojiTextArea rows={3} value={s.text} onChange={(e) => update(s.id, { text: e.target.value })} />
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-white/80">
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-fg">
                 <label className="cursor-pointer rounded-lg border border-line px-3 py-1.5 hover:bg-white/5">
                   {uploading === s.id ? "Enviando…" : s.mediaUrl ? "Trocar foto/vídeo" : "＋ Foto ou vídeo"}
                   <input
@@ -299,7 +299,7 @@ export function PixRecoveryEditor({
                     </a>
                     <button
                       type="button"
-                      className="text-xs text-white/50 hover:text-red-300"
+                      className="text-xs text-fg-3 hover:text-red-300"
                       onClick={() => update(s.id, { mediaUrl: null, mediaType: null })}
                     >
                       remover mídia
@@ -308,7 +308,7 @@ export function PixRecoveryEditor({
                 ) : null}
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-white/80">
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-fg">
                 <label className="flex items-center gap-2">
                   <input
                     type="checkbox"

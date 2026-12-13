@@ -32,7 +32,8 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { MODELO_COOKIE_NAME, lerModeloCookie, salvarModeloCookie } from "@/components/modelo-cookie";
+import { MODELO_COOKIE_NAME, lerModeloCookie } from "@/components/modelo-cookie";
+import { useModelo } from "@/components/modelo-context";
 
 type Item = { href: string; label: string; icon: ComponentType<{ className?: string; strokeWidth?: number }> };
 
@@ -95,39 +96,29 @@ type ModeloOpt = { id: string; nome: string; cor: string };
 function ModeloSelector() {
   const [modelos, setModelos] = useState<ModeloOpt[]>([]);
   const [semModelo, setSemModelo] = useState(0);
-  const [atual, setAtual] = useState("");
+  const { atual, trocar } = useModelo();
 
   useEffect(() => {
     fetch("/api/modelos")
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { modelos: ModeloOpt[]; semModelo: number } | null) => {
-        setAtual(lerModeloCookie());
         if (!d) return;
         setModelos(d.modelos);
         setSemModelo(d.semModelo);
         // modelo salva no cookie foi excluída: volta para "todas"
         const c = lerModeloCookie();
-        if (c && c !== "sem" && !d.modelos.some((m) => m.id === c)) {
-          salvarModeloCookie("");
-          setAtual("");
-        }
+        if (c && c !== "sem" && !d.modelos.some((m) => m.id === c)) trocar("");
       })
       .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  function trocar(v: string) {
-    salvarModeloCookie(v);
-    setAtual(v);
-    // as páginas buscam os dados no carregamento: recarrega para aplicar o filtro em tudo
-    window.location.reload();
-  }
 
   const cor = modelos.find((m) => m.id === atual)?.cor;
   return (
     <div className="px-3">
       <div className="mb-1.5 flex items-center justify-between px-1">
-        <span className="text-[11px] font-medium tracking-[0.08em] text-white/30 uppercase">Modelo</span>
-        <Link href="/modelos" className="text-[11px] text-white/35 transition-colors hover:text-white/80">
+        <span className="text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">Modelo</span>
+        <Link href="/modelos" className="text-2xs text-fg-4 transition-colors hover:text-fg">
           Gerenciar
         </Link>
       </div>
@@ -141,7 +132,7 @@ function ModeloSelector() {
           data-cookie={MODELO_COOKIE_NAME}
           value={atual}
           onChange={(e) => trocar(e.target.value)}
-          className="w-full cursor-pointer appearance-none bg-transparent pr-5 text-[13px] text-white/90 outline-none"
+          className="w-full cursor-pointer appearance-none bg-transparent pr-5 text-xs text-fg outline-none"
         >
           <option value="">Todas as modelos</option>
           {modelos.map((m) => (
@@ -154,7 +145,7 @@ function ModeloSelector() {
         <svg
           aria-hidden
           viewBox="0 0 24 24"
-          className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-white/35"
+          className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-fg-4"
           fill="none"
           stroke="currentColor"
           strokeWidth={2}
@@ -172,7 +163,7 @@ function Brand() {
       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-accent-fg shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_4px_16px_-4px_rgb(197_242_107/0.5)]">
         <Boxes className="h-4 w-4" strokeWidth={2.25} />
       </span>
-      <span className="text-[15px] font-semibold tracking-[-0.01em] text-white">HOT Ops</span>
+      <span className="text-lg font-semibold tracking-[-0.01em] text-white">HOT Ops</span>
     </Link>
   );
 }
@@ -198,7 +189,7 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
         {groups.map((g) => (
           <div key={g.title}>
-            <div className="mb-1 px-2.5 text-[11px] font-medium tracking-[0.08em] text-white/30 uppercase">
+            <div className="mb-1 px-2.5 text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">
               {g.title}
             </div>
             <ul className="space-y-px">
@@ -211,17 +202,17 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
                       href={l.href}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
-                      className={`group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] transition-colors duration-150 ${
+                      className={`group relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-xs transition-colors duration-150 ${
                         active
                           ? "bg-white/[0.07] font-medium text-white"
-                          : "text-white/55 hover:bg-white/[0.04] hover:text-white/90"
+                          : "text-fg-2 hover:bg-white/[0.04] hover:text-fg"
                       }`}
                     >
                       {active ? (
                         <span className="absolute top-1/2 -left-3 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />
                       ) : null}
                       <Icon
-                        className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-white/35 group-hover:text-white/60"}`}
+                        className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-fg-4 group-hover:text-fg-2"}`}
                         strokeWidth={1.75}
                       />
                       <span className="truncate">{l.label}</span>
@@ -236,7 +227,7 @@ function NavContent({ onNavigate }: { onNavigate?: () => void }) {
       <div className="border-t border-line p-3">
         <button
           onClick={logout}
-          className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-[13px] text-white/45 transition-colors hover:bg-white/[0.04] hover:text-white/85"
+          className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-xs text-fg-3 transition-colors hover:bg-white/[0.04] hover:text-fg"
         >
           <LogOut className="h-4 w-4" strokeWidth={1.75} />
           Sair
@@ -274,11 +265,11 @@ export function Sidebar() {
         <button
           onClick={() => setOpen(true)}
           aria-label="Abrir menu"
-          className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-white/70 hover:bg-white/[0.06] hover:text-white"
+          className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-fg-2 hover:bg-white/[0.06] hover:text-white"
         >
           <Menu className="h-5 w-5" strokeWidth={1.75} />
         </button>
-        <span className="truncate text-sm font-medium text-white/90">{atual?.label ?? "HOT Ops"}</span>
+        <span className="truncate text-sm font-medium text-fg">{atual?.label ?? "HOT Ops"}</span>
       </header>
 
       {/* mobile: gaveta */}
@@ -295,7 +286,7 @@ export function Sidebar() {
           <button
             onClick={() => setOpen(false)}
             aria-label="Fechar menu"
-            className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-white/50 hover:bg-white/[0.06] hover:text-white"
+            className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-fg-3 hover:bg-white/[0.06] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>

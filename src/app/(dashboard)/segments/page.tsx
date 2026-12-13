@@ -71,10 +71,10 @@ export default function SegmentsPage() {
                 <span className="h-3 w-3 rounded-full" style={{ background: s.color }} />
                 <div className="font-medium text-white">{s.name}</div>
               </div>
-              <div className="text-sm text-white/50">{s.description || "Sem descrição"} · {s.matchMode}</div>
+              <div className="text-sm text-fg-3">{s.description || "Sem descrição"} · {s.matchMode}</div>
             </Card>
           ))}
-          {items.length === 0 ? <Card><p className="text-sm text-white/50">Nenhum segmento.</p></Card> : null}
+          {items.length === 0 ? <Card><p className="text-sm text-fg-3">Nenhum segmento.</p></Card> : null}
         </div>
       </div>
     </div>

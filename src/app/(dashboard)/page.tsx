@@ -131,14 +131,14 @@ export default function DashboardPage() {
                 href={a.href}
                 className="group flex items-center gap-3.5 border-b border-line px-5 py-4 transition-colors hover:bg-white/[0.025] sm:[&:nth-child(odd)]:border-r lg:[&:nth-child(odd)]:border-r-0 lg:[&:not(:nth-child(3n))]:border-r"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white/[0.03] text-white/50 transition-colors group-hover:text-accent">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-white/[0.03] text-fg-3 transition-colors group-hover:text-accent">
                   <Icon className="h-4 w-4" strokeWidth={1.75} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-white/90">{a.title}</span>
-                  <span className="block truncate text-[13px] text-white/40">{a.desc}</span>
+                  <span className="block text-sm font-medium text-fg">{a.title}</span>
+                  <span className="block truncate text-xs text-fg-3">{a.desc}</span>
                 </span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-white/20 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white/60" />
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-fg-4 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-fg-2" />
               </Link>
             );
           })}

@@ -5,9 +5,13 @@ import { EmojiTextArea } from "@/components/emoji-textarea";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 import { ChannelSetupGuide } from "@/components/setup-guide";
-import { PhotoButton } from "@/components/photo-button";
+import { usePhotoPicker } from "@/components/photo-button";
 import { hiddenBotLinkHtml, placeHiddenLink, telegramHtmlPreview } from "@/lib/tg-html";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
+import { confirmar, pedirTexto, toast } from "@/components/feedback";
+import { FileDrop } from "@/components/file-drop";
+import { ActionMenu } from "@/components/overlays";
+import { Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
 
 type Bot = { id: string; name: string; username: string | null };
 type Channel = {
@@ -213,18 +217,21 @@ export default function ChannelsPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.error || "Falha ao gerar invite");
+      toast.error(data.error || "Falha ao gerar invite");
       return;
     }
     await navigator.clipboard.writeText(data.inviteUrl);
-    alert(`Invite copiado:\n${data.inviteUrl}`);
+    toast.success("Invite copiado", { descricao: data.inviteUrl });
   }
 
   async function postToChannel(id: string, title: string) {
-    const message = window.prompt(
-      `Mensagem para postar em "${title}" (HTML ok):`,
-      `🔥 <b>Post de teste HOT Ops</b>\n\nConteúdo programado pelo painel · ${new Date().toLocaleString("pt-BR")}`,
-    );
+    const message = await pedirTexto({
+      titulo: `Postar em ${title}`,
+      rotulo: "Mensagem (HTML do Telegram)",
+      valor: `🔥 <b>Post de teste HOT Ops</b>\n\nConteúdo programado pelo painel · ${new Date().toLocaleString("pt-BR")}`,
+      multilinha: true,
+      acao: "Postar agora",
+    });
     if (!message) return;
     const res = await fetch(`/api/channels/${id}/post`, {
       method: "POST",
@@ -233,14 +240,21 @@ export default function ChannelsPage() {
     });
     const data = await res.json();
     if (!res.ok) {
-      alert(data.error || data.detail || "Falha ao postar");
+      toast.error(data.error || data.detail || "Falha ao postar");
       return;
     }
-    setMsg(`Postado em ${title} (msg #${data.messageId})`);
+    toast.success(`Postado em ${title}`, { descricao: `Mensagem #${data.messageId}` });
   }
 
   async function remove(id: string) {
-    if (!confirm("Remover vínculo do canal?")) return;
+    const ch = channels.find((c) => c.id === id);
+    const ok = await confirmar({
+      titulo: `Remover ${ch?.title ?? "o canal"}?`,
+      descricao: "O vínculo do canal com o painel é removido. O canal continua existindo no Telegram.",
+      acao: "Remover vínculo",
+      perigo: true,
+    });
+    if (!ok) return;
     await fetch(`/api/channels/${id}`, { method: "DELETE" });
     if (editingId === id) setEditingId(null);
     if (cadenceChannelId === id) setCadenceChannelId("");
@@ -312,7 +326,7 @@ export default function ChannelsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Vincular canal</h2>
+          <h2 className="mb-4 text-lg font-medium tracking-[-0.01em] text-white">Vincular canal</h2>
           <form onSubmit={onCreate} className="space-y-3">
             <div>
               <Label>Bot</Label>
@@ -363,7 +377,7 @@ export default function ChannelsPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="font-medium text-white">{ch.title}</div>
-                    <div className="text-sm text-white/50">
+                    <div className="text-sm text-fg-3">
                       {ch.type} · {pending ? "Chat ID pendente" : ch.chatId} · bot {ch.bot.name}
                     </div>
                     {ch.inviteLink ? (
@@ -376,43 +390,28 @@ export default function ChannelsPage() {
                         {ch.inviteLink}
                       </a>
                     ) : null}
-                    <div className="mt-1 text-xs text-white/40">
+                    <div className="mt-1 text-xs text-fg-3">
                       {ch._count.memberships} memberships
                       {pending ? " · envie /vincular no canal para finalizar" : ""}
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary" onClick={() => startEdit(ch)}>
-                      Editar
-                    </Button>
+                  <div className="flex shrink-0 items-center gap-2">
                     <Button
+                      size="sm"
                       onClick={() => openCadence(ch)}
                       disabled={pending}
                       title={pending ? "Finalize o Chat ID primeiro" : "Programar prévias"}
                     >
                       Cadência
                     </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => postToChannel(ch.id, ch.title)}
-                      disabled={pending}
-                    >
-                      Postar
-                    </Button>
-                    <Button variant="secondary" onClick={() => invite(ch.id)} disabled={pending}>
-                      Invite
-                    </Button>
-                    {!pending ? (
-                      <PhotoButton
-                        endpoint={`/api/channels/${ch.id}/photo`}
-                        label="Foto"
-                        confirmText={`Usar esta foto no canal “${ch.title}”?`}
-                        onDone={(m) => setMsg(`${ch.title}: ${m}`)}
-                      />
-                    ) : null}
-                    <Button variant="danger" onClick={() => remove(ch.id)}>
-                      Remover
-                    </Button>
+                    <ChannelActions
+                      channel={ch}
+                      pending={pending}
+                      onEdit={() => startEdit(ch)}
+                      onPost={() => postToChannel(ch.id, ch.title)}
+                      onInvite={() => invite(ch.id)}
+                      onRemove={() => remove(ch.id)}
+                    />
                   </div>
                 </div>
 
@@ -465,7 +464,7 @@ export default function ChannelsPage() {
           })}
           {channels.length === 0 ? (
             <Card>
-              <p className="text-sm text-white/50">Nenhum canal vinculado.</p>
+              <p className="text-sm text-fg-3">Nenhum canal vinculado.</p>
             </Card>
           ) : null}
         </div>
@@ -475,9 +474,9 @@ export default function ChannelsPage() {
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Cadência de prévias</h2>
-              <p className="text-xs text-white/45">
-                Clique em <span className="text-white/70">Cadência</span> no canal ou selecione abaixo.
+              <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Cadência de prévias</h2>
+              <p className="text-xs text-fg-3">
+                Clique em <span className="text-fg-2">Cadência</span> no canal ou selecione abaixo.
                 Monte várias mensagens com data/hora (São Paulo).
               </p>
             </div>
@@ -602,7 +601,7 @@ export default function ChannelsPage() {
                       />
 
                       <div className="mt-2 space-y-2 rounded-lg border border-line bg-black/30 p-2">
-                        <div className="text-[11px] font-medium uppercase tracking-wide text-white/50">
+                        <div className="text-2xs font-medium uppercase tracking-wide text-fg-3">
                           🔗 Link camuflado (sem @bot)
                         </div>
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -633,7 +632,7 @@ export default function ChannelsPage() {
                           >
                             Inserir link camuflado
                           </button>
-                          <span className="text-[11px] text-white/40">
+                          <span className="text-2xs text-fg-3">
                             O link vai no final, numa linha própria. Ou selecione um trecho do texto e clique — ele vira o link.
                           </span>
                         </div>
@@ -641,7 +640,7 @@ export default function ChannelsPage() {
 
                       {item.message.trim() ? (
                         <div className="mt-2">
-                          <div className="mb-1 text-[11px] uppercase tracking-wide text-white/40">
+                          <div className="mb-1 text-2xs uppercase tracking-wide text-fg-3">
                             Como vai aparecer no canal
                           </div>
                           <div
@@ -654,18 +653,18 @@ export default function ChannelsPage() {
 
                     <div>
                       <Label>Upload de imagem / vídeo</Label>
-                      <input
-                        type="file"
+                      <FileDrop
+                        compact
+                        hint="imagem, vídeo ou PDF · até 50MB"
                         accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,application/pdf"
                         disabled={Boolean(uploadingKey)}
-                        className="block w-full cursor-pointer rounded-lg border border-line bg-black/30 px-3 py-2 text-sm text-white/80 file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-black hover:file:bg-accent-strong"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) void uploadMedia(file, item.key);
                           e.target.value = "";
                         }}
                       />
-                      <p className="mt-1 text-xs text-white/40">
+                      <p className="mt-1 text-xs text-fg-3">
                         JPG, PNG, WEBP, GIF, MP4 ou WEBM · até 50MB
                       </p>
                       {uploading ? (
@@ -687,7 +686,7 @@ export default function ChannelsPage() {
                               className="max-h-40 w-full rounded-lg border border-line"
                             />
                           ) : null}
-                          <div className="flex items-center justify-between gap-2 text-xs text-white/50">
+                          <div className="flex items-center justify-between gap-2 text-xs text-fg-3">
                             <span className="truncate">{item.uploadName || item.mediaUrl}</span>
                             <button
                               type="button"
@@ -733,7 +732,7 @@ export default function ChannelsPage() {
 
                     <div className="rounded-lg border border-line bg-field p-3 space-y-3">
                       <Label>Quando enviar</Label>
-                      <label className="flex items-center gap-2 text-sm text-white/70">
+                      <label className="flex items-center gap-2 text-sm text-fg-2">
                         <input
                           type="checkbox"
                           checked={item.sendNow}
@@ -754,7 +753,7 @@ export default function ChannelsPage() {
                             }
                             required={!item.sendNow}
                           />
-                          <p className="mt-1 text-[11px] text-white/40">
+                          <p className="mt-1 text-2xs text-fg-3">
                             Ex.: 05/04/2026 às 09:00 · o cron publica no horário.
                           </p>
                         </div>
@@ -798,9 +797,9 @@ const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
   sent: { label: "Enviado", cls: "bg-accent/15 text-accent" },
   scheduled: { label: "Agendado", cls: "bg-sky-400/15 text-sky-300" },
   processing: { label: "Enviando", cls: "bg-sky-400/15 text-sky-300" },
-  draft: { label: "Rascunho", cls: "bg-white/10 text-white/60" },
+  draft: { label: "Rascunho", cls: "bg-white/10 text-fg-2" },
   failed: { label: "Falhou", cls: "bg-red-500/15 text-red-300" },
-  cancelled: { label: "Cancelado", cls: "bg-white/10 text-white/50" },
+  cancelled: { label: "Cancelado", cls: "bg-white/10 text-fg-3" },
 };
 const MEDIA_LABEL: Record<string, string> = { none: "texto", photo: "foto", video: "vídeo", document: "arquivo", album: "álbum" };
 const FILTERS = [
@@ -848,12 +847,14 @@ function PostHistory({
   async function remove(ids: string[]) {
     if (!ids.length) return;
     const sent = posts.filter((p) => ids.includes(p.id) && p.status === "sent").length;
-    const ok = window.confirm(
-      `Apagar ${ids.length} envio(s)?` +
-        (sent
-          ? `\n\n${sent} já foram enviados: o painel tenta apagar a mensagem no canal também (o Telegram só deixa até 48 h depois do envio).`
-          : "\n\nOs agendados não vão mais sair."),
-    );
+    const ok = await confirmar({
+      titulo: `Apagar ${ids.length} envio(s)?`,
+      descricao: sent
+        ? `${sent} já foram enviados: o painel tenta apagar a mensagem no canal também (o Telegram só deixa até 48 h depois do envio).`
+        : "Os agendados não vão mais sair.",
+      acao: "Apagar",
+      perigo: true,
+    });
     if (!ok) return;
     setBusy(true);
     setNote(null);
@@ -887,7 +888,7 @@ function PostHistory({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-white/70">Histórico de envios</h3>
+        <h3 className="text-sm font-medium text-fg-2">Histórico de envios</h3>
         {selected.size ? (
           <Button variant="danger" onClick={() => remove([...selected])} disabled={busy}>
             {busy ? "Apagando…" : `Apagar selecionados (${selected.size})`}
@@ -920,14 +921,14 @@ function PostHistory({
               setFilter(f.v);
               setLimit(30);
             }}
-            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
+            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2 hover:bg-white/15"}`}
           >
             {f.label} ({countBy(f.v)})
           </button>
         ))}
       </div>
       {shown.length > 0 ? (
-        <label className="flex items-center gap-2 text-xs text-white/50">
+        <label className="flex items-center gap-2 text-xs text-fg-3">
           <input
             type="checkbox"
             checked={shown.every((p) => selected.has(p.id))}
@@ -940,7 +941,7 @@ function PostHistory({
       ) : null}
       {note ? <p className={`text-xs ${note.ok ? "text-accent" : "text-amber-300"}`}>{note.text}</p> : null}
       {shown.map((p) => {
-        const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-white/60" };
+        const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-fg-2" };
         const at = p.sentAt || p.scheduledAt;
         return (
           <Card key={p.id}>
@@ -971,12 +972,12 @@ function PostHistory({
                     Apagar
                   </button>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-white/50">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
                   <span className={`rounded px-1.5 py-0.5 ${st.cls}`}>{st.label}</span>
                   <span>{MEDIA_LABEL[p.mediaType] || p.mediaType}</span>
                   {at ? <span>· {new Date(at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span> : null}
                 </div>
-                <div className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-white/70">
+                <div className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-fg-2">
                   {p.message.replace(/<[^>]+>/g, "") || "(só mídia)"}
                 </div>
                 {p.error ? <div className="mt-1 text-xs text-red-300">{p.error}</div> : null}
@@ -992,9 +993,53 @@ function PostHistory({
       ) : null}
       {list.length === 0 ? (
         <Card>
-          <p className="text-sm text-white/50">Nenhum envio aqui.</p>
+          <p className="text-sm text-fg-3">Nenhum envio aqui.</p>
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/** Ações secundárias do card de canal, no menu ⋯. */
+function ChannelActions({
+  channel,
+  pending,
+  onEdit,
+  onPost,
+  onInvite,
+  onRemove,
+}: {
+  channel: Channel;
+  pending: boolean;
+  onEdit: () => void;
+  onPost: () => void;
+  onInvite: () => void;
+  onRemove: () => void;
+}) {
+  const foto = usePhotoPicker({
+    endpoint: `/api/channels/${channel.id}/photo`,
+    confirmText: `Vai para o canal “${channel.title}”.`,
+    onDone: (m, ok) => (ok ? toast.success(`${channel.title}: ${m}`) : toast.error(m)),
+  });
+  return (
+    <>
+      {foto.input}
+      <ActionMenu
+        label={`Ações de ${channel.title}`}
+        items={[
+          { label: "Editar", icon: <Pencil className="h-3.5 w-3.5" />, onSelect: onEdit },
+          { label: "Postar agora", icon: <Send className="h-3.5 w-3.5" />, onSelect: onPost, disabled: pending },
+          { label: "Gerar invite", icon: <Link2 className="h-3.5 w-3.5" />, onSelect: onInvite, disabled: pending, hint: "copia" },
+          {
+            label: foto.busy ? "Enviando foto…" : "Trocar foto",
+            icon: <ImageIcon className="h-3.5 w-3.5" />,
+            onSelect: foto.open,
+            disabled: pending || foto.busy,
+          },
+          "separator",
+          { label: "Remover vínculo", icon: <Trash2 className="h-3.5 w-3.5" />, onSelect: onRemove, danger: true },
+        ]}
+      />
+    </>
   );
 }

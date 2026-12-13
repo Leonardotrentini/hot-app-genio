@@ -56,15 +56,15 @@ export default function AutomationsPage() {
 
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         <Card>
-          <div className="text-[13px] text-white/50">Total</div>
+          <div className="text-xs text-fg-3">Total</div>
           <div className="mt-2 text-3xl font-semibold text-white">{items.length}</div>
         </Card>
         <Card>
-          <div className="text-[13px] text-white/50">Ativas</div>
+          <div className="text-xs text-fg-3">Ativas</div>
           <div className="mt-2 text-3xl font-semibold text-white">{active}</div>
         </Card>
         <Card>
-          <div className="text-[13px] text-white/50">Origem</div>
+          <div className="text-xs text-fg-3">Origem</div>
           <div className="mt-2 text-lg font-semibold text-white">Syntrex → HOT Ops</div>
         </Card>
       </div>
@@ -76,18 +76,18 @@ export default function AutomationsPage() {
           <Card key={a.id}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-[15px] font-medium tracking-[-0.01em] text-white">{a.name}</div>
-                <div className="mt-1 text-sm text-white/50">
+                <div className="text-lg font-medium tracking-[-0.01em] text-white">{a.name}</div>
+                <div className="mt-1 text-sm text-fg-3">
                   Bot: {a.bot.name}
                   {a.bot.username ? ` (@${a.bot.username})` : ""}
                 </div>
-                <div className="mt-1 text-xs text-white/40">
+                <div className="mt-1 text-xs text-fg-3">
                   Trigger: {a.triggerType}
                   {a.syntrexId ? ` · Syntrex #${a.syntrexId}` : ""}
                   {` · exec ${a.executions}`}
                 </div>
                 {a.ctaText ? (
-                  <div className="mt-2 text-xs text-white/55">CTA: {a.ctaText}</div>
+                  <div className="mt-2 text-xs text-fg-2">CTA: {a.ctaText}</div>
                 ) : null}
               </div>
               <Button
@@ -98,7 +98,7 @@ export default function AutomationsPage() {
               </Button>
             </div>
             {a.startMessage ? (
-              <p className="mt-4 line-clamp-4 whitespace-pre-wrap text-sm text-white/70">
+              <p className="mt-4 line-clamp-4 whitespace-pre-wrap text-sm text-fg-2">
                 {a.startMessage.replace(/<[^>]+>/g, "")}
               </p>
             ) : null}
@@ -106,7 +106,7 @@ export default function AutomationsPage() {
         ))}
         {items.length === 0 ? (
           <Card>
-            <p className="text-sm text-white/50">
+            <p className="text-sm text-fg-3">
               Nenhuma automação importada. Rode o import da Syntrex.
             </p>
           </Card>

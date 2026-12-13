@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
+import { confirmar, escolher } from "@/components/feedback";
 
 type Bot = { id: string; name: string };
 type Channel = { id: string; title: string; botId: string; isVault?: boolean };
@@ -83,7 +84,13 @@ export default function MembersPage() {
   }
 
   async function revoke(id: string) {
-    if (!confirm("Revogar e kickar do canal?")) return;
+    const ok = await confirmar({
+      titulo: "Revogar acesso?",
+      descricao: "O membro é removido do canal agora e perde o acesso.",
+      acao: "Revogar e remover",
+      perigo: true,
+    });
+    if (!ok) return;
     await fetch(`/api/members/${id}`, { method: "DELETE" });
     load();
   }
@@ -94,9 +101,13 @@ export default function MembersPage() {
       setMsg("Não há outro canal deste bot para mover.");
       return;
     }
-    const labels = options.map((c, i) => `${i + 1}) ${c.title}`).join("\n");
-    const pick = prompt(`Mover para qual canal?\n${labels}\nDigite o número:`);
-    const idx = Number(pick) - 1;
+    const pick = await escolher({
+      titulo: "Mover para qual canal?",
+      descricao: "O membro entra no canal escolhido e sai do atual.",
+      opcoes: options.map((c, i) => ({ value: String(i), label: c.title })),
+      acao: "Mover",
+    });
+    const idx = pick === null ? -1 : Number(pick);
     if (!options[idx]) return;
     const res = await fetch(`/api/members/${id}`, {
       method: "PATCH",
@@ -132,7 +143,7 @@ export default function MembersPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Liberar acesso</h2>
+          <h2 className="mb-4 text-lg font-medium tracking-[-0.01em] text-white">Liberar acesso</h2>
           <form onSubmit={onGrant} className="space-y-3">
             <div>
               <Label>Bot</Label>
@@ -220,11 +231,11 @@ export default function MembersPage() {
                   <div className="font-medium text-white">
                     {m.telegramUsername ? `@${m.telegramUsername}` : m.telegramUserId}
                   </div>
-                  <div className="text-sm text-white/50">
+                  <div className="text-sm text-fg-3">
                     {m.channel.title} · {m.bot.name}
                     {m.plan ? ` · ${m.plan.name}` : ""}
                   </div>
-                  <div className="mt-1 text-xs text-white/40">
+                  <div className="mt-1 text-xs text-fg-3">
                     {m.status} · expira {format(new Date(m.expiresAt), "dd/MM/yyyy HH:mm")}
                   </div>
                 </div>
@@ -246,7 +257,7 @@ export default function MembersPage() {
           ))}
           {members.length === 0 ? (
             <Card>
-              <p className="text-sm text-white/50">Nenhum membro neste filtro.</p>
+              <p className="text-sm text-fg-3">Nenhum membro neste filtro.</p>
             </Card>
           ) : null}
         </div>

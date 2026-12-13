@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "@/components/ui";
+import { confirmar } from "@/components/feedback";
 
 export type VaultStatus = "ok" | "quebrado" | "nao_verificado" | "nao_definido";
 
@@ -80,7 +81,7 @@ export function VaultSection({
   }, [botId]);
 
   async function choose(chat: Chat) {
-    if (!window.confirm(`Usar "${chat.titulo}" como cofre? O bot vai postar e apagar uma mensagem de teste lá.`)) return;
+    if (!(await confirmar({ titulo: `Usar "${chat.titulo}" como cofre?`, descricao: "O bot vai postar e apagar uma mensagem de teste lá.", acao: "Usar como cofre" }))) return;
     setBusy(chat.chatId);
     setMsg(null);
     const res = await fetch(`/api/bots/${botId}/vault`, {
@@ -126,11 +127,11 @@ export function VaultSection({
     <Card className="mt-8">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Canal-cofre</h2>
-          <p className="text-sm text-white/50">Canal privado onde {bot} guarda as mídias importadas.</p>
+          <h2 className="text-lg font-medium tracking-[-0.01em] text-white">Canal-cofre</h2>
+          <p className="text-sm text-fg-3">Canal privado onde {bot} guarda as mídias importadas.</p>
         </div>
         {onClose ? (
-          <button type="button" onClick={onClose} className="text-sm text-white/50 hover:text-white">
+          <button type="button" onClick={onClose} className="text-sm text-fg-3 hover:text-white">
             Fechar
           </button>
         ) : null}
@@ -141,11 +142,11 @@ export function VaultSection({
         {cofre?.definido ? (
           <span className="text-sm text-white">
             {cofre.titulo || "Sem título"}{" "}
-            <span className="text-white/40">· {cofre.midiasGuardadas ?? 0} mídias</span>
+            <span className="text-fg-3">· {cofre.midiasGuardadas ?? 0} mídias</span>
           </span>
         ) : null}
         {cofre?.ultimaVerificacao ? (
-          <span className="text-xs text-white/40">
+          <span className="text-xs text-fg-3">
             verificado em {new Date(cofre.ultimaVerificacao).toLocaleString("pt-BR")}
           </span>
         ) : null}
@@ -170,7 +171,7 @@ export function VaultSection({
 
       {picking || !cofre?.definido ? (
         <div className="mt-5 space-y-3">
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-white/70">
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-fg-2">
             <li>Crie um canal privado no Telegram.</li>
             <li>
               Adicione <span className="text-white">{bot}</span> como administrador (com “Publicar” e “Apagar mensagens”).
@@ -179,10 +180,10 @@ export function VaultSection({
           </ol>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs uppercase tracking-wide text-white/40">Chats onde {bot} é admin</span>
+            <span className="text-xs uppercase tracking-wide text-fg-3">Chats onde {bot} é admin</span>
             <button
               type="button"
-              className="text-xs text-white/50 hover:text-accent hover:underline"
+              className="text-xs text-fg-3 hover:text-accent hover:underline"
               onClick={() => void refreshChats()}
               disabled={busy === "refresh"}
             >
@@ -191,7 +192,7 @@ export function VaultSection({
           </div>
 
           {chats.length === 0 ? (
-            <p className="text-sm text-white/50">Nenhum chat detectado ainda. Faça os passos acima e clique em atualizar.</p>
+            <p className="text-sm text-fg-3">Nenhum chat detectado ainda. Faça os passos acima e clique em atualizar.</p>
           ) : (
             <div className="space-y-2">
               {chats.map((c) => {
@@ -210,7 +211,7 @@ export function VaultSection({
                   >
                     <div>
                       <div className="text-sm text-white">{c.titulo}</div>
-                      <div className="text-xs text-white/40">
+                      <div className="text-xs text-fg-3">
                         {c.tipo === "channel" ? "Canal" : "Grupo"}
                         {c.usoCofre ? ` · cofre de ${c.usoCofre.join(", ")}` : ""}
                         {motivo ? ` · ${motivo}` : ""}

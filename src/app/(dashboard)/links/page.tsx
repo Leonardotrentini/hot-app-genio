@@ -109,7 +109,7 @@ export default function LinksPage() {
             <Card key={l.id}>
               <div className="font-medium text-white">{l.name}</div>
               <div className="text-sm text-accent">/go/{l.slug}</div>
-              <div className="text-xs text-white/50">
+              <div className="text-xs text-fg-3">
                 {l.source} · {l.distribution} · {l.clicks} cliques · {l.botStarts} starts
               </div>
             </Card>

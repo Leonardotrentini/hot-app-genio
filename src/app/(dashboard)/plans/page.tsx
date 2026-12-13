@@ -2,6 +2,9 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select, TextArea } from "@/components/ui";
+import { confirmar } from "@/components/feedback";
+import { ActionMenu } from "@/components/overlays";
+import { Eye, EyeOff, Trash2 } from "lucide-react";
 
 type Bot = { id: string; name: string };
 type Channel = { id: string; title: string; botId: string; isVault?: boolean };
@@ -100,7 +103,7 @@ export default function PlansPage() {
   }
 
   async function removePlan(p: Plan) {
-    if (!window.confirm(`Excluir o plano “${p.name}”? Isso não pode ser desfeito.`)) return;
+    if (!(await confirmar({ titulo: `Excluir o plano “${p.name}”?`, descricao: "Isso não pode ser desfeito.", acao: "Excluir plano", perigo: true }))) return;
     const res = await fetch(`/api/plans/${p.id}`, { method: "DELETE" });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
@@ -267,7 +270,7 @@ export default function PlansPage() {
         </Card>
 
         <div className="space-y-3">
-          <label className="flex items-center justify-end gap-2 text-xs text-white/50">
+          <label className="flex items-center justify-end gap-2 text-xs text-fg-3">
             <input
               type="checkbox"
               checked={showInactive}
@@ -285,17 +288,17 @@ export default function PlansPage() {
               <div className="font-medium text-white">
                 {p.name}
                 {!p.isActive ? (
-                  <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-white/60">
+                  <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-2xs uppercase text-fg-2">
                     Desativado
                   </span>
                 ) : null}
               </div>
-              <div className="text-sm text-white/50">
+              <div className="text-sm text-fg-3">
                 R$ {(p.priceCents / 100).toFixed(2)} · {p.durationDays}d · {p.billingType} · {p.deliveryType}
                 {p.channel ? ` · ${p.channel.title}` : ""}
                 {p.bot ? ` · ${p.bot.name}` : ""}
               </div>
-              <div className="mt-1 text-xs text-white/40">
+              <div className="mt-1 text-xs text-fg-3">
                 {p._count?.orders || 0} pedidos
                 {p.amplopaySyncedAt
                   ? " · AmploPay OK"
@@ -304,16 +307,22 @@ export default function PlansPage() {
                     : ""}
               </div>
               </div>
-              <div className="flex shrink-0 flex-wrap justify-end gap-2">
-                <Button type="button" variant="secondary" onClick={() => startEdit(p)}>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button type="button" size="sm" variant="secondary" onClick={() => startEdit(p)}>
                   Editar
                 </Button>
-                <Button type="button" variant="secondary" onClick={() => void toggleActive(p)}>
-                  {p.isActive ? "Desativar" : "Ativar"}
-                </Button>
-                <Button type="button" variant="danger" onClick={() => void removePlan(p)}>
-                  Excluir
-                </Button>
+                <ActionMenu
+                  label={`Ações de ${p.name}`}
+                  items={[
+                    {
+                      label: p.isActive ? "Desativar plano" : "Ativar plano",
+                      icon: p.isActive ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />,
+                      onSelect: () => void toggleActive(p),
+                    },
+                    "separator",
+                    { label: "Excluir plano", icon: <Trash2 className="h-3.5 w-3.5" />, onSelect: () => void removePlan(p), danger: true },
+                  ]}
+                />
               </div>
               </div>
             </Card>

@@ -39,8 +39,8 @@ export function CardHeader({
   return (
     <div className={`mb-4 flex flex-wrap items-start justify-between gap-3 ${className}`}>
       <div className="min-w-0">
-        <h2 className="text-sm font-medium text-white/90">{title}</h2>
-        {description ? <p className="mt-0.5 text-[13px] text-white/45">{description}</p> : null}
+        <h2 className="text-sm font-medium text-fg">{title}</h2>
+        {description ? <p className="mt-0.5 text-xs text-fg-3">{description}</p> : null}
       </div>
       {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
     </div>
@@ -74,13 +74,13 @@ export function Stat({
         />
       ) : null}
       <div className="flex items-center justify-between gap-2">
-        <div className="text-[13px] text-white/50">{label}</div>
-        {icon ? <div className={emphasis ? "text-accent" : "text-white/30"}>{icon}</div> : null}
+        <div className="text-xs text-fg-3">{label}</div>
+        {icon ? <div className={emphasis ? "text-accent" : "text-fg-4"}>{icon}</div> : null}
       </div>
-      <div className="mt-3 text-[26px] leading-none font-semibold tracking-[-0.02em] text-white tabular-nums">
+      <div className="mt-3 text-3xl leading-none font-semibold tracking-[-0.02em] text-white tabular-nums">
         {value}
       </div>
-      {hint ? <div className="mt-2 text-xs text-white/40">{hint}</div> : null}
+      {hint ? <div className="mt-2 text-xs text-fg-3">{hint}</div> : null}
     </Card>
   );
 }
@@ -94,8 +94,8 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "accent";
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-white text-black hover:bg-white/90 shadow-[inset_0_-1px_0_rgb(0_0_0/0.15)]",
   accent: "bg-accent text-accent-fg hover:bg-accent-strong",
-  secondary: "border border-line-strong bg-white/[0.04] text-white/90 hover:bg-white/[0.08] hover:text-white",
-  ghost: "text-white/60 hover:bg-white/[0.06] hover:text-white",
+  secondary: "border border-line-strong bg-white/[0.04] text-fg hover:bg-white/[0.08] hover:text-white",
+  ghost: "text-fg-2 hover:bg-white/[0.06] hover:text-white",
   danger: "border border-red-400/20 bg-red-500/10 text-red-300 hover:bg-red-500/20",
 };
 
@@ -112,7 +112,7 @@ export function Button({
   size?: "sm" | "md";
   loading?: boolean;
 }) {
-  const sizes = size === "sm" ? "h-8 px-3 text-[13px] gap-1.5" : "h-9 px-4 text-sm gap-2";
+  const sizes = size === "sm" ? "h-8 px-3 text-xs gap-1.5" : "h-9 px-4 text-sm gap-2";
   return (
     <button
       disabled={disabled || loading}
@@ -139,7 +139,7 @@ export function Spinner({ className = "" }: { className?: string }) {
 /* ------------------------------------------------------------------ */
 
 const FIELD =
-  "w-full rounded-lg border border-line-strong bg-field px-3 text-sm text-white placeholder:text-white/25 outline-none transition-[border-color,box-shadow] duration-150 hover:border-white/20 focus:border-accent/60 focus:ring-[3px] focus:ring-accent/15 disabled:opacity-50";
+  "w-full rounded-lg border border-line-strong bg-field px-3 text-sm text-white placeholder:text-fg-4 outline-none transition-[border-color,box-shadow] duration-150 hover:border-white/20 focus:border-accent/60 focus:ring-[3px] focus:ring-accent/15 disabled:opacity-50";
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   const isBox = props.type === "checkbox" || props.type === "radio";
@@ -163,7 +163,7 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
 }
 
 export function Label({ children }: { children: ReactNode }) {
-  return <label className="mb-1.5 block text-[13px] font-medium text-white/60">{children}</label>;
+  return <label className="mb-1.5 block text-xs font-medium text-fg-2">{children}</label>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -185,10 +185,10 @@ export function PageHeader({
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow ? (
-          <div className="mb-1.5 text-[11px] font-medium tracking-[0.08em] text-white/35 uppercase">{eyebrow}</div>
+          <div className="mb-1.5 text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">{eyebrow}</div>
         ) : null}
-        <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-white">{title}</h1>
-        {subtitle ? <p className="mt-1 text-sm text-white/45">{subtitle}</p> : null}
+        <h1 className="text-2xl leading-tight font-semibold tracking-[-0.02em] text-white">{title}</h1>
+        {subtitle ? <p className="mt-1 text-sm text-fg-3">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -202,7 +202,7 @@ export function PageHeader({
 export type BadgeTone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
 
 const BADGE_TONES: Record<BadgeTone, string> = {
-  neutral: "bg-white/[0.06] text-white/65 ring-white/10",
+  neutral: "bg-white/[0.06] text-fg-2 ring-white/10",
   success: "bg-emerald-400/10 text-emerald-300 ring-emerald-400/20",
   warning: "bg-amber-400/10 text-amber-300 ring-amber-400/20",
   danger: "bg-red-400/10 text-red-300 ring-red-400/20",
@@ -223,7 +223,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ring-1 ring-inset ${BADGE_TONES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-2xs font-medium whitespace-nowrap ring-1 ring-inset ${BADGE_TONES[tone]} ${className}`}
     >
       {dot ? <span className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
       {children}
@@ -264,12 +264,12 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
       {icon ? (
-        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.03] text-white/40">
+        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white/[0.03] text-fg-3">
           {icon}
         </div>
       ) : null}
-      <div className="text-sm font-medium text-white/80">{title}</div>
-      {description ? <p className="mt-1 max-w-sm text-[13px] text-white/40">{description}</p> : null}
+      <div className="text-sm font-medium text-fg">{title}</div>
+      {description ? <p className="mt-1 max-w-sm text-xs text-fg-3">{description}</p> : null}
       {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );
@@ -303,8 +303,8 @@ export function Segmented<T extends string>({
             key={o.value}
             type="button"
             onClick={() => onChange(o.value)}
-            className={`h-7 rounded-md px-3 text-[13px] transition-colors duration-150 ${
-              on ? "bg-white/[0.09] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-white/50 hover:text-white/80"
+            className={`h-7 rounded-md px-3 text-xs transition-colors duration-150 ${
+              on ? "bg-white/[0.09] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-fg-3 hover:text-fg"
             }`}
           >
             {o.label}

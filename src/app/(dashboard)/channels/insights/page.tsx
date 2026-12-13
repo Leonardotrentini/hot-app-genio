@@ -124,7 +124,7 @@ function MapaCalor({ data }: { data: Insights }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-medium text-white">Melhores horários (dia × hora, Brasília)</h3>
-          <p className="text-xs text-white/40">
+          <p className="text-xs text-fg-3">
             Mais escuro = melhor. Quadrado vazio = nenhum post nesse horário.
             {melhor ? ` Melhor: ${data.diasSemana[melhor.dia]} ${melhor.hora}h (${m.fmt(max)}).` : ""}
           </p>
@@ -141,7 +141,7 @@ function MapaCalor({ data }: { data: Insights }) {
         <div className="min-w-[640px]">
           {data.diasSemana.map((nome, dia) => (
             <div key={nome} className="mb-[2px] flex items-center gap-[2px]">
-              <div className="w-8 text-[10px] text-white/40">{nome}</div>
+              <div className="w-8 text-2xs text-fg-3">{nome}</div>
               {Array.from({ length: 24 }, (_, hora) => {
                 const c = cel.get(`${dia}|${hora}`);
                 const v = c ? m.valor(c) : 0;
@@ -162,7 +162,7 @@ function MapaCalor({ data }: { data: Insights }) {
           ))}
           <div className="flex gap-[2px] pl-[34px]">
             {Array.from({ length: 24 }, (_, h) => (
-              <div key={h} className="flex-1 text-center text-[10px] text-white/35">
+              <div key={h} className="flex-1 text-center text-2xs text-fg-4">
                 {h % 3 === 0 ? `${h}h` : ""}
               </div>
             ))}
@@ -179,10 +179,10 @@ function TabelaGrupos({ titulo, grupos, nome = (g) => g }: { titulo: string; gru
     <Card>
       <h3 className="mb-2 text-sm font-medium text-white">{titulo}</h3>
       {!grupos.length ? (
-        <p className="py-4 text-center text-xs text-white/40">Sem posts no período</p>
+        <p className="py-4 text-center text-xs text-fg-3">Sem posts no período</p>
       ) : (
         <table className="w-full text-xs">
-          <thead className="text-left text-[10px] uppercase tracking-wide text-white/40">
+          <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
             <tr>
               <th className="py-1 font-normal" />
               <th className="py-1 text-right font-normal">Posts</th>
@@ -194,16 +194,16 @@ function TabelaGrupos({ titulo, grupos, nome = (g) => g }: { titulo: string; gru
           <tbody>
             {grupos.map((g) => (
               <tr key={g.grupo} className="border-t border-white/5">
-                <td className="py-1.5 text-white/80">{nome(g.grupo)}</td>
-                <td className="py-1.5 text-right text-white/70">{g.posts}</td>
+                <td className="py-1.5 text-fg">{nome(g.grupo)}</td>
+                <td className="py-1.5 text-right text-fg-2">{g.posts}</td>
                 <td className="w-28 py-1.5 text-right text-white">
                   {g.startsPorPost.toLocaleString("pt-BR")}
                   <MiniBar v={g.startsPorPost} max={max} />
                 </td>
-                <td className="py-1.5 text-right text-white/70">{g.reacoesPorPost.toLocaleString("pt-BR")}</td>
-                <td className="py-1.5 text-right text-white/70">
+                <td className="py-1.5 text-right text-fg-2">{g.reacoesPorPost.toLocaleString("pt-BR")}</td>
+                <td className="py-1.5 text-right text-fg-2">
                   {g.vendas}
-                  {g.receitaCents ? <span className="text-white/40"> · {brl(g.receitaCents)}</span> : null}
+                  {g.receitaCents ? <span className="text-fg-3"> · {brl(g.receitaCents)}</span> : null}
                 </td>
               </tr>
             ))}
@@ -325,17 +325,17 @@ function InsightsCanais() {
       </Card>
 
       {erro ? <p className="mb-4 text-sm text-red-300">{erro}</p> : null}
-      {carregando && !data ? <p className="text-sm text-white/50">Carregando…</p> : null}
+      {carregando && !data ? <p className="text-sm text-fg-3">Carregando…</p> : null}
 
       {data && r ? (
         <div className="space-y-6">
           {data.sacadas.length ? (
             <Card>
-              <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Sacadas do período</h2>
+              <h2 className="mb-3 text-lg font-medium tracking-[-0.01em] text-white">Sacadas do período</h2>
               <ul className="space-y-2">
                 {data.sacadas.map((s) => (
-                  <li key={s.texto} className="flex gap-2 text-sm text-white/85">
-                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${NIVEL[s.nivel].cls}`}>
+                  <li key={s.texto} className="flex gap-2 text-sm text-fg">
+                    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-2xs ${NIVEL[s.nivel].cls}`}>
                       {NIVEL[s.nivel].icone}
                     </span>
                     {s.texto}
@@ -356,12 +356,12 @@ function InsightsCanais() {
             <Kpi
               label="Vendas dos posts"
               value={r.vendas}
-              sub={<span className="text-xs text-white/50">{brl(r.receitaCents)} · conv. {pctTxt(r.conversao)}</span>}
+              sub={<span className="text-xs text-fg-3">{brl(r.receitaCents)} · conv. {pctTxt(r.conversao)}</span>}
             />
             <Kpi
               label="Reações"
               value={data.temReacoes ? r.reacoes : "—"}
-              sub={data.temReacoes ? <Delta atual={r.reacoes} anterior={a?.reacoes} /> : <span className="text-xs text-white/40">aguardando reações</span>}
+              sub={data.temReacoes ? <Delta atual={r.reacoes} anterior={a?.reacoes} /> : <span className="text-xs text-fg-3">aguardando reações</span>}
             />
             <Kpi
               label="Membros"
@@ -371,11 +371,11 @@ function InsightsCanais() {
           </div>
 
           <Card>
-            <h2 className="mb-1 text-[15px] font-medium tracking-[-0.01em] text-white">Canais</h2>
-            <p className="mb-3 text-xs text-white/40">Agenda dos próximos 14 dias: quadrado verde = dia com post agendado (mais escuro = mais posts); contorno vermelho = buraco.</p>
+            <h2 className="mb-1 text-lg font-medium tracking-[-0.01em] text-white">Canais</h2>
+            <p className="mb-3 text-xs text-fg-3">Agenda dos próximos 14 dias: quadrado verde = dia com post agendado (mais escuro = mais posts); contorno vermelho = buraco.</p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-sm">
-                <thead className="text-left text-[11px] uppercase tracking-wide text-white/40">
+                <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
                   <tr>
                     <th className="py-2 font-normal">Canal</th>
                     <th className="py-2 font-normal">Bot no canal</th>
@@ -391,12 +391,12 @@ function InsightsCanais() {
                     <tr key={c.id}>
                       <td className="py-2">
                         <div className="text-white">{c.titulo}</div>
-                        <div className="text-[11px] text-white/40">{c.bot}</div>
+                        <div className="text-2xs text-fg-3">{c.bot}</div>
                       </td>
                       <td className="py-2 text-xs">
                         {!c.bot_no_canal ? (
                           <span
-                            className="text-white/40"
+                            className="text-fg-3"
                             title="O Telegram ainda não mandou as permissões do bot neste canal (chega quando o bot é promovido ou alterado). Se os posts estão saindo, está tudo certo."
                           >
                             sem registro
@@ -407,14 +407,14 @@ function InsightsCanais() {
                           <span className="text-red-300">{c.bot_no_canal.status === "administrator" ? "sem permissão de postar" : c.bot_no_canal.status}</span>
                         )}
                       </td>
-                      <td className="py-2 pr-4 text-right text-white/80">{c.membrosAtivos}</td>
+                      <td className="py-2 pr-4 text-right text-fg">{c.membrosAtivos}</td>
                       <td className="whitespace-nowrap py-2 pr-6 text-right text-xs">
                         <span className="text-accent">+{c.entradas7d}</span> <span className="text-red-300">−{c.saidas7d}</span>
                       </td>
-                      <td className="whitespace-nowrap py-2 pr-4 text-xs text-white/60">{c.ultimoPost ? dataHora(c.ultimoPost) : "—"}</td>
-                      <td className="py-2 text-xs text-white/60">
+                      <td className="whitespace-nowrap py-2 pr-4 text-xs text-fg-2">{c.ultimoPost ? dataHora(c.ultimoPost) : "—"}</td>
+                      <td className="py-2 text-xs text-fg-2">
                         {c.proximoPost ? dataHora(c.proximoPost) : <span className="text-amber-300">nada agendado</span>}
-                        {c.agendados ? <div className="text-[11px] text-white/35">{c.agendados} na fila</div> : null}
+                        {c.agendados ? <div className="text-2xs text-fg-4">{c.agendados} na fila</div> : null}
                       </td>
                       <td className="py-2">
                         <Agenda agenda={c.agenda} />
@@ -456,10 +456,10 @@ function InsightsCanais() {
 
           <Card>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">
-                Posts do período <span className="text-sm text-white/40">({data.totalPosts})</span>
+              <h2 className="text-lg font-medium tracking-[-0.01em] text-white">
+                Posts do período <span className="text-sm text-fg-3">({data.totalPosts})</span>
               </h2>
-              <div className="no-print flex items-center gap-2 text-xs text-white/50">
+              <div className="no-print flex items-center gap-2 text-xs text-fg-3">
                 Ordenar por
                 <Select value={ordem} onChange={(e) => setOrdem(e.target.value as Ordem)} aria-label="Ordenar posts" className="!w-36">
                   <option value="starts">/start</option>
@@ -471,7 +471,7 @@ function InsightsCanais() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px] text-sm">
-                <thead className="text-left text-[11px] uppercase tracking-wide text-white/40">
+                <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
                   <tr>
                     <th className="py-2 font-normal">Enviado</th>
                     <th className="py-2 font-normal">Post</th>
@@ -485,39 +485,39 @@ function InsightsCanais() {
                 <tbody className="divide-y divide-white/5">
                   {posts.map((p) => (
                     <tr key={p.id} className="align-top">
-                      <td className="whitespace-nowrap py-2 pr-2 text-xs text-white/60">
+                      <td className="whitespace-nowrap py-2 pr-2 text-xs text-fg-2">
                         {dataHora(p.sentAt)}
-                        <div className="text-[11px] text-white/35">{p.canal}</div>
+                        <div className="text-2xs text-fg-4">{p.canal}</div>
                       </td>
-                      <td className="max-w-[340px] py-2 pr-2 text-xs text-white/80">
+                      <td className="max-w-[340px] py-2 pr-2 text-xs text-fg">
                         <div className="line-clamp-2" title={p.texto}>
-                          {p.texto || <span className="text-white/35">(sem texto)</span>}
+                          {p.texto || <span className="text-fg-4">(sem texto)</span>}
                         </div>
-                        {!p.temLink ? <span className="text-[11px] text-amber-300/80">sem link do bot</span> : null}
+                        {!p.temLink ? <span className="text-2xs text-amber-300/80">sem link do bot</span> : null}
                       </td>
                       <td className="max-w-[200px] py-2 pr-2 text-xs">
-                        <span className="text-white/50">{TIPO_LABEL[p.tipo] || p.tipo}</span>
+                        <span className="text-fg-3">{TIPO_LABEL[p.tipo] || p.tipo}</span>
                         {p.midias.length ? (
-                          <div className="truncate text-white/70" title={p.midias.join(", ")}>
+                          <div className="truncate text-fg-2" title={p.midias.join(", ")}>
                             {p.midias.join(", ")}
                           </div>
                         ) : null}
                         {p.usoDaMidia && p.usoDaMidia > 1 ? (
-                          <span className={`text-[11px] ${p.usoDaMidia >= 3 ? "text-amber-300" : "text-white/40"}`}>{p.usoDaMidia}ª vez usada</span>
+                          <span className={`text-2xs ${p.usoDaMidia >= 3 ? "text-amber-300" : "text-fg-3"}`}>{p.usoDaMidia}ª vez usada</span>
                         ) : null}
                       </td>
-                      <td className="py-2 text-right text-white/70">{data.temReacoes ? p.reacoes : "—"}</td>
+                      <td className="py-2 text-right text-fg-2">{data.temReacoes ? p.reacoes : "—"}</td>
                       <td className="py-2 text-right text-white">{p.starts}</td>
-                      <td className="py-2 text-right text-white/70">{p.pix}</td>
-                      <td className="py-2 text-right text-white/70">
+                      <td className="py-2 text-right text-fg-2">{p.pix}</td>
+                      <td className="py-2 text-right text-fg-2">
                         {p.vendas}
-                        {p.receitaCents ? <div className="text-[11px] text-white/40">{brl(p.receitaCents)}</div> : null}
+                        {p.receitaCents ? <div className="text-2xs text-fg-3">{brl(p.receitaCents)}</div> : null}
                       </td>
                     </tr>
                   ))}
                   {!posts.length ? (
                     <tr>
-                      <td colSpan={7} className="py-6 text-center text-xs text-white/40">
+                      <td colSpan={7} className="py-6 text-center text-xs text-fg-3">
                         Nenhum post enviado no período
                       </td>
                     </tr>
@@ -527,7 +527,7 @@ function InsightsCanais() {
             </div>
           </Card>
 
-          <p className="text-xs text-white/35">
+          <p className="text-xs text-fg-4">
             /start, PIX e vendas contam quem entrou no bot pelo link do post (t.me/bot?start=… — o painel troca o código pelo do post ao publicar).
             Views não aparecem: a API de bots do Telegram não informa visualizações de posts. Para histórico de envios e reenvio, veja{" "}
             <Link href="/channels" className="underline">
@@ -543,7 +543,7 @@ function InsightsCanais() {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="text-sm text-white/50">Carregando…</p>}>
+    <Suspense fallback={<p className="text-sm text-fg-3">Carregando…</p>}>
       <InsightsCanais />
     </Suspense>
   );
