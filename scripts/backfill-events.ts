@@ -13,7 +13,7 @@
  */
 import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(process.env.DATABASE_URL ? undefined : { datasourceUrl: process.env.DIRECT_URL });
 const APLICAR = process.argv.includes("--aplicar");
 const META = JSON.stringify({ backfill: true });
 
