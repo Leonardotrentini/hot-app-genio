@@ -254,7 +254,7 @@ export default function PlansPage() {
               <Label>Mensagem pós-pagamento</Label>
               <TextArea rows={2} value={form.deliveryMessage} onChange={(e) => setForm({ ...form, deliveryMessage: e.target.value })} />
             </div>
-            {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
             <div className="flex gap-2">
               <Button type="submit">{editingId ? "Salvar alterações" : "Criar plano"}</Button>
               {editingId ? (
@@ -278,7 +278,7 @@ export default function PlansPage() {
           {plans.filter((p) => showInactive || p.isActive).map((p) => (
             <Card
               key={p.id}
-              className={`${p.isActive ? "" : "opacity-60"} ${editingId === p.id ? "ring-1 ring-[#9dff14]" : ""}`}
+              className={`${p.isActive ? "" : "opacity-60"} ${editingId === p.id ? "ring-1 ring-accent" : ""}`}
             >
               <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">

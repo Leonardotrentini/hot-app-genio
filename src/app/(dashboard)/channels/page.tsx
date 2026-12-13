@@ -301,7 +301,7 @@ export default function ChannelsPage() {
         subtitle="Crie o canal no Telegram, coloque o bot como admin e vincule aqui"
       />
       <div className="-mt-3 mb-4">
-        <Link href="/channels/insights" className="text-sm text-[#9dff14] hover:underline">
+        <Link href="/channels/insights" className="text-sm text-accent hover:underline">
           Ver insights dos canais (melhores horários, posts que mais trazem /start e vendas) →
         </Link>
       </div>
@@ -312,7 +312,7 @@ export default function ChannelsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-lg font-medium text-white">Vincular canal</h2>
+          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Vincular canal</h2>
           <form onSubmit={onCreate} className="space-y-3">
             <div>
               <Label>Bot</Label>
@@ -349,7 +349,7 @@ export default function ChannelsPage() {
                 placeholder="previas - teste"
               />
             </div>
-            {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
             <Button type="submit">Vincular</Button>
           </form>
         </Card>
@@ -371,7 +371,7 @@ export default function ChannelsPage() {
                         href={ch.inviteLink}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 block text-xs text-[#9dff14] hover:underline"
+                        className="mt-1 block text-xs text-accent hover:underline"
                       >
                         {ch.inviteLink}
                       </a>
@@ -417,7 +417,7 @@ export default function ChannelsPage() {
                 </div>
 
                 {isEditing ? (
-                  <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+                  <div className="mt-4 space-y-3 border-t border-line pt-4">
                     <div>
                       <Label>Título</Label>
                       <Input
@@ -475,7 +475,7 @@ export default function ChannelsPage() {
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-medium text-white">Cadência de prévias</h2>
+              <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Cadência de prévias</h2>
               <p className="text-xs text-white/45">
                 Clique em <span className="text-white/70">Cadência</span> no canal ou selecione abaixo.
                 Monte várias mensagens com data/hora (São Paulo).
@@ -571,10 +571,10 @@ export default function ChannelsPage() {
                 return (
                   <div
                     key={item.key}
-                    className="space-y-3 rounded-xl border border-white/10 bg-black/20 p-3"
+                    className="space-y-3 rounded-xl border border-line bg-black/20 p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs font-medium uppercase tracking-wide text-[#9dff14]/90">
+                      <div className="text-xs font-medium uppercase tracking-wide text-accent/90">
                         {idx + 1}. Mensagem
                       </div>
                       <button
@@ -601,7 +601,7 @@ export default function ChannelsPage() {
                         placeholder={"Amor, você ainda não assinou meu exclusivo? 🥺❤️\n\n👇 ASSINE AGORA E GARANTA SEU PRESENTINHO!"}
                       />
 
-                      <div className="mt-2 space-y-2 rounded-lg border border-white/10 bg-black/30 p-2">
+                      <div className="mt-2 space-y-2 rounded-lg border border-line bg-black/30 p-2">
                         <div className="text-[11px] font-medium uppercase tracking-wide text-white/50">
                           🔗 Link camuflado (sem @bot)
                         </div>
@@ -628,7 +628,7 @@ export default function ChannelsPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            className="rounded-md bg-[#9dff14]/15 px-2.5 py-1 text-xs font-medium text-[#9dff14] hover:bg-[#9dff14]/25"
+                            className="rounded-md bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/25"
                             onClick={() => insertHiddenLink(item)}
                           >
                             Inserir link camuflado
@@ -645,7 +645,7 @@ export default function ChannelsPage() {
                             Como vai aparecer no canal
                           </div>
                           <div
-                            className="rounded-xl rounded-bl-sm bg-white px-3 py-2 text-sm leading-relaxed text-[#0b1220]"
+                            className="rounded-xl rounded-bl-sm bg-white px-3 py-2 text-sm leading-relaxed text-accent-fg"
                             dangerouslySetInnerHTML={{ __html: telegramHtmlPreview(item.message) }}
                           />
                         </div>
@@ -658,7 +658,7 @@ export default function ChannelsPage() {
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,application/pdf"
                         disabled={Boolean(uploadingKey)}
-                        className="block w-full cursor-pointer rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white/80 file:mr-3 file:rounded-md file:border-0 file:bg-[#9dff14] file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-black hover:file:bg-[#b8ff4d]"
+                        className="block w-full cursor-pointer rounded-lg border border-line bg-black/30 px-3 py-2 text-sm text-white/80 file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-black hover:file:bg-accent-strong"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (file) void uploadMedia(file, item.key);
@@ -669,7 +669,7 @@ export default function ChannelsPage() {
                         JPG, PNG, WEBP, GIF, MP4 ou WEBM · até 50MB
                       </p>
                       {uploading ? (
-                        <p className="mt-2 text-sm text-[#9dff14]">Enviando mídia...</p>
+                        <p className="mt-2 text-sm text-accent">Enviando mídia...</p>
                       ) : null}
                       {item.mediaUrl ? (
                         <div className="mt-3 space-y-2">
@@ -678,13 +678,13 @@ export default function ChannelsPage() {
                             <img
                               src={item.mediaUrl}
                               alt="Prévia"
-                              className="max-h-40 rounded-lg border border-white/10 object-contain"
+                              className="max-h-40 rounded-lg border border-line object-contain"
                             />
                           ) : item.mediaType === "video" ? (
                             <video
                               src={item.mediaUrl}
                               controls
-                              className="max-h-40 w-full rounded-lg border border-white/10"
+                              className="max-h-40 w-full rounded-lg border border-line"
                             />
                           ) : null}
                           <div className="flex items-center justify-between gap-2 text-xs text-white/50">
@@ -731,7 +731,7 @@ export default function ChannelsPage() {
                       </Select>
                     </div>
 
-                    <div className="rounded-lg border border-white/10 bg-[#0b1220] p-3 space-y-3">
+                    <div className="rounded-lg border border-line bg-field p-3 space-y-3">
                       <Label>Quando enviar</Label>
                       <label className="flex items-center gap-2 text-sm text-white/70">
                         <input
@@ -795,7 +795,7 @@ export default function ChannelsPage() {
 }
 
 const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
-  sent: { label: "Enviado", cls: "bg-[#9dff14]/15 text-[#9dff14]" },
+  sent: { label: "Enviado", cls: "bg-accent/15 text-accent" },
   scheduled: { label: "Agendado", cls: "bg-sky-400/15 text-sky-300" },
   processing: { label: "Enviando", cls: "bg-sky-400/15 text-sky-300" },
   draft: { label: "Rascunho", cls: "bg-white/10 text-white/60" },
@@ -920,7 +920,7 @@ function PostHistory({
               setFilter(f.v);
               setLimit(30);
             }}
-            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-[#9dff14] text-[#0b1220]" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
+            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
           >
             {f.label} ({countBy(f.v)})
           </button>
@@ -938,7 +938,7 @@ function PostHistory({
           Selecionar os {shown.length} da lista
         </label>
       ) : null}
-      {note ? <p className={`text-xs ${note.ok ? "text-[#9dff14]" : "text-amber-300"}`}>{note.text}</p> : null}
+      {note ? <p className={`text-xs ${note.ok ? "text-accent" : "text-amber-300"}`}>{note.text}</p> : null}
       {shown.map((p) => {
         const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-white/60" };
         const at = p.sentAt || p.scheduledAt;

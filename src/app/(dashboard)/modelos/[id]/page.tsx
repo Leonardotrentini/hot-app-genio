@@ -35,7 +35,7 @@ type Visao = {
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const COFRE: Record<string, { txt: string; cls: string }> = {
-  ok: { txt: "Cofre ok", cls: "text-[#9dff14]" },
+  ok: { txt: "Cofre ok", cls: "text-accent" },
   quebrado: { txt: "Cofre quebrado", cls: "text-red-300" },
   nao_verificado: { txt: "Cofre não verificado", cls: "text-amber-300" },
   nao_definido: { txt: "Sem cofre", cls: "text-white/40" },
@@ -116,7 +116,7 @@ export default function ModeloPage() {
       {v.bots.length === 0 ? (
         <Card>
           <p className="text-sm text-white/60">
-            Nenhum bot nesta modelo. <Link href="/modelos" className="text-[#9dff14] hover:underline">Atribuir bots</Link>
+            Nenhum bot nesta modelo. <Link href="/modelos" className="text-accent hover:underline">Atribuir bots</Link>
           </p>
         </Card>
       ) : null}
@@ -133,7 +133,7 @@ export default function ModeloPage() {
                     {b.funil ? ` · funil ${b.funil}` : ""}
                   </div>
                 </div>
-                <span className={`text-xs ${b.ativo ? "text-[#9dff14]" : "text-amber-300"}`}>{b.ativo ? "ativo" : "pausado"}</span>
+                <span className={`text-xs ${b.ativo ? "text-accent" : "text-amber-300"}`}>{b.ativo ? "ativo" : "pausado"}</span>
               </div>
               <div className="mt-3 grid grid-cols-3 gap-3 text-sm">
                 <div>

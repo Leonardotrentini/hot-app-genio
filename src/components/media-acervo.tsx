@@ -65,12 +65,12 @@ const diasDesde = (iso: string) => Math.floor((Date.now() - Date.parse(iso)) / 8
 
 function UsoChips({ u }: { u: Uso }) {
   const chips: { txt: string; cls: string; dica?: string }[] = [];
-  if (u.start) chips.push({ txt: "/start", cls: "bg-[#9dff14]/15 text-[#9dff14]" });
+  if (u.start) chips.push({ txt: "/start", cls: "bg-accent/15 text-accent" });
   if (u.fluxo.length) {
     const ativas = u.fluxo.filter((f) => f.ativa).length;
     chips.push({
       txt: `fluxo ×${u.fluxo.length}`,
-      cls: ativas ? "bg-[#9dff14]/15 text-[#9dff14]" : "bg-white/10 text-white/60",
+      cls: ativas ? "bg-accent/15 text-accent" : "bg-white/10 text-white/60",
       dica: u.fluxo.map((f) => `${GATILHO[f.gatilho] || f.gatilho} · ${f.atrasoMinutos} min${f.ativa ? "" : " (inativa)"}`).join("\n"),
     });
   }
@@ -221,14 +221,14 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
     <Card className="mt-6">
       <div className="mb-1 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <h2 className="text-lg font-medium text-white">Acervo</h2>
+          <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Acervo</h2>
           <p className="text-xs text-white/50">
             Mídias de todos os bots da modelo selecionada no menu: em qual bot/cofre estão e onde já foram usadas — para não repetir sempre as mesmas.
           </p>
         </div>
         {r ? (
           <div className="text-xs text-white/60">
-            {r.total} mídias · <span className="text-[#9dff14]">{r.prontas} prontas</span> ·{" "}
+            {r.total} mídias · <span className="text-accent">{r.prontas} prontas</span> ·{" "}
             <button type="button" className="underline hover:text-white" onClick={() => {
                 setFiltros((f) => ({ ...f, uso: "nunca", status: "ready" }));
                 setLimite(PAGINA);
@@ -310,7 +310,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
       </div>
 
       {selecionados.length ? (
-        <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-[#9dff14]/30 bg-[#9dff14]/5 p-3">
+        <div className="mt-3 flex flex-wrap items-end gap-2 rounded-lg border border-accent/30 bg-accent/5 p-3">
           <div className="text-sm text-white">{selecionados.length} selecionada(s)</div>
           <div className="w-52">
             <Label>Copiar para o bot</Label>
@@ -343,7 +343,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
         </div>
       ) : null}
 
-      {msg ? <p className={`mt-3 text-sm ${msg.ok ? "text-[#9dff14]" : "text-amber-300"}`}>{msg.text}</p> : null}
+      {msg ? <p className={`mt-3 text-sm ${msg.ok ? "text-accent" : "text-amber-300"}`}>{msg.text}</p> : null}
 
       <div className="mt-3 overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
@@ -397,7 +397,7 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
                   </td>
                   <td className="py-2 pr-2 align-top text-xs">
                     <span
-                      className={i.status === "ready" ? "text-[#9dff14]" : i.status === "error" ? "text-red-300" : "text-yellow-300"}
+                      className={i.status === "ready" ? "text-accent" : i.status === "error" ? "text-red-300" : "text-yellow-300"}
                       title={i.erro || ""}
                     >
                       {STATUS[i.status] || i.status}

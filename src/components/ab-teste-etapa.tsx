@@ -84,7 +84,7 @@ export function AbTesteEtapa(props: {
   if (!teste) return null;
 
   return (
-    <div className="space-y-3 rounded-lg border border-white/10 bg-white/[0.03] p-3">
+    <div className="space-y-3 rounded-lg border border-line bg-white/[0.03] p-3">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-medium text-white">Teste A/B</h4>
         {teste.ativo ? (
@@ -140,7 +140,7 @@ export function AbTesteEtapa(props: {
                       key={p.id}
                       type="button"
                       onClick={() => setForm({ ...form, planos: on ? form.planos.filter((x) => x !== p.id) : [...form.planos, p.id] })}
-                      className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-[#9dff14] text-[#0b1220]" : "bg-white/10 text-white/70"} ${p.isActive ? "" : "opacity-50"}`}
+                      className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70"} ${p.isActive ? "" : "opacity-50"}`}
                     >
                       {p.name} · {brl(p.priceCents)}
                     </button>
@@ -189,7 +189,7 @@ export function AbTesteEtapa(props: {
                   return (
                     <tr key={v} className="border-t border-white/5">
                       <td className="py-1.5 pr-2">
-                        <span className={lider ? "font-semibold text-[#9dff14]" : ""}>{v}</span>
+                        <span className={lider ? "font-semibold text-accent" : ""}>{v}</span>
                         <span className="ml-1 text-white/40">{v === "A" ? "atual" : nomeMidia(teste.versaoB.midiaId)}</span>
                       </td>
                       <td className="px-2 text-right tabular-nums">{r.receberam}</td>
@@ -207,7 +207,7 @@ export function AbTesteEtapa(props: {
               </tbody>
             </table>
           </div>
-          <p className={`text-xs ${teste.veredito.confiavel ? "text-[#9dff14]" : "text-white/60"}`}>{teste.veredito.texto}</p>
+          <p className={`text-xs ${teste.veredito.confiavel ? "text-accent" : "text-white/60"}`}>{teste.veredito.texto}</p>
           <details className="text-xs text-white/60">
             <summary className="cursor-pointer text-white/50">Ver texto da versão B</summary>
             <p className="mt-1 whitespace-pre-wrap">{teste.versaoB.texto.replace(/<[^>]+>/g, "") || "(sem texto)"}</p>

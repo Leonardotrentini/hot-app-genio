@@ -94,7 +94,7 @@ export default function ConversationsPage() {
         <div className="max-h-[70vh] space-y-2 overflow-y-auto">
           {list.map((c) => (
             <button key={c.id} onClick={() => open(c.id)} className="w-full text-left">
-              <Card className={selected?.id === c.id ? "border-[#9dff14]/40" : ""}>
+              <Card className={selected?.id === c.id ? "border-accent/40" : ""}>
                 <div className="font-medium text-white">
                   {c.telegramUsername ? `@${c.telegramUsername}` : c.telegramUserId}
                   {c.unreadCount ? ` (${c.unreadCount})` : ""}
@@ -113,7 +113,7 @@ export default function ConversationsPage() {
             <p className="text-sm text-white/50">Selecione uma conversa</p>
           ) : (
             <div className="flex h-full flex-col">
-              <div className="mb-3 border-b border-white/10 pb-3">
+              <div className="mb-3 border-b border-line pb-3">
                 <div className="font-medium text-white">
                   {selected.telegramUsername || selected.telegramUserId}
                 </div>
@@ -134,7 +134,7 @@ export default function ConversationsPage() {
                   <div
                     key={m.id}
                     className={`max-w-[85%] rounded-xl px-3 py-2 text-sm ${
-                      m.direction === "in" ? "bg-white/10 text-white" : "ml-auto bg-[#9dff14]/15 text-[#d8ff9a]"
+                      m.direction === "in" ? "bg-white/10 text-white" : "ml-auto bg-accent/15 text-accent-soft"
                     }`}
                   >
                     <div className="whitespace-pre-wrap">{m.text}</div>

@@ -1,32 +1,144 @@
 @import "tailwindcss";
 
-:root {
-  --background: #060b14;
-  --foreground: #edf2ff;
-  --accent: #9dff14;
-  --panel: #111a2e;
+/*
+ * HOT Ops — tokens de design (ver docs/DESIGN-BRIEFING.md).
+ * Escuro neutro, uma cor de destaque usada com parcimônia.
+ * Use as classes: bg-canvas, bg-surface, bg-surface-2, bg-field, border-line, text-accent, bg-accent, text-accent-fg.
+ */
+@theme {
+  --color-canvas: #0a0a0b;
+  --color-surface: #111113;
+  --color-surface-2: #18181b;
+  --color-field: #0d0d0f;
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-line-strong: rgb(255 255 255 / 0.12);
+  --color-accent: #c5f26b;
+  --color-accent-strong: #d4f78c;
+  --color-accent-soft: #e3f9b8;
+  --color-accent-fg: #0a0a0b;
+
+  --radius-card: 12px;
+  --shadow-card: inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
+:root {
+  --background: #0a0a0b;
+  --foreground: #ededef;
+  --accent: #c5f26b;
+  --panel: #111113;
+  color-scheme: dark;
+}
+
+html {
+  background: var(--background);
+}
+
 body {
-  background: radial-gradient(1200px 600px at 10% -10%, #132038 0%, #060b14 55%);
+  background: var(--background);
   color: var(--foreground);
   min-height: 100vh;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
+/* em @layer base para não anular os utilitários de tamanho de fonte do Tailwind */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+  }
+
+  /* options de <select> nativos no tema escuro */
+  option {
+    background: #18181b;
+    color: #ededef;
+  }
+}
+
+::selection {
+  background: rgb(197 242 107 / 0.25);
+  color: #fff;
+}
+
+/* foco de teclado visível e discreto em tudo que é interativo */
+:where(a, button, [role="button"], summary, input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid rgb(197 242 107 / 0.55);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/* scrollbar fina */
 * {
-  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.12) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.1);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.2);
+  background-clip: content-box;
 }
 
-input,
-textarea,
-select,
-button {
-  font: inherit;
+/* tabelas: números alinhados */
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes hot-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes hot-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-fade-in {
+  animation: hot-fade-in 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

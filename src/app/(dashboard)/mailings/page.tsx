@@ -145,7 +145,7 @@ export default function MailingsPage() {
               <input type="checkbox" checked={form.bumpEnabled} onChange={(e) => setForm({ ...form, bumpEnabled: e.target.checked })} />
               Ativar Order Bump neste disparo
             </label>
-            {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
             <Button type="submit">Publicar disparo</Button>
           </form>
         </Card>

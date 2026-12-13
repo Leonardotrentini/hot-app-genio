@@ -149,8 +149,8 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
         😊
       </button>
       {open ? (
-        <div className="absolute right-0 top-10 z-30 w-[300px] rounded-xl border border-white/10 bg-[#0b1220] p-2 shadow-2xl">
-          <div className="mb-2 flex gap-1 border-b border-white/10 pb-2">
+        <div className="absolute right-0 top-10 z-30 w-[300px] rounded-xl border border-line bg-field p-2 shadow-2xl">
+          <div className="mb-2 flex gap-1 border-b border-line pb-2">
             {CATEGORIES.map((c, i) => (
               <button
                 key={c.label}

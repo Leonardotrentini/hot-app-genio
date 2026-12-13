@@ -154,9 +154,9 @@ export default function RelatorioPage() {
           </p>
 
           <Card>
-            <h2 className="mb-3 text-lg font-medium text-white">Alertas agora</h2>
+            <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Alertas agora</h2>
             {!r.alertas.length ? (
-              <p className="text-sm text-[#9dff14]">Nada pedindo atenção: cofres ok, canais com post agendado, PIX e /start dentro do normal.</p>
+              <p className="text-sm text-accent">Nada pedindo atenção: cofres ok, canais com post agendado, PIX e /start dentro do normal.</p>
             ) : (
               <ul className="space-y-2">
                 {r.alertas.map((a) => (
@@ -194,7 +194,7 @@ export default function RelatorioPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-lg font-medium text-white">Etapas que mais venderam</h2>
+                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Etapas que mais venderam</h2>
                 <Link href="/fluxo-insights" className="no-print text-xs text-white/50 underline hover:text-white">
                   insights do fluxo
                 </Link>
@@ -223,7 +223,7 @@ export default function RelatorioPage() {
 
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-lg font-medium text-white">Canais</h2>
+                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Canais</h2>
                 <Link href="/channels/insights" className="no-print text-xs text-white/50 underline hover:text-white">
                   insights de canais
                 </Link>
@@ -268,7 +268,7 @@ export default function RelatorioPage() {
           {r.testesAB?.length ? (
             <Card>
               <div className="mb-3 flex items-baseline justify-between">
-                <h2 className="text-lg font-medium text-white">Testes A/B rodando</h2>
+                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Testes A/B rodando</h2>
                 <Link href="/bots" className="no-print text-xs text-white/50 underline hover:text-white">
                   abrir no editor de Cadência
                 </Link>
@@ -287,7 +287,7 @@ export default function RelatorioPage() {
                         </span>
                       ) : null}
                     </div>
-                    {t.veredito ? <div className={`text-xs ${t.confiavel ? "text-[#9dff14]" : "text-white/50"}`}>{t.veredito}</div> : null}
+                    {t.veredito ? <div className={`text-xs ${t.confiavel ? "text-accent" : "text-white/50"}`}>{t.veredito}</div> : null}
                   </li>
                 ))}
               </ul>
@@ -296,7 +296,7 @@ export default function RelatorioPage() {
 
           {r.sacadas.length ? (
             <Card>
-              <h2 className="mb-3 text-lg font-medium text-white">Sacadas</h2>
+              <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Sacadas</h2>
               <ul className="list-disc space-y-1 pl-5 text-sm text-white/80">
                 {r.sacadas.map((s) => (
                   <li key={s.texto}>{s.texto}</li>

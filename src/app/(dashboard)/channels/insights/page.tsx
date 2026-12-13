@@ -72,7 +72,7 @@ const dataHora = (iso: string) =>
 const diaCurto = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const TIPO_LABEL: Record<string, string> = { video: "Vídeo", foto: "Foto", album: "Álbum", texto: "Só texto", arquivo: "Arquivo" };
 const NIVEL: Record<string, { icone: string; cls: string }> = {
-  bom: { icone: "▲", cls: "border-[#9dff14]/30 text-[#9dff14]" },
+  bom: { icone: "▲", cls: "border-accent/30 text-accent" },
   atencao: { icone: "!", cls: "border-amber-400/30 text-amber-300" },
   info: { icone: "i", cls: "border-sky-400/30 text-sky-300" },
 };
@@ -331,7 +331,7 @@ function InsightsCanais() {
         <div className="space-y-6">
           {data.sacadas.length ? (
             <Card>
-              <h2 className="mb-3 text-lg font-medium text-white">Sacadas do período</h2>
+              <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Sacadas do período</h2>
               <ul className="space-y-2">
                 {data.sacadas.map((s) => (
                   <li key={s.texto} className="flex gap-2 text-sm text-white/85">
@@ -366,12 +366,12 @@ function InsightsCanais() {
             <Kpi
               label="Membros"
               value={`+${r.entradas} / −${r.saidas}`}
-              sub={<span className={`text-xs ${r.entradas - r.saidas >= 0 ? "text-[#9dff14]" : "text-red-300"}`}>saldo {r.entradas - r.saidas >= 0 ? "+" : ""}{r.entradas - r.saidas}</span>}
+              sub={<span className={`text-xs ${r.entradas - r.saidas >= 0 ? "text-accent" : "text-red-300"}`}>saldo {r.entradas - r.saidas >= 0 ? "+" : ""}{r.entradas - r.saidas}</span>}
             />
           </div>
 
           <Card>
-            <h2 className="mb-1 text-lg font-medium text-white">Canais</h2>
+            <h2 className="mb-1 text-[15px] font-medium tracking-[-0.01em] text-white">Canais</h2>
             <p className="mb-3 text-xs text-white/40">Agenda dos próximos 14 dias: quadrado verde = dia com post agendado (mais escuro = mais posts); contorno vermelho = buraco.</p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-sm">
@@ -402,14 +402,14 @@ function InsightsCanais() {
                             sem registro
                           </span>
                         ) : c.bot_no_canal.status === "administrator" && c.bot_no_canal.podePostar ? (
-                          <span className="text-[#9dff14]">admin ✓</span>
+                          <span className="text-accent">admin ✓</span>
                         ) : (
                           <span className="text-red-300">{c.bot_no_canal.status === "administrator" ? "sem permissão de postar" : c.bot_no_canal.status}</span>
                         )}
                       </td>
                       <td className="py-2 pr-4 text-right text-white/80">{c.membrosAtivos}</td>
                       <td className="whitespace-nowrap py-2 pr-6 text-right text-xs">
-                        <span className="text-[#9dff14]">+{c.entradas7d}</span> <span className="text-red-300">−{c.saidas7d}</span>
+                        <span className="text-accent">+{c.entradas7d}</span> <span className="text-red-300">−{c.saidas7d}</span>
                       </td>
                       <td className="whitespace-nowrap py-2 pr-4 text-xs text-white/60">{c.ultimoPost ? dataHora(c.ultimoPost) : "—"}</td>
                       <td className="py-2 text-xs text-white/60">
@@ -456,7 +456,7 @@ function InsightsCanais() {
 
           <Card>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-medium text-white">
+              <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">
                 Posts do período <span className="text-sm text-white/40">({data.totalPosts})</span>
               </h2>
               <div className="no-print flex items-center gap-2 text-xs text-white/50">

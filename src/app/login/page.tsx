@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Boxes } from "lucide-react";
 import { Button, Input, Label } from "@/components/ui";
 
 export default function LoginPage() {
@@ -34,32 +35,21 @@ export default function LoginPage() {
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4">
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(900px_500px_at_50%_-20%,rgba(157,255,20,0.18),transparent_55%),radial-gradient(700px_400px_at_80%_100%,rgba(40,80,160,0.25),transparent_50%)]"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 opacity-[0.07]"
-        style={{
-          backgroundImage:
-            "linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px)",
-          backgroundSize: "48px 48px",
-        }}
+        className="pointer-events-none absolute top-[-20%] left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgb(197_242_107/0.08),transparent)]"
       />
 
-      <div className="relative w-full max-w-md">
-        <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#9dff14]/30 bg-[#9dff14]/10 text-xl font-bold tracking-tight text-[#9dff14] shadow-[0_0_40px_rgba(157,255,20,0.15)]">
-            H
-          </div>
-          <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-            HOT Ops
-          </h1>
-          <p className="mt-2 text-sm text-white/55">Acesso ao painel de bots e canais</p>
+      <div className="animate-fade-in relative w-full max-w-[360px]">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <span className="mb-5 flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-fg shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_8px_30px_-6px_rgb(197_242_107/0.45)]">
+            <Boxes className="h-5 w-5" strokeWidth={2.25} />
+          </span>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-white">Entrar no HOT Ops</h1>
+          <p className="mt-1.5 text-sm text-white/45">Painel de bots e canais</p>
         </div>
 
         <form
           onSubmit={onSubmit}
-          className="space-y-4 rounded-2xl border border-white/10 bg-[#111a2e]/90 p-6 shadow-2xl backdrop-blur-sm"
+          className="space-y-4 rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-card)]"
         >
           <div>
             <Label>E-mail</Label>
@@ -70,6 +60,7 @@ export default function LoginPage() {
               autoComplete="username"
               placeholder="seu@email.com"
               required
+              autoFocus
             />
           </div>
           <div>
@@ -83,9 +74,11 @@ export default function LoginPage() {
               required
             />
           </div>
-          {error ? <p className="text-sm text-red-300">{error}</p> : null}
-          <Button type="submit" disabled={loading} className="w-full py-2.5">
-            {loading ? "Entrando..." : "Entrar"}
+          {error ? (
+            <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-[13px] text-red-300">{error}</p>
+          ) : null}
+          <Button type="submit" loading={loading} className="w-full">
+            {loading ? "Entrando" : "Entrar"}
           </Button>
         </form>
       </div>

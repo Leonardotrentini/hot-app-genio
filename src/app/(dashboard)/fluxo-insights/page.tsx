@@ -341,7 +341,7 @@ function InsightsFluxo() {
               const topVenda = Math.max(0, ...g.etapas.map((e) => e.pix + e.vendas * 3));
               return (
                 <Card key={`${g.bot}|${g.gatilho}`} className="overflow-x-auto !p-0">
-                  <div className="flex items-center justify-between border-b border-white/10 px-4 py-2">
+                  <div className="flex items-center justify-between border-b border-line px-4 py-2">
                     <div className="text-sm font-medium text-white">
                       {g.bot} · {GATILHO_LABEL[g.gatilho] || g.gatilho}
                     </div>
@@ -364,7 +364,7 @@ function InsightsFluxo() {
                       {g.etapas.map((e) => {
                         const destaque = topVenda > 0 && e.pix + e.vendas * 3 === topVenda;
                         return (
-                          <tr key={e.stepId} className={`${e.ativa ? "" : "opacity-50"} ${destaque ? "bg-[#9dff14]/5" : ""}`}>
+                          <tr key={e.stepId} className={`${e.ativa ? "" : "opacity-50"} ${destaque ? "bg-accent/5" : ""}`}>
                             <td className="whitespace-nowrap px-4 py-2 text-white/70">{atrasoTxt(e.atrasoMinutos)}</td>
                             <td className="max-w-[340px] px-2 py-2">
                               <div className="truncate text-white/90" title={e.texto}>

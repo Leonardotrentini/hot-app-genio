@@ -14,7 +14,7 @@ export function Delta({ atual, anterior, inverso = false }: { atual: number; ant
   if (d === 0) return <span className="text-xs text-white/40">= período anterior</span>;
   const bom = inverso ? d < 0 : d > 0;
   return (
-    <span className={`text-xs ${bom ? "text-[#9dff14]" : "text-red-300"}`}>
+    <span className={`text-xs ${bom ? "text-accent" : "text-red-300"}`}>
       {d > 0 ? "▲" : "▼"} {Math.abs(d)}% vs. anterior
     </span>
   );
@@ -23,8 +23,8 @@ export function Delta({ atual, anterior, inverso = false }: { atual: number; ant
 export function Kpi({ label, value, sub }: { label: string; value: string | number; sub?: ReactNode }) {
   return (
     <Card className="!p-4">
-      <div className="text-[11px] uppercase tracking-wide text-white/50">{label}</div>
-      <div className="mt-1 text-2xl font-semibold text-white">{value}</div>
+      <div className="text-[13px] text-white/50">{label}</div>
+      <div className="mt-1 text-2xl font-semibold tracking-[-0.02em] text-white tabular-nums">{value}</div>
       <div className="mt-1 min-h-4">{sub}</div>
     </Card>
   );
@@ -36,7 +36,7 @@ export function Barras({
   dados,
   formato = (v) => String(v),
   rotuloX,
-  cor = "#9dff14",
+  cor = "var(--color-accent)",
 }: {
   titulo: string;
   dados: { x: string; v: number; dica: string }[];
@@ -57,7 +57,7 @@ export function Barras({
         <p className="py-10 text-center text-xs text-white/40">Sem movimento no período</p>
       ) : (
         <div className="relative">
-          <div className="flex h-36 items-end gap-[2px] border-b border-white/10">
+          <div className="flex h-36 items-end gap-[2px] border-b border-line">
             {dados.map((d, i) => (
               <div key={d.x} className="group relative flex h-full flex-1 items-end" aria-label={d.dica}>
                 <div
@@ -67,7 +67,7 @@ export function Barras({
                 {i === iMax ? (
                   <span className="absolute -top-4 left-1/2 -translate-x-1/2 text-[10px] text-white/70">{formato(d.v)}</span>
                 ) : null}
-                <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-[#0b1220] px-2 py-1 text-[11px] text-white shadow-lg group-hover:block">
+                <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-surface-2 px-2 py-1 text-[11px] text-white shadow-lg group-hover:block">
                   {d.dica}
                 </div>
               </div>
@@ -87,7 +87,7 @@ export function Barras({
 }
 
 /** Barra horizontal fina dentro da tabela (proporção do maior valor da coluna). */
-export function MiniBar({ v, max, cor = "#9dff14" }: { v: number; max: number; cor?: string }) {
+export function MiniBar({ v, max, cor = "var(--color-accent)" }: { v: number; max: number; cor?: string }) {
   return (
     <div className="mt-1 h-1 w-full rounded bg-white/5">
       <div className="h-1 rounded" style={{ width: `${max ? (v / max) * 100 : 0}%`, background: cor }} />

@@ -2,13 +2,13 @@ import { Card } from "@/components/ui";
 
 export function BotSetupGuide() {
   return (
-    <Card className="border-[#9dff14]/20 bg-[#9dff14]/5">
-      <h2 className="mb-3 text-lg font-medium text-white">Como criar o bot</h2>
+    <Card className="border-accent/20 bg-accent/5">
+      <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Como criar o bot</h2>
       <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-white/75">
         <li>
           Abra o Telegram e fale com{" "}
           <a
-            className="text-[#9dff14] underline-offset-2 hover:underline"
+            className="text-accent underline-offset-2 hover:underline"
             href="https://t.me/BotFather"
             target="_blank"
             rel="noreferrer"
@@ -18,10 +18,10 @@ export function BotSetupGuide() {
           .
         </li>
         <li>
-          Envie <code className="rounded bg-black/40 px-1.5 py-0.5 text-[#9dff14]">/newbot</code>.
+          Envie <code className="rounded bg-black/40 px-1.5 py-0.5 text-accent">/newbot</code>.
         </li>
         <li>Escolha um nome de exibição (ex.: Previas VIP) e um username terminando em{" "}
-          <code className="rounded bg-black/40 px-1.5 py-0.5 text-[#9dff14]">bot</code>{" "}
+          <code className="rounded bg-black/40 px-1.5 py-0.5 text-accent">bot</code>{" "}
           (ex.: <code className="rounded bg-black/40 px-1.5 py-0.5">previas_vip_bot</code>).
         </li>
         <li>
@@ -34,7 +34,7 @@ export function BotSetupGuide() {
         </li>
         <li>
           Em localhost, rode no terminal{" "}
-          <code className="rounded bg-black/40 px-1.5 py-0.5 text-[#9dff14]">
+          <code className="rounded bg-black/40 px-1.5 py-0.5 text-accent">
             npm run telegram:poll
           </code>{" "}
           para o bot responder sem túnel. Em produção (Vercel/HTTPS) o webhook registra sozinho.
@@ -50,8 +50,8 @@ export function BotSetupGuide() {
 
 export function ChannelSetupGuide() {
   return (
-    <Card className="border-[#9dff14]/20 bg-[#9dff14]/5">
-      <h2 className="mb-3 text-lg font-medium text-white">Como criar e vincular o canal</h2>
+    <Card className="border-accent/20 bg-accent/5">
+      <h2 className="mb-3 text-[15px] font-medium tracking-[-0.01em] text-white">Como criar e vincular o canal</h2>
       <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-white/75">
         <li>
           No Telegram: <strong className="text-white">Novo canal</strong> → nome (ex.: previas -
@@ -64,14 +64,14 @@ export function ChannelSetupGuide() {
         <li>
           <strong className="text-white">Forma fácil (recomendada):</strong> com o bot já
           conectado no HOT Ops, envie no canal a mensagem{" "}
-          <code className="rounded bg-black/40 px-1.5 py-0.5 text-[#9dff14]">/vincular</code>{" "}
+          <code className="rounded bg-black/40 px-1.5 py-0.5 text-accent">/vincular</code>{" "}
           (como admin). O painel grava o Chat ID sozinho.
         </li>
         <li>
           <strong className="text-white">Forma manual:</strong> descubra o Chat ID (começa com{" "}
           <code className="rounded bg-black/40 px-1">-100</code>) com{" "}
           <a
-            className="text-[#9dff14] underline-offset-2 hover:underline"
+            className="text-accent underline-offset-2 hover:underline"
             href="https://t.me/userinfobot"
             target="_blank"
             rel="noreferrer"
@@ -80,7 +80,7 @@ export function ChannelSetupGuide() {
           </a>{" "}
           /{" "}
           <a
-            className="text-[#9dff14] underline-offset-2 hover:underline"
+            className="text-accent underline-offset-2 hover:underline"
             href="https://t.me/getidsbot"
             target="_blank"
             rel="noreferrer"

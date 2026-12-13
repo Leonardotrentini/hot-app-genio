@@ -262,9 +262,9 @@ export default function DeliveriesPage() {
         subtitle="Salve a regra uma vez — pagamento libera o canal sozinho (webhook + cron a cada 5 min)"
       />
 
-      {msg ? <p className="mb-4 text-sm text-[#9dff14]">{msg}</p> : null}
+      {msg ? <p className="mb-4 text-sm text-accent">{msg}</p> : null}
 
-      <Card className="mb-6 space-y-3 border border-[#9dff14]/20 bg-[#9dff14]/5">
+      <Card className="mb-6 space-y-3 border border-accent/20 bg-accent/5">
         <p className="text-sm text-white/80">
           Automático: pagou no bot → AmploPay confirma → invite do canal na hora. Sem renovar →
           remove ao fim dos dias. A lista abaixo atualiza sozinha.
@@ -303,11 +303,11 @@ export default function DeliveriesPage() {
       ) : (
         <div className="grid gap-6 xl:grid-cols-2">
           <div className="space-y-4">
-            <h2 className="text-lg font-medium text-white">Regra deste produto</h2>
+            <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Regra deste produto</h2>
             <Card className="space-y-3">
               <p className="text-sm text-white/70">
                 Quem pagar <span className="text-white">{selectedPlan.name}</span> →{" "}
-                <span className="text-[#9dff14]">{destinationLabel}</span> por{" "}
+                <span className="text-accent">{destinationLabel}</span> por{" "}
                 <span className="text-white">{rule.durationDays}</span> dia(s)
               </p>
 
@@ -328,7 +328,7 @@ export default function DeliveriesPage() {
 
               <div>
                 <Label>Canais extras (opcional)</Label>
-                <div className="mt-1 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-white/10 bg-black/20 p-2">
+                <div className="mt-1 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-line bg-black/20 p-2">
                   {botChannels
                     .filter((c) => c.id !== rule.channelId)
                     .map((c) => (
@@ -364,7 +364,7 @@ export default function DeliveriesPage() {
               </div>
 
               {(payersData?.plan.deliveryChannels || []).length ? (
-                <div className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-white/60">
+                <div className="rounded-lg border border-line bg-black/20 p-3 text-xs text-white/60">
                   <div className="mb-1 font-medium text-white/80">Assinantes nos canais</div>
                   {payersData?.plan.deliveryChannels.map((ch) => (
                     <div key={ch.id} className="mt-1">
@@ -403,7 +403,7 @@ export default function DeliveriesPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <h2 className="text-lg font-medium text-white">Quem pagou este produto</h2>
+                <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Quem pagou este produto</h2>
                 <p className="text-xs text-white/45">
                   {payersData
                     ? `${payersData.payersCount} pessoa(s) · ${payersData.paidOrdersCount} pedido(s) pago(s)`
@@ -428,7 +428,7 @@ export default function DeliveriesPage() {
                           : ""}
                       </div>
                       {p.activeAccess.length ? (
-                        <div className="mt-1 text-[11px] text-[#9dff14]/80">
+                        <div className="mt-1 text-[11px] text-accent/80">
                           acesso ativo até{" "}
                           {p.activeAccess
                             .map((a) => new Date(a.expiresAt).toLocaleDateString("pt-BR"))

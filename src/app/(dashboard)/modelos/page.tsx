@@ -91,7 +91,7 @@ export default function ModelosPage() {
 
       {msg ? (
         <div
-          className={`mb-4 rounded-lg px-4 py-2 text-sm ${msg.tipo === "ok" ? "bg-[#9dff14]/10 text-[#9dff14]" : "bg-red-500/10 text-red-300"}`}
+          className={`mb-4 rounded-lg px-4 py-2 text-sm ${msg.tipo === "ok" ? "bg-accent/10 text-accent" : "bg-red-500/10 text-red-300"}`}
         >
           {msg.texto}
         </div>

@@ -208,7 +208,7 @@ export function PixRecoveryEditor({
         </div>
       </div>
 
-      {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+      {msg ? <p className="text-sm text-accent">{msg}</p> : null}
 
       <p className="text-xs text-white/40">
         O PIX vale 30 min. Etapas “após gerar o PIX” só saem enquanto ele não venceu. Variáveis: {"{valor}"},{" "}
@@ -279,7 +279,7 @@ export function PixRecoveryEditor({
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-white/80">
-                <label className="cursor-pointer rounded-lg border border-white/10 px-3 py-1.5 hover:bg-white/5">
+                <label className="cursor-pointer rounded-lg border border-line px-3 py-1.5 hover:bg-white/5">
                   {uploading === s.id ? "Enviando…" : s.mediaUrl ? "Trocar foto/vídeo" : "＋ Foto ou vídeo"}
                   <input
                     type="file"

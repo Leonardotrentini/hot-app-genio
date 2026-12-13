@@ -166,11 +166,11 @@ export default function BotsPage() {
         <BotSetupGuide />
       </div>
 
-      {msg ? <p className="mb-4 text-sm text-[#9dff14]">{msg}</p> : null}
+      {msg ? <p className="mb-4 text-sm text-accent">{msg}</p> : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-lg font-medium text-white">Novo bot</h2>
+          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Novo bot</h2>
           <form onSubmit={onCreate} className="space-y-3">
             <div>
               <Label>Nome interno</Label>
@@ -195,7 +195,7 @@ export default function BotsPage() {
             </div>
             <p className="text-xs text-white/40">
               Localhost: depois de conectar, deixe rodando{" "}
-              <code className="rounded bg-black/40 px-1 text-[#9dff14]">npm run telegram:poll</code>
+              <code className="rounded bg-black/40 px-1 text-accent">npm run telegram:poll</code>
             </p>
             <Button type="submit" disabled={loading}>
               {loading ? "Validando..." : "Conectar bot"}
@@ -208,7 +208,7 @@ export default function BotsPage() {
             <div className="flex justify-end">
               <button
                 type="button"
-                className="text-xs text-white/50 hover:text-[#9dff14] hover:underline"
+                className="text-xs text-white/50 hover:text-accent hover:underline"
                 onClick={() => void syncNames()}
                 title="Usa no painel o nome que cada bot tem hoje no Telegram"
               >
@@ -228,7 +228,7 @@ export default function BotsPage() {
                   <div
                     className={`mt-2 inline-block rounded-full px-2 py-0.5 text-xs ${
                       bot.isActive
-                        ? "bg-[#9dff14]/15 text-[#9dff14]"
+                        ? "bg-accent/15 text-accent"
                         : "bg-white/10 text-white/50"
                     }`}
                   >
@@ -291,7 +291,7 @@ export default function BotsPage() {
       ) : null}
 
       {editing ? (
-        <div className="mt-8 flex gap-1 border-b border-white/10">
+        <div className="mt-8 flex gap-1 border-b border-line">
           {(
             [
               ["start", "Cadência /start"],
@@ -304,7 +304,7 @@ export default function BotsPage() {
               onClick={() => setEditorTab(key)}
               className={`-mb-px border-b-2 px-4 py-2 text-sm ${
                 editorTab === key
-                  ? "border-[#9dff14] text-white"
+                  ? "border-accent text-white"
                   : "border-transparent text-white/50 hover:text-white"
               }`}
             >

@@ -100,7 +100,7 @@ export default function LinksPage() {
                 </Select>
               </div>
             </div>
-            {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
             <Button type="submit">Gerar link</Button>
           </form>
         </Card>
@@ -108,7 +108,7 @@ export default function LinksPage() {
           {links.map((l) => (
             <Card key={l.id}>
               <div className="font-medium text-white">{l.name}</div>
-              <div className="text-sm text-[#9dff14]">/go/{l.slug}</div>
+              <div className="text-sm text-accent">/go/{l.slug}</div>
               <div className="text-xs text-white/50">
                 {l.source} · {l.distribution} · {l.clicks} cliques · {l.botStarts} starts
               </div>

@@ -132,7 +132,7 @@ export default function MembersPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <h2 className="mb-4 text-lg font-medium text-white">Liberar acesso</h2>
+          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Liberar acesso</h2>
           <form onSubmit={onGrant} className="space-y-3">
             <div>
               <Label>Bot</Label>
@@ -207,7 +207,7 @@ export default function MembersPage() {
                 }
               />
             </div>
-            {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
             <Button type="submit">Liberar</Button>
           </form>
         </Card>

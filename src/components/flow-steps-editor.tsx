@@ -309,10 +309,10 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
         </div>
       </div>
 
-      {msg?.text ? <p className={`text-sm ${msg.ok ? "text-[#9dff14]" : "text-red-300"}`}>{msg.text}</p> : null}
+      {msg?.text ? <p className={`text-sm ${msg.ok ? "text-accent" : "text-red-300"}`}>{msg.text}</p> : null}
 
       {!hasImmediateStart ? (
-        <p className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/60">
+        <p className="rounded-lg border border-line bg-white/5 px-3 py-2 text-xs text-white/60">
           Sem etapa <b>No /start</b> com atraso 0, o bot responde o /start com a mensagem padrão: “{strip(data.bot.startMessage).slice(0, 120)}”.
         </p>
       ) : null}
@@ -325,7 +325,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                 key={g}
                 type="button"
                 onClick={() => setFilter(g)}
-                className={`rounded-full px-2.5 py-1 text-xs ${filter === g ? "bg-[#9dff14] text-[#0b1220]" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
+                className={`rounded-full px-2.5 py-1 text-xs ${filter === g ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70 hover:bg-white/15"}`}
               >
                 {g === "todos" ? `Todos (${data.steps.length})` : `${GATILHO_INFO[g].label} (${counts[g] || 0})`}
               </button>
@@ -350,7 +350,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                     type="button"
                     onClick={() => select(s)}
                     className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
-                      s.id === selectedId ? "border-[#9dff14]/60 bg-[#9dff14]/10" : "border-white/10 bg-white/5 hover:bg-white/10"
+                      s.id === selectedId ? "border-accent/60 bg-accent/10" : "border-line bg-white/5 hover:bg-white/10"
                     } ${s.excluirAoPublicar ? "opacity-50 line-through" : ""}`}
                   >
                     <div className="flex items-center justify-between gap-2 text-xs text-white/50">
@@ -381,7 +381,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                           <span>👥 {st.leads} receberam</span>
                           {st.aguardando ? <span>⏳ {st.aguardando} aguardando</span> : null}
                           {st.pix ? <span className="text-sky-300">PIX {st.pix}</span> : null}
-                          {st.vendas ? <span className="text-[#9dff14]">💰 {st.vendas}</span> : null}
+                          {st.vendas ? <span className="text-accent">💰 {st.vendas}</span> : null}
                           {st.bloqueios ? <span className="text-red-300">🚫 {st.bloqueios}</span> : null}
                         </div>
                       );
@@ -468,7 +468,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                 </Select>
                 <p className="mt-1 text-xs text-white/40">
                   {data.midias.length} mídia(s) prontas neste bot.{" "}
-                  <a href="/library" target="_blank" className="text-[#9dff14] hover:underline">
+                  <a href="/library" target="_blank" className="text-accent hover:underline">
                     Enviar mais na Biblioteca ↗
                   </a>
                 </p>
@@ -511,7 +511,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                         onClick={() =>
                           setDraft({ ...draft, planos: on ? draft.planos.filter((x) => x !== p.id) : [...draft.planos, p.id] })
                         }
-                        className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-[#9dff14] text-[#0b1220]" : "bg-white/10 text-white/70"} ${p.isActive ? "" : "opacity-50"}`}
+                        className={`rounded-full px-2.5 py-1 text-xs ${on ? "bg-accent text-accent-fg" : "bg-white/10 text-white/70"} ${p.isActive ? "" : "opacity-50"}`}
                       >
                         {p.name} · {brl(p.priceCents)}
                       </button>
@@ -526,7 +526,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                   <button
                     type="button"
                     disabled={draft.botoes.length >= 8}
-                    className="text-xs text-[#9dff14] hover:underline disabled:opacity-40"
+                    className="text-xs text-accent hover:underline disabled:opacity-40"
                     onClick={() => setDraft({ ...draft, botoes: [...draft.botoes, { tipo: "mostrar_planos", texto: "Ver planos" }] })}
                   >
                     + botão
@@ -593,7 +593,7 @@ export function FlowStepsEditor({ botId, onClose, onChanged }: { botId: string; 
                 <p className="self-end pb-2 text-xs text-white/40">Desempate entre etapas com o mesmo atraso (menor sai primeiro).</p>
               </div>
 
-              <div className="flex flex-wrap justify-between gap-2 border-t border-white/10 pt-3">
+              <div className="flex flex-wrap justify-between gap-2 border-t border-line pt-3">
                 {draft.excluirAoPublicar ? (
                   <Button variant="secondary" onClick={() => removeStep(true)} disabled={busy}>
                     Desfazer exclusão

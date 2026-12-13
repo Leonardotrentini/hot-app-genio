@@ -60,7 +60,7 @@ export default function PaymentsPage() {
   return (
     <div>
       <PageHeader title="Pagamentos" subtitle="AmploPay PIX + templates de mensagem" />
-      {msg ? <p className="mb-4 text-sm text-[#9dff14]">{msg}</p> : null}
+      {msg ? <p className="mb-4 text-sm text-accent">{msg}</p> : null}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <h2 className="mb-2 text-lg text-white">AmploPay</h2>

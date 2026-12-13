@@ -56,27 +56,27 @@ export default function AutomationsPage() {
 
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         <Card>
-          <div className="text-xs uppercase tracking-wide text-white/50">Total</div>
+          <div className="text-[13px] text-white/50">Total</div>
           <div className="mt-2 text-3xl font-semibold text-white">{items.length}</div>
         </Card>
         <Card>
-          <div className="text-xs uppercase tracking-wide text-white/50">Ativas</div>
+          <div className="text-[13px] text-white/50">Ativas</div>
           <div className="mt-2 text-3xl font-semibold text-white">{active}</div>
         </Card>
         <Card>
-          <div className="text-xs uppercase tracking-wide text-white/50">Origem</div>
+          <div className="text-[13px] text-white/50">Origem</div>
           <div className="mt-2 text-lg font-semibold text-white">Syntrex → HOT Ops</div>
         </Card>
       </div>
 
-      {msg ? <p className="mb-4 text-sm text-[#9dff14]">{msg}</p> : null}
+      {msg ? <p className="mb-4 text-sm text-accent">{msg}</p> : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         {items.map((a) => (
           <Card key={a.id}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-lg font-medium text-white">{a.name}</div>
+                <div className="text-[15px] font-medium tracking-[-0.01em] text-white">{a.name}</div>
                 <div className="mt-1 text-sm text-white/50">
                   Bot: {a.bot.name}
                   {a.bot.username ? ` (@${a.bot.username})` : ""}

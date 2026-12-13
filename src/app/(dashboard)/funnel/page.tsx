@@ -137,7 +137,7 @@ export default function FunnelPage() {
                 <Input type="number" value={discountPct} onChange={(e) => setDiscountPct(Number(e.target.value) || 0)} />
               </div>
             ) : null}
-            {msg ? <p className="text-sm text-[#9dff14]">{msg}</p> : null}
+            {msg ? <p className="text-sm text-accent">{msg}</p> : null}
             <Button type="submit">Salvar oferta</Button>
           </form>
         </Card>
@@ -152,7 +152,7 @@ export default function FunnelPage() {
                 offers
                   .filter((o) => o.type === t.id)
                   .map((o) => (
-                    <div key={o.id} className="mb-3 border-t border-white/10 pt-3">
+                    <div key={o.id} className="mb-3 border-t border-line pt-3">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="text-sm text-white">{o.name}</div>

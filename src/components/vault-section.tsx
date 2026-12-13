@@ -34,7 +34,7 @@ export const VAULT_LABEL: Record<VaultStatus, string> = {
 };
 
 export function vaultBadgeClass(status: VaultStatus) {
-  if (status === "ok") return "bg-[#9dff14]/15 text-[#9dff14]";
+  if (status === "ok") return "bg-accent/15 text-accent";
   if (status === "nao_verificado") return "bg-yellow-400/15 text-yellow-300";
   return "bg-red-500/20 text-red-300";
 }
@@ -126,7 +126,7 @@ export function VaultSection({
     <Card className="mt-8">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-medium text-white">Canal-cofre</h2>
+          <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Canal-cofre</h2>
           <p className="text-sm text-white/50">Canal privado onde {bot} guarda as mídias importadas.</p>
         </div>
         {onClose ? (
@@ -166,7 +166,7 @@ export function VaultSection({
         ) : null}
       </div>
 
-      {msg ? <p className={`mt-3 text-sm ${msg.ok ? "text-[#9dff14]" : "text-red-300"}`}>{msg.text}</p> : null}
+      {msg ? <p className={`mt-3 text-sm ${msg.ok ? "text-accent" : "text-red-300"}`}>{msg.text}</p> : null}
 
       {picking || !cofre?.definido ? (
         <div className="mt-5 space-y-3">
@@ -182,7 +182,7 @@ export function VaultSection({
             <span className="text-xs uppercase tracking-wide text-white/40">Chats onde {bot} é admin</span>
             <button
               type="button"
-              className="text-xs text-white/50 hover:text-[#9dff14] hover:underline"
+              className="text-xs text-white/50 hover:text-accent hover:underline"
               onClick={() => void refreshChats()}
               disabled={busy === "refresh"}
             >
@@ -206,7 +206,7 @@ export function VaultSection({
                 return (
                   <div
                     key={c.chatId}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-white/10 px-3 py-2"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2"
                   >
                     <div>
                       <div className="text-sm text-white">{c.titulo}</div>
@@ -217,7 +217,7 @@ export function VaultSection({
                       </div>
                     </div>
                     {atual ? (
-                      <span className="text-xs text-[#9dff14]">Cofre atual</span>
+                      <span className="text-xs text-accent">Cofre atual</span>
                     ) : (
                       <Button
                         variant="secondary"

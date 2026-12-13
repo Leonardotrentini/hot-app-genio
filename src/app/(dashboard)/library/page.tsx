@@ -316,7 +316,7 @@ export default function LibraryPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="space-y-6">
         <Card>
-          <h2 className="mb-4 text-lg font-medium text-white">Enviar do computador</h2>
+          <h2 className="mb-4 text-[15px] font-medium tracking-[-0.01em] text-white">Enviar do computador</h2>
           <div className="space-y-3">
             <div>
               <Label>Bot</Label>
@@ -361,7 +361,7 @@ export default function LibraryPage() {
                 addFiles(e.dataTransfer.files);
               }}
               className={`rounded-xl border-2 border-dashed px-4 py-8 text-center text-sm ${
-                drag ? "border-[#9dff14] bg-[#9dff14]/5 text-white" : "border-white/15 text-white/60"
+                drag ? "border-accent bg-accent/5 text-white" : "border-white/15 text-white/60"
               }`}
             >
               <p>Arraste os vídeos e fotos aqui</p>
@@ -412,14 +412,14 @@ export default function LibraryPage() {
                     </button>
                   ) : null}
                 </div>
-                <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-white/10 p-2">
+                <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
                   {rows.map((r) => (
                     <div key={r.key} className="flex items-center justify-between gap-3 text-xs">
                       <span className="truncate text-white/80" title={r.file.name}>{r.file.name}</span>
                       <span
                         className={`shrink-0 ${
                           r.state === "enviado"
-                            ? "text-[#9dff14]"
+                            ? "text-accent"
                             : r.state === "recusado" || r.state === "erro"
                               ? "text-red-300"
                               : r.state === "enviando"
@@ -443,7 +443,7 @@ export default function LibraryPage() {
               </>
             ) : null}
 
-            {msg ? <p className={`text-sm ${msg.ok ? "text-[#9dff14]" : "text-red-300"}`}>{msg.text}</p> : null}
+            {msg ? <p className={`text-sm ${msg.ok ? "text-accent" : "text-red-300"}`}>{msg.text}</p> : null}
 
             <Button
               onClick={() => void send()}
@@ -468,7 +468,7 @@ export default function LibraryPage() {
 
         <Card>
           <div className="mb-4 flex items-center justify-between gap-3">
-            <h2 className="text-lg font-medium text-white">Biblioteca do bot</h2>
+            <h2 className="text-[15px] font-medium tracking-[-0.01em] text-white">Biblioteca do bot</h2>
             {pendingTotal ? (
               <Button variant="secondary" onClick={() => void runQueue()} disabled={processing}>
                 {processing ? `Mandando ao Telegram… (${pendingTotal})` : `Processar fila (${pendingTotal})`}
@@ -487,12 +487,12 @@ export default function LibraryPage() {
                     type="button"
                     onClick={() => setViewPasta(viewPasta === nome ? null : nome)}
                     className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm ${
-                      viewPasta === nome ? "border-[#9dff14]/50" : "border-white/10 hover:border-white/30"
+                      viewPasta === nome ? "border-accent/50" : "border-line hover:border-white/30"
                     }`}
                   >
                     <span className="text-white">{nome || "(sem pasta)"}</span>
                     <span className="text-xs text-white/50">
-                      {total} · <span className="text-[#9dff14]">{st.ready || 0} prontos</span>
+                      {total} · <span className="text-accent">{st.ready || 0} prontos</span>
                       {(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)
                         ? ` · ${(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)} na fila`
                         : ""}
@@ -507,7 +507,7 @@ export default function LibraryPage() {
             </div>
           )}
 
-          {libMsg ? <p className={`mt-3 text-sm ${libMsg.ok ? "text-[#9dff14]" : "text-amber-300"}`}>{libMsg.text}</p> : null}
+          {libMsg ? <p className={`mt-3 text-sm ${libMsg.ok ? "text-accent" : "text-amber-300"}`}>{libMsg.text}</p> : null}
 
           {viewPasta !== null ? (
             <div className="mt-4">
@@ -537,7 +537,7 @@ export default function LibraryPage() {
                         <span
                           className={
                             i.status === "ready"
-                              ? "text-[#9dff14]"
+                              ? "text-accent"
                               : i.status === "error"
                                 ? "text-red-300"
                                 : i.status.startsWith("compress")
@@ -689,7 +689,7 @@ function LinkImport({
 
   return (
     <Card>
-      <h2 className="mb-1 text-lg font-medium text-white">Importar do Google Drive / Dropbox</h2>
+      <h2 className="mb-1 text-[15px] font-medium tracking-[-0.01em] text-white">Importar do Google Drive / Dropbox</h2>
       <p className="mb-4 text-xs text-white/40">
         Cole o link de uma pasta compartilhada (“qualquer pessoa com o link”, com “Leitores podem baixar” marcado). O painel escaneia,
         mostra o que achou e baixa tudo para o cofre de <b className="text-white/60">{botName}</b>. Subpastas viram pastas na biblioteca;
@@ -728,7 +728,7 @@ function LinkImport({
         ) : null}
 
         {preview ? (
-          <div className="rounded-lg border border-white/10 bg-white/5 p-3 text-sm text-white/80">
+          <div className="rounded-lg border border-line bg-white/5 p-3 text-sm text-white/80">
             <div className="font-medium text-white">
               Achei {preview.videos} vídeo(s) e {preview.fotos} foto(s) · ~{preview.tamanhoMB} MB
             </div>
@@ -767,7 +767,7 @@ function LinkImport({
           </div>
         ) : null}
 
-        {msg ? <p className={`text-sm ${msg.ok ? "text-[#9dff14]" : "text-red-300"}`}>{msg.text}</p> : null}
+        {msg ? <p className={`text-sm ${msg.ok ? "text-accent" : "text-red-300"}`}>{msg.text}</p> : null}
 
         <div className="flex flex-wrap gap-2">
           <Button

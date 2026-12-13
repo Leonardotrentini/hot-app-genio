@@ -101,12 +101,12 @@ function confirmWithPreview(src: string, text: string): Promise<boolean> {
     overlay.className =
       "fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4";
     overlay.innerHTML = `
-      <div class="w-full max-w-xs rounded-2xl border border-white/10 bg-[#111a2e] p-5 text-center">
+      <div class="w-full max-w-xs rounded-xl border border-line bg-surface p-5 text-center">
         <img alt="" class="mx-auto h-40 w-40 rounded-full object-cover" />
         <p class="mt-4 text-sm text-white/80"></p>
         <div class="mt-4 flex justify-center gap-2">
           <button data-act="no" class="rounded-lg bg-white/10 px-4 py-2 text-sm text-white hover:bg-white/15">Cancelar</button>
-          <button data-act="yes" class="rounded-lg bg-[#9dff14] px-4 py-2 text-sm font-medium text-[#0b1220] hover:brightness-110">Usar esta foto</button>
+          <button data-act="yes" class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-fg hover:brightness-110">Usar esta foto</button>
         </div>
       </div>`;
     (overlay.querySelector("img") as HTMLImageElement).src = src;
