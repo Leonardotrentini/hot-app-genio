@@ -35,6 +35,7 @@ export function fakePrisma() {
     detectedChat: model(),
     auditLog: model(),
     funnel: model(),
+    automation: model(),
     $transaction: vi.fn(async (ops: unknown[]) => Promise.all(ops)),
   };
 }

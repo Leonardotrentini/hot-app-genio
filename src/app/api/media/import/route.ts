@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Cole um link válido do Drive ou Dropbox" }, { status: 400 });
   const { pasta, subpasta, ...rest } = parsed.data;
   try {
-    const r = await importFromUrl({ ...rest, pasta: pasta?.trim() || null, subpasta: subpasta?.trim() || null });
+    const r = await importFromUrl({ ...rest, pasta: pasta?.trim() || null, subpasta: subpasta?.trim() || null, canal: "painel" });
     if (!("dryRun" in r) && r.total > 0) await kickMediaQueue(r.jobId);
     return NextResponse.json(r);
   } catch (e) {

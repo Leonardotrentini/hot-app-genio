@@ -13,6 +13,9 @@ import {
   listMedia,
   processMediaQueue,
   resolveLibraryMedia,
+  retryMedia,
+  deleteMedia,
+  listImports,
 } from "@/lib/media/library";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
@@ -765,11 +768,13 @@ export const tools: McpTool[] = [
     description:
       "Importa uma pasta (com subpastas) ou arquivo do Google Drive ou Dropbox para a biblioteca do bot. Cada subpasta vira uma 'pasta'; " +
       "a ordem é natural pelo nome (1, 2, 10). Só fotos e vídeos (jpg, png, webp, mp4, mov, m4v, webm); zip e outros arquivos são ignorados. " +
-      "Pasta do Dropbox exige token do Dropbox no servidor. Roda em fila: devolve jobId — acompanhe com status_importacao. Arquivos > 50 MB viram erro.",
+      "Pasta do Dropbox exige token do Dropbox no servidor. Roda em fila: devolve jobId — acompanhe com status_importacao. " +
+      "Sem 'pasta', o que está solto entra em \"videos\". Não duplica o que já está pronto; o que tinha erro volta para a fila (tentarDeNovo). " +
+      "Vídeos acima de 49 MB vão para o worker de compressão (status compress/compressing) e terminam comprimidos ou divididos em partes.",
     input: z.object({
       botId: id,
       url: z.string().url().describe("Link compartilhado do Drive ou Dropbox"),
-      pasta: z.string().optional().describe("Nome da pasta para arquivos da raiz do link"),
+      pasta: z.string().optional().describe('Pasta para os arquivos da raiz do link (padrão "videos")'),
       subpasta: z
         .string()
         .optional()
@@ -778,7 +783,7 @@ export const tools: McpTool[] = [
     }),
     annotations: { openWorldHint: true },
     run: async ({ botId, url, pasta, subpasta, dryRun }) => {
-      const r = await importFromUrl({ botId, url, pasta, subpasta, dryRun });
+      const r = await importFromUrl({ botId, url, pasta, subpasta, dryRun, canal: "mcp" });
       if (!("dryRun" in r) && r.total) await kickMediaQueue(r.jobId);
       return r;
     },
@@ -797,15 +802,84 @@ export const tools: McpTool[] = [
 
   tool({
     name: "listar_midias",
-    description: "Lista a biblioteca de um bot (só metadados: id, pasta, nome, tipo, ordem, status). Filtre por pasta e status (ready, pending, error).",
+    description:
+      "Lista a biblioteca de um bot (só metadados: id, pasta, nome, tipo, ordem, status, tamanhoMB, tamanhoOriginalMB, comprimido, duracaoSeg, " +
+      "parte/partes, progresso da compressão). Filtre por pasta e status (ready, pending, compress, compressing, error).",
     input: z.object({
       botId: id,
       pasta: z.string().optional(),
-      status: z.enum(["pending", "processing", "ready", "error"]).optional(),
+      status: z.enum(["pending", "processing", "compress", "compressing", "ready", "error"]).optional(),
       limite: z.number().int().min(1).max(2000).default(500),
     }),
     annotations: { readOnlyHint: true },
     run: ({ botId, pasta, status, limite }) => listMedia({ botId, pasta, status, limite }),
+  }),
+
+  tool({
+    name: "reprocessar_midia",
+    description:
+      "Coloca de novo na fila as mídias com erro (por midiaIds ou por pasta inteira). Cópias repetidas do mesmo arquivo são resolvidas " +
+      "(se já existe uma pronta, a cópia com erro é apagada). Vídeos > 49 MB vão para a compressão. O que estava em \"(sem pasta)\" vai para \"videos\".",
+    input: z
+      .object({
+        botId: id,
+        midiaIds: z.array(id).max(2000).optional(),
+        pasta: z.string().optional().describe('Pasta inteira (use "" para "(sem pasta)")'),
+        soErros: z.literal(true).default(true).describe("Só itens com erro (itens prontos não são reenviados)"),
+      })
+      .refine((v) => v.midiaIds?.length || v.pasta !== undefined, { message: "Informe midiaIds ou pasta" }),
+    annotations: { readOnlyHint: false },
+    run: async ({ botId, midiaIds, pasta }) => {
+      const r = await retryMedia({ botId, ids: midiaIds, pasta });
+      if (r.reenfileirados) await kickMediaQueue();
+      return r;
+    },
+  }),
+
+  tool({
+    name: "excluir_midia",
+    description:
+      "Exclui mídias da biblioteca (por midiaIds, ou pasta + soErros para limpar os erros da pasta). Recusa as que estão em uso " +
+      "(etapa de fluxo, rascunho, post agendado, /start, recuperação de PIX) e diz onde. Exige confirmar: true — mostre a lista ao usuário antes.",
+    input: z
+      .object({
+        botId: id,
+        midiaIds: z.array(id).max(2000).optional(),
+        pasta: z.string().optional(),
+        soErros: z.boolean().default(false),
+        confirmar: z.boolean().default(false),
+      })
+      .refine((v) => v.midiaIds?.length || v.pasta !== undefined, { message: "Informe midiaIds ou pasta" }),
+    annotations: { destructiveHint: true },
+    run: async ({ botId, midiaIds, pasta, soErros, confirmar }) => {
+      if (!confirmar) {
+        const rows = await prisma.media.findMany({
+          where: {
+            botId,
+            ...(midiaIds?.length ? { id: { in: midiaIds } } : {}),
+            ...(pasta !== undefined ? { pasta } : {}),
+            ...(soErros ? { status: "error" } : {}),
+          },
+          select: { id: true, nomeArquivo: true, status: true, pasta: true },
+          take: 200,
+        });
+        return {
+          confirmar: "Nada foi apagado. Chame de novo com confirmar: true depois do OK do usuário.",
+          seriamExcluidos: rows.map((r) => ({ id: r.id, nome: r.nomeArquivo, pasta: r.pasta, status: r.status })),
+        };
+      }
+      return deleteMedia({ botId, ids: midiaIds, pasta, soErros });
+    },
+  }),
+
+  tool({
+    name: "listar_importacoes",
+    description:
+      "Importações recentes de um bot (iniciadas pelo painel ou pelo MCP): jobId, origem, canal, pasta, status e contagens " +
+      "(prontos, naFila, comprimindo, erros). Use status_importacao com o jobId para ver os erros de uma delas.",
+    input: z.object({ botId: id, limite: z.number().int().min(1).max(100).default(20) }),
+    annotations: { readOnlyHint: true },
+    run: ({ botId, limite }) => listImports(botId, limite),
   }),
 
   tool({

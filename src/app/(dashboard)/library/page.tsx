@@ -8,7 +8,28 @@ import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 
 type Bot = { id: string; name: string; username: string | null };
 type Vault = { botId: string; status: VaultStatus; titulo?: string | null; erro?: string | null };
-type Item = { id: string; pasta: string; nome: string; tipo: string; ordem: number; status: string; tamanhoMB?: number; erro?: string };
+type Item = {
+  id: string;
+  pasta: string;
+  nome: string;
+  tipo: string;
+  ordem: number;
+  status: string;
+  tamanhoMB?: number;
+  tamanhoOriginalMB?: number;
+  comprimido?: boolean;
+  duracaoSeg?: number;
+  progresso?: number;
+  parte?: number;
+  partes?: number;
+  erro?: string;
+};
+
+function fmtDur(s?: number) {
+  if (!s) return "";
+  const m = Math.floor(s / 60);
+  return `${m}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+}
 
 type Row = {
   key: string;
@@ -36,6 +57,8 @@ const STATUS_LABEL: Record<string, string> = {
   pending: "Na fila",
   processing: "Enviando ao Telegram",
   uploading: "Subindo",
+  compress: "Aguardando compressão",
+  compressing: "Comprimindo",
   error: "Erro",
 };
 
@@ -87,6 +110,75 @@ export default function LibraryPage() {
       alive = false;
     };
   }, [botId]);
+
+  // enquanto houver vídeo comprimindo (worker), atualiza sozinho a cada 10 s
+  const compressing = library?.itens.some((i) => i.status === "compress" || i.status === "compressing") ?? false;
+  useEffect(() => {
+    if (!botId || !compressing) return;
+    let alive = true;
+    const t = setInterval(() => {
+      fetch(`/api/media?botId=${encodeURIComponent(botId)}`)
+        .then((r) => r.json())
+        .then((d) => alive && setLibrary(d))
+        .catch(() => undefined);
+    }, 10_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [botId, compressing]);
+
+  const [libMsg, setLibMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [libBusy, setLibBusy] = useState(false);
+
+  async function retry(body: { ids?: string[]; pasta?: string }) {
+    setLibBusy(true);
+    setLibMsg(null);
+    try {
+      const res = await fetch("/api/media/retry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId, ...body }),
+      });
+      const d = await res.json();
+      if (!res.ok) return setLibMsg({ ok: false, text: d.error || "Falha ao reprocessar" });
+      const partes = [`${d.reenfileirados} de volta na fila`];
+      if (d.paraComprimir) partes.push(`${d.paraComprimir} vão ser comprimidos`);
+      if (d.duplicadosRemovidos) partes.push(`${d.duplicadosRemovidos} cópias repetidas removidas`);
+      if (d.ignorados?.length) partes.push(`${d.ignorados.length} não dá para tentar de novo (${d.ignorados[0].motivo})`);
+      setLibMsg({ ok: true, text: partes.join(" · ") });
+      await loadLibrary();
+      if (d.reenfileirados) void runQueue();
+    } finally {
+      setLibBusy(false);
+    }
+  }
+
+  async function remove(body: { ids?: string[]; pasta?: string; soErros?: boolean }, descricao: string) {
+    if (!window.confirm(`Excluir ${descricao}? A mídia sai da biblioteca (a cópia no canal-cofre continua lá).`)) return;
+    setLibBusy(true);
+    setLibMsg(null);
+    try {
+      const res = await fetch("/api/media", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botId, ...body }),
+      });
+      const d = await res.json();
+      if (!res.ok) return setLibMsg({ ok: false, text: d.error || "Falha ao excluir" });
+      const emUso = (d.emUso || []) as { nome: string; onde: string[] }[];
+      setLibMsg({
+        ok: !emUso.length,
+        text:
+          `${d.excluidos} excluído(s).` +
+          (emUso.length ? ` Não excluí ${emUso.length} em uso: ` + emUso.slice(0, 3).map((u) => `${u.nome} → ${u.onde.join(", ")}`).join("; ") : "") +
+          (d.emProcessamento?.length ? ` ${d.emProcessamento.length} estão sendo processados agora.` : ""),
+      });
+      await loadLibrary();
+    } finally {
+      setLibBusy(false);
+    }
+  }
 
   const vault = vaults[botId];
   const vaultOk = vault && (vault.status === "ok" || vault.status === "nao_verificado");
@@ -212,6 +304,7 @@ export default function LibraryPage() {
   const folders = Object.entries(library?.pastas || {}).sort(([a], [b]) => collator.compare(a, b));
   const pendingTotal = library?.itens.filter((i) => ["pending", "processing"].includes(i.status)).length ?? 0;
   const shown = (library?.itens || []).filter((i) => viewPasta !== null && i.pasta === viewPasta);
+  const shownErrors = shown.filter((i) => i.status === "error").length;
 
   return (
     <div>
@@ -400,6 +493,9 @@ export default function LibraryPage() {
                       {(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)
                         ? ` · ${(st.pending || 0) + (st.processing || 0) + (st.uploading || 0)} na fila`
                         : ""}
+                      {(st.compress || 0) + (st.compressing || 0) ? (
+                        <span className="text-sky-300"> · {(st.compress || 0) + (st.compressing || 0)} comprimindo</span>
+                      ) : null}
                       {st.error ? <span className="text-red-300"> · {st.error} erro</span> : null}
                     </span>
                   </button>
@@ -408,21 +504,81 @@ export default function LibraryPage() {
             </div>
           )}
 
+          {libMsg ? <p className={`mt-3 text-sm ${libMsg.ok ? "text-[#9dff14]" : "text-amber-300"}`}>{libMsg.text}</p> : null}
+
           {viewPasta !== null ? (
-            <div className="mt-4 max-h-96 space-y-1 overflow-y-auto">
-              {shown.map((i) => (
-                <div key={i.id} className="flex items-center justify-between gap-3 border-b border-white/5 py-1 text-xs">
-                  <span className="truncate text-white/80">
-                    <span className="text-white/40">#{i.ordem}</span> {i.nome}
-                  </span>
-                  <span
-                    className={`shrink-0 ${i.status === "ready" ? "text-[#9dff14]" : i.status === "error" ? "text-red-300" : "text-yellow-300"}`}
-                    title={i.erro}
+            <div className="mt-4">
+              {shownErrors ? (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  <Button variant="secondary" disabled={libBusy} onClick={() => void retry({ pasta: viewPasta })}>
+                    Tentar todos os erros ({shownErrors})
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={libBusy}
+                    onClick={() => void remove({ pasta: viewPasta, soErros: true }, `os ${shownErrors} itens com erro da pasta "${viewPasta || "(sem pasta)"}"`)}
                   >
-                    {i.tipo === "video" ? "vídeo" : i.tipo === "photo" ? "foto" : "arquivo"} · {STATUS_LABEL[i.status] || i.status}
-                  </span>
+                    Excluir todos com erro
+                  </Button>
                 </div>
-              ))}
+              ) : null}
+              <div className="max-h-96 space-y-1 overflow-y-auto">
+                {shown.map((i) => (
+                  <div key={i.id} className="border-b border-white/5 py-1 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="truncate text-white/80">
+                        <span className="text-white/40">#{i.ordem}</span> {i.nome}
+                        {i.parte && i.partes ? <span className="text-white/40"> · parte {i.parte}/{i.partes}</span> : null}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span
+                          className={
+                            i.status === "ready"
+                              ? "text-[#9dff14]"
+                              : i.status === "error"
+                                ? "text-red-300"
+                                : i.status.startsWith("compress")
+                                  ? "text-sky-300"
+                                  : "text-yellow-300"
+                          }
+                        >
+                          {i.tipo === "video" ? "vídeo" : i.tipo === "photo" ? "foto" : "arquivo"} · {STATUS_LABEL[i.status] || i.status}
+                          {i.status === "compressing" && i.progresso != null ? ` ${i.progresso}%` : ""}
+                        </span>
+                        {i.status === "error" ? (
+                          <button type="button" disabled={libBusy} onClick={() => void retry({ ids: [i.id] })} className="text-white/60 underline hover:text-white">
+                            tentar de novo
+                          </button>
+                        ) : null}
+                        {!["processing", "compressing"].includes(i.status) ? (
+                          <button
+                            type="button"
+                            disabled={libBusy}
+                            onClick={() => void remove({ ids: [i.id] }, `"${i.nome}"`)}
+                            className="text-white/40 hover:text-red-300"
+                            title="Excluir"
+                          >
+                            ✕
+                          </button>
+                        ) : null}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-white/40">
+                      {i.tamanhoMB != null ? (
+                        i.comprimido && i.tamanhoOriginalMB ? (
+                          <span>
+                            comprimido {i.tamanhoOriginalMB} MB → <span className="text-white/70">{i.tamanhoMB} MB</span>
+                          </span>
+                        ) : (
+                          <span>{i.tamanhoMB} MB</span>
+                        )
+                      ) : null}
+                      {i.duracaoSeg ? <span> · {fmtDur(i.duracaoSeg)}</span> : null}
+                      {i.status === "error" && i.erro ? <span className="text-red-300/80"> · {i.erro}</span> : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
           <p className="mt-4 text-xs text-white/40">
@@ -441,6 +597,10 @@ type Preview = {
   fotos: number;
   tamanhoMB: number;
   jaImportados: number;
+  novos?: number;
+  tentarDeNovo?: number;
+  vaoComprimir?: number;
+  exemplosComprimir?: string[];
   acimaDoLimite: number;
   exemplosAcimaDoLimite?: string[];
   ignoradosNaoMidia: number;
@@ -504,7 +664,7 @@ function LinkImport({
       }
       if (dryRun) {
         setPreview(d);
-        if (!d.total) setMsg({ ok: false, text: d.jaImportados ? "Tudo desse link já está na biblioteca deste bot." : "Nada para importar nesse link." });
+        if (!d.total) setMsg({ ok: false, text: d.jaImportados ? "Tudo desse link já está pronto na biblioteca deste bot." : "Nada para importar nesse link." });
         return;
       }
       setPreview(null);
@@ -526,9 +686,9 @@ function LinkImport({
     <Card>
       <h2 className="mb-1 text-lg font-medium text-white">Importar do Google Drive / Dropbox</h2>
       <p className="mb-4 text-xs text-white/40">
-        Cole o link de uma pasta compartilhada (“qualquer pessoa com o link”). O painel escaneia, mostra o que achou e baixa tudo
-        para o cofre de <b className="text-white/60">{botName}</b>. Subpastas viram pastas na biblioteca; o que estiver solto entra em
-        “{pasta.trim() || "sem pasta"}”.
+        Cole o link de uma pasta compartilhada (“qualquer pessoa com o link”, com “Leitores podem baixar” marcado). O painel escaneia,
+        mostra o que achou e baixa tudo para o cofre de <b className="text-white/60">{botName}</b>. Subpastas viram pastas na biblioteca;
+        o que estiver solto entra em “{pasta.trim() || "videos"}”. Vídeos acima de 49 MB são comprimidos (ou divididos em partes).
       </p>
       <div className="space-y-3">
         <div>
@@ -573,10 +733,19 @@ function LinkImport({
                   pasta <b className="text-white/80">{p}</b>: {n}
                 </li>
               ))}
-              {preview.jaImportados ? <li>{preview.jaImportados} já estão na biblioteca (não baixa de novo)</li> : null}
+              <li>
+                {preview.novos ?? preview.total} novo(s) · {preview.jaImportados} já na biblioteca
+                {preview.tentarDeNovo ? ` · ${preview.tentarDeNovo} vão tentar de novo (tinham erro)` : ""}
+              </li>
+              {preview.vaoComprimir ? (
+                <li className="text-sky-300">
+                  {preview.vaoComprimir} vídeo(s) acima de 49 MB serão comprimidos automaticamente
+                  {preview.exemplosComprimir?.length ? ` (${preview.exemplosComprimir.join(", ")})` : ""}
+                </li>
+              ) : null}
               {preview.acimaDoLimite ? (
                 <li className="text-amber-300">
-                  {preview.acimaDoLimite} passam de 50 MB e serão pulados
+                  {preview.acimaDoLimite} passam de 50 MB e não são vídeo — serão pulados
                   {preview.exemplosAcimaDoLimite?.length ? ` (${preview.exemplosAcimaDoLimite.join(", ")})` : ""}
                 </li>
               ) : null}

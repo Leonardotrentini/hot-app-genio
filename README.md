@@ -35,3 +35,11 @@ Webhook: `POST /api/webhooks/amplopay`
 ## Telas
 
 Dashboard · Estatísticas · Transações · Conversas · Bots · Canais · Planos · Funil · Membros · Disparos · Segmentos · Links · Pagamentos · Lojinha · Códigos
+
+
+## Vídeos grandes (> 49 MB): worker de compressão
+A Vercel envia direto ao cofre só arquivos até 49 MB. Vídeos maiores ficam com status
+`compress` e são processados por um worker separado (Node + ffmpeg, Docker) no Railway, que
+comprime para ≤ 48 MB (ou divide em partes) e envia ao cofre. Como subir e quais variáveis
+usar: [worker/README.md](worker/README.md). Sem o worker rodando, esses vídeos ficam
+“Aguardando compressão” no painel.

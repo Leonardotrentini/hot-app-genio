@@ -114,8 +114,8 @@ describe("só foto e vídeo entram na biblioteca", () => {
     expect(r).toMatchObject({ total: 4, ignoradosNaoMidia: 2, exemplosIgnorados: ["tudo.zip", "LEIAME"] });
     const rows = db.media.createMany.mock.calls[0][0].data as { pasta: string; nomeArquivo: string; ordem: number; tipo: string }[];
     expect(rows.map((m) => `${m.pasta}|${m.nomeArquivo}|${m.ordem}|${m.tipo}`)).toEqual([
-      "|capa.jpg|1|photo",
       "previas|p1.png|1|photo",
+      "videos|capa.jpg|1|photo", // solto na raiz → pasta padrão "videos"
       "vip|2.mp4|1|video",
       "vip|10.mp4|2|video",
     ]);

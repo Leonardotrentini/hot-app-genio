@@ -25,6 +25,22 @@ export function uploadLimitBytes() {
   return process.env.TELEGRAM_LOCAL_API_URL ? 2000 * MB : 50 * MB;
 }
 
+/** Até aqui o painel (Vercel) baixa e envia direto. Vídeo maior vai para o worker (comprimir/dividir). */
+export const DIRECT_LIMIT_BYTES = 49 * MB;
+/** Tamanho máximo de cada arquivo comprimido/parte. */
+export const TARGET_BYTES = 48 * MB;
+/** Pasta usada quando nada é informado (mesma regra do upload). */
+export const DEFAULT_PASTA = "videos";
+
+export const DRIVE_ACCESS_HELP =
+  "Sem acesso ao arquivo do Drive. No Google Drive, compartilhe a pasta como “Qualquer pessoa com o link” " +
+  "(Leitor) e, em Configurações do compartilhamento, deixe marcado “Leitores podem baixar, imprimir e copiar”. " +
+  "Depois use “Tentar de novo”.";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Espera entre tentativas no Drive (trocável nos testes). */
+export const retryTiming = { delaysMs: [1000, 3000], sleep };
+
 const collator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
 export const naturalCompare = (a: string, b: string) => collator.compare(a, b);
 
@@ -113,19 +129,37 @@ async function googleAuth(fetchImpl: FetchLike): Promise<{ header?: string; key?
   );
 }
 
+/**
+ * GET na API v3 do Drive com até 3 tentativas (403/404/429/5xx podem ser passageiros logo
+ * depois de mudar o compartilhamento). Erro final sem chave nem corpo da resposta.
+ */
 async function driveGet(path: string, params: Record<string, string>, fetchImpl: FetchLike) {
   const auth = await googleAuth(fetchImpl);
-  const qs = new URLSearchParams({ ...params, ...(auth.key ? { key: auth.key } : {}) });
-  const res = await fetchImpl(`https://www.googleapis.com/drive/v3/${path}?${qs}`, {
-    headers: auth.header ? { authorization: auth.header } : {},
-  });
-  if (res.status === 404 || res.status === 403) {
-    throw new SourceError(
-      "Sem acesso à pasta/arquivo do Drive. Compartilhe com “qualquer pessoa com o link” ou com o e-mail da service account.",
-    );
+  let lastStatus = 0;
+  let abusive = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const extra: Record<string, string> = abusive ? { acknowledgeAbuse: "true" } : {};
+    const qs = new URLSearchParams({ ...params, ...extra, ...(auth.key ? { key: auth.key } : {}) });
+    const res = await fetchImpl(`https://www.googleapis.com/drive/v3/${path}?${qs}`, {
+      headers: auth.header ? { authorization: auth.header } : {},
+    });
+    if (res.ok) return res;
+    lastStatus = res.status;
+    // arquivo marcado pelo antivírus do Drive: só baixa com acknowledgeAbuse=true
+    if (res.status === 403 && params.alt === "media" && !abusive) {
+      const body = await res.text().catch(() => "");
+      if (/abusive|acknowledgeAbuse/i.test(body)) {
+        abusive = true;
+        attempt -= 1; // essa não conta como falha
+        continue;
+      }
+    }
+    const transient = [403, 404, 429, 500, 502, 503, 504].includes(res.status);
+    if (!transient || attempt === 2) break;
+    await retryTiming.sleep(retryTiming.delaysMs[Math.min(attempt, retryTiming.delaysMs.length - 1)]);
   }
-  if (!res.ok) throw new SourceError(`Google Drive respondeu ${res.status}`);
-  return res;
+  if (lastStatus === 404 || lastStatus === 403) throw new SourceError(DRIVE_ACCESS_HELP);
+  throw new SourceError(`Google Drive respondeu ${lastStatus}`);
 }
 
 type DriveFile = { id: string; name: string; mimeType: string; size?: string };
@@ -415,9 +449,15 @@ export type PlannedMedia = SourceEntry & {
   pasta: string;
   tipo: "photo" | "video" | "document";
   ordem: number;
-  status: "pending" | "error";
+  /** compress = vídeo grande, vai para o worker (comprimir/dividir) */
+  status: "pending" | "compress" | "error";
   erro: string | null;
 };
+
+/** Normaliza o nome da pasta (minúsculas, espaços viram hífen). */
+export function normalizePasta(p?: string | null) {
+  return (p || "").trim().toLowerCase().replace(/\s+/g, "-");
+}
 
 /**
  * Define pasta, tipo, ordem (natural por nome, dentro de cada pasta) e marca como erro
@@ -431,30 +471,37 @@ export function splitMedia(entries: SourceEntry[]) {
 }
 
 /** Só planeja fotos/vídeos; qualquer outro arquivo é descartado aqui também. */
-export function planImport(allEntries: SourceEntry[], pastaPadrao?: string | null): PlannedMedia[] {
+export function planImport(
+  allEntries: SourceEntry[],
+  pastaPadrao?: string | null,
+  /** maior "ordem" já existente em cada pasta: os novos continuam depois dele */
+  ordemInicial: Map<string, number> = new Map(),
+): PlannedMedia[] {
   const entries = allEntries.filter((e) => isMediaFileName(e.nomeArquivo));
-  const limit = uploadLimitBytes();
-  const pastaOf = (e: SourceEntry) =>
-    (e.subpasta || pastaPadrao || "").trim().toLowerCase().replace(/\s+/g, "-");
+  const pastaOf = (e: SourceEntry) => normalizePasta(e.subpasta || pastaPadrao || DEFAULT_PASTA) || DEFAULT_PASTA;
   const sorted = [...entries].sort(
     (a, b) => naturalCompare(pastaOf(a), pastaOf(b)) || naturalCompare(a.nomeArquivo, b.nomeArquivo),
   );
-  const counters = new Map<string, number>();
+  const counters = new Map(ordemInicial);
   return sorted.map((e) => {
     const pasta = pastaOf(e);
     const ordem = (counters.get(pasta) || 0) + 1;
     counters.set(pasta, ordem);
-    const tooBig = e.tamanhoBytes > limit;
+    const tipo = detectTipo(e.nomeArquivo, e.mimeType, e.tamanhoBytes);
+    const big = e.tamanhoBytes > DIRECT_LIMIT_BYTES;
+    // vídeo grande → worker comprime (ou divide); foto/documento grande não tem como reduzir aqui
+    const status = !big ? "pending" : tipo === "video" ? "compress" : "error";
     return {
       ...e,
       pasta,
       ordem,
-      tipo: detectTipo(e.nomeArquivo, e.mimeType, e.tamanhoBytes),
-      status: tooBig ? "error" : "pending",
-      erro: tooBig
-        ? `Arquivo de ${(e.tamanhoBytes / MB).toFixed(1)} MB passa do limite de ${Math.round(limit / MB)} MB da Bot API do Telegram. ` +
-          "Comprima/divida o arquivo ou configure um Local Bot API Server (TELEGRAM_LOCAL_API_URL, até 2 GB)."
-        : null,
+      tipo,
+      status,
+      erro:
+        status === "error"
+          ? `Arquivo de ${(e.tamanhoBytes / MB).toFixed(1)} MB passa do limite de 50 MB da Bot API do Telegram ` +
+            "(só vídeos são comprimidos automaticamente)."
+          : null,
     };
   });
 }

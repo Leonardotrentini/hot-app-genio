@@ -1,0 +1,10 @@
+node_modules
+.next
+.git
+.claude
+.vercel
+.env
+.env.*
+coverage
+tests
+*.log

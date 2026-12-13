@@ -119,12 +119,24 @@ model Media {
   source         String   // gdrive | dropbox
   sourceRef      String   // id do arquivo no Drive ou referência no Dropbox (uso interno)
   telegramFileId String?
-  status         String   @default("pending") // pending | processing | ready | error
+  /// pending | processing | compress (aguarda o worker) | compressing | ready | error | uploading
+  status         String   @default("pending")
   erro           String?
+  /// tamanho antes da compressão (null = não foi comprimido)
+  tamanhoOriginalBytes BigInt?
+  comprimido     Boolean  @default(false)
+  duracaoSeg     Int?
+  /// % da compressão (worker)
+  progresso      Int?
+  tentativas     Int      @default(0)
+  /// vídeo dividido: parte X de N (cada parte é uma mídia separada)
+  parte          Int?
+  partes         Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   @@index([botId, pasta, ordem])
+  @@index([botId, source, sourceRef])
   @@index([status, createdAt])
   @@index([jobId])
   @@map("media")
@@ -139,6 +151,8 @@ model MediaImportJob {
   total     Int      @default(0)
   status    String   @default("queued") // queued | processing | done | error
   erro      String?
+  /// quem iniciou: painel | mcp
+  canal     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   media     Media[]
