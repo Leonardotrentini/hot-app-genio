@@ -229,7 +229,11 @@ export function MediaAcervo({ versao = 0 }: { versao?: number }) {
         {r ? (
           <div className="text-xs text-white/60">
             {r.total} mídias · <span className="text-[#9dff14]">{r.prontas} prontas</span> ·{" "}
-            <button type="button" className="underline hover:text-white" onClick={() => set("uso", "nunca")}>
+            <button type="button" className="underline hover:text-white" onClick={() => {
+                setFiltros((f) => ({ ...f, uso: "nunca", status: "ready" }));
+                setLimite(PAGINA);
+                setSel(new Set());
+              }}>
               {r.nuncaUsadas} prontas nunca usadas
             </button>
             {r.comErro ? <span className="text-red-300"> · {r.comErro} com erro</span> : null} · {r.tamanhoMB} MB
