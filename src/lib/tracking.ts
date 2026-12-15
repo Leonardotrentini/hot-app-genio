@@ -1,15 +1,16 @@
 /**
  * Rastreamento de conversões (Pixel + API de Conversões do Meta, e webhook opcional).
  *
- * Quatro conversões, disparadas pelo servidor no momento em que acontecem de fato:
+ * Cinco conversões, disparadas pelo servidor no momento em que acontecem de fato:
  *   start        → a pessoa deu /start num bot (só a 1ª vez por bot, ou quando vem de um clique novo)
  *   entrou_grupo → entrou de fato num grupo/canal (update chat_member do Telegram)
- *   pix_gerado   → PIX gerado
- *   compra       → PIX pago
+ *   x1_conversa  → chamou a conta pessoal no x1 vindo de um link rastreado (ver x1.ts)
+ *   pix_gerado   → PIX gerado (bot) ou marcado no painel (x1)
+ *   compra       → PIX pago (bot) ou marcado no painel (x1)
  *
  * Qual pixel recebe: os pixels da modelo do bot + o pixel da operação (link /go) de onde a pessoa veio.
  * Casamento com o anúncio: fbclid/fbc/fbp/IP/user-agent gravados no clique do /go/<slug> e ligados ao
- * usuário do Telegram pelo payload do /start (c_<clique>) ou pelo convite exclusivo do grupo.
+ * usuário do Telegram pelo payload do /start (c_<clique>), pelo convite exclusivo do grupo ou pelo código na mensagem do x1.
  *
  * Tudo "melhor esforço": erro aqui nunca derruba o fluxo do bot nem do pagamento.
  */
@@ -17,7 +18,7 @@ import { createHash, randomBytes } from "crypto";
 import { prisma } from "./prisma";
 import { decrypt } from "./crypto";
 
-export type Conversao = "start" | "entrou_grupo" | "pix_gerado" | "compra";
+export type Conversao = "start" | "entrou_grupo" | "x1_conversa" | "pix_gerado" | "compra";
 
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION || "v24.0";
 const CLICK_PREFIX = "c_";
@@ -45,7 +46,7 @@ export function fbcFromFbclid(fbclid: string, at = Date.now()) {
   return `fb.1.${at}.${fbclid}`;
 }
 
-/** Liga um clique a um usuário do Telegram (1ª vez). Devolve o clique, se existir. */
+/** Liga um clique a um usuário do Telegram (1ª vez). Devolve o clique só se ele for desta pessoa (link repassado não conta). */
 export async function vincularClique(
   clickId: string,
   dados: { telegramUserId: string; botId?: string | null; channelId?: string | null },
@@ -60,7 +61,8 @@ export async function vincularClique(
         linkedAt: new Date(),
       },
     });
-    return await prisma.trackingClick.findUnique({ where: { id: clickId } });
+    const click = await prisma.trackingClick.findUnique({ where: { id: clickId } });
+    return click?.telegramUserId === dados.telegramUserId ? click : null;
   } catch (err) {
     console.error("[tracking] vincular clique", err instanceof Error ? err.message : err);
     return null;
@@ -88,6 +90,8 @@ export type ConversaoInput = {
   /** Força o clique (ex.: o que acabou de chegar no /start) */
   clickId?: string | null;
   eventTime?: Date;
+  /** Conversão do x1: conta que atendeu e nome da pessoa (ela não é lead do bot) */
+  x1?: { accountId: string; conta: string; firstName?: string | null; lastName?: string | null };
 };
 
 const sha = (v: string) => createHash("sha256").update(v.trim().toLowerCase()).digest("hex");
@@ -103,7 +107,7 @@ function normNome(v: string | null | undefined) {
 }
 
 /** Nome de evento aceito pelo Meta: letras, números e _, até 40. */
-export function montarNomeEvento(tpl: string, vars: { bot?: string | null; canal?: string | null; modelo?: string | null }) {
+export function montarNomeEvento(tpl: string, vars: { bot?: string | null; canal?: string | null; modelo?: string | null; conta?: string | null }) {
   const limpa = (v: string | null | undefined) =>
     (v || "")
       .normalize("NFD")
@@ -114,6 +118,7 @@ export function montarNomeEvento(tpl: string, vars: { bot?: string | null; canal
     .replace(/\{bot\}/g, limpa(vars.bot))
     .replace(/\{canal\}/g, limpa(vars.canal))
     .replace(/\{modelo\}/g, limpa(vars.modelo))
+    .replace(/\{conta\}/g, limpa(vars.conta))
     .replace(/[^A-Za-z0-9_]/g, "")
     .replace(/_+/g, "_")
     .replace(/^_+|_+$/g, "")
@@ -131,11 +136,20 @@ function eventId(i: ConversaoInput) {
       return `start_${i.botId}_${i.telegramUserId}_${i.clickId || "org"}`;
     case "entrou_grupo":
       return `join_${i.channelId}_${i.telegramUserId}`;
+    case "x1_conversa":
+      return `x1_${i.x1?.accountId}_${i.clickId}`;
   }
 }
 
-function templateDe(p: { evStart: string; evEntrou: string; evPix: string; evCompra: string }, tipo: Conversao) {
-  return tipo === "start" ? p.evStart : tipo === "entrou_grupo" ? p.evEntrou : tipo === "pix_gerado" ? p.evPix : p.evCompra;
+function templateDe(p: { evStart: string; evEntrou: string; evX1: string; evPix: string; evCompra: string }, tipo: Conversao) {
+  const tpl: Record<Conversao, string> = {
+    start: p.evStart,
+    entrou_grupo: p.evEntrou,
+    x1_conversa: p.evX1,
+    pix_gerado: p.evPix,
+    compra: p.evCompra,
+  };
+  return tpl[tipo];
 }
 
 async function gravarLog(data: Parameters<typeof prisma.trackingLog.create>[0]["data"]) {
@@ -185,12 +199,13 @@ export async function dispararConversao(input: ConversaoInput) {
 
     const eventTime = Math.floor((input.eventTime ?? new Date()).getTime() / 1000);
     const evId = eventId(input);
-    const fn = normNome(lead?.firstName);
-    const ln = normNome(lead?.lastName);
+    const fn = normNome(input.x1?.firstName ?? lead?.firstName);
+    const ln = normNome(input.x1?.lastName ?? lead?.lastName);
     const fbc = click?.fbc || (click?.fbclid ? fbcFromFbclid(click.fbclid, click.createdAt.getTime()) : null);
 
     const userData: Record<string, unknown> = {
-      external_id: [sha(input.telegramUserId)],
+      // conversa de x1 registrada pelo código não tem o id do Telegram
+      ...(/^\d+$/.test(input.telegramUserId) ? { external_id: [sha(input.telegramUserId)] } : {}),
       country: [sha("br")],
       ...(fn ? { fn: [sha(fn)] } : {}),
       ...(ln ? { ln: [sha(ln)] } : {}),
@@ -206,6 +221,7 @@ export async function dispararConversao(input: ConversaoInput) {
       ...(bot.username ? { bot_username: bot.username } : {}),
       ...(bot.modelo?.nome ? { modelo: bot.modelo.nome } : {}),
       ...(channel?.title ? { canal: channel.title } : {}),
+      ...(input.x1 ? { atendimento: "x1", conta: input.x1.conta } : {}),
       ...(planName ? { content_name: planName } : {}),
       ...(input.orderId ? { order_id: input.orderId } : {}),
       ...(valor != null ? { value: valor, currency: "BRL" } : {}),
@@ -226,6 +242,7 @@ export async function dispararConversao(input: ConversaoInput) {
           bot: bot.name,
           canal: channel?.title,
           modelo: bot.modelo?.nome,
+          conta: input.x1?.conta,
         });
         const evento = {
           event_name: eventName,
@@ -281,6 +298,7 @@ export async function dispararConversao(input: ConversaoInput) {
                 bot: { id: input.botId, name: bot.name, username: bot.username },
                 modelo: bot.modelo?.nome ?? null,
                 canal: channel?.title ?? null,
+                x1_conta: input.x1?.conta ?? null,
                 order_id: input.orderId ?? null,
                 value: valor,
                 currency: valor != null ? "BRL" : null,

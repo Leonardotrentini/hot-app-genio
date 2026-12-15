@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-15: rastreamento do x1 (conversa privada)
+- **O que mudou:** em Marketing → Rastreamento dá para cadastrar contas de x1 e criar links `/go` que abrem o privado com a mensagem pronta e o código do clique. Com o bot conectado à conta (Telegram Business), a conversa iniciada é detectada sozinha e vai para o pixel (`Contact`, editável). Sem conexão, registra-se pelo código. PIX e venda do x1 são marcados no painel e saem como PIX gerado e compra. Principais arquivos: `src/lib/x1.ts`, `src/components/x1-section.tsx`, `src/app/api/tracking/x1`.
+- **Por quê:** rodar anúncio para x1 além das prévias. Conversa sem código aparece no painel, mas não vai para o pixel, porque não dá para separar lead novo de contato antigo. O texto das conversas não é gravado.
+- **Também corrigido:** link rastreado repassado a outra pessoa não herda mais o clique de quem o abriu primeiro.
+- **Testes:** `npm test` e `npx tsc --noEmit` sem erros; seção do x1 vista no navegador com dados fictícios. Não testado com uma conta real do Telegram nem com o Meta.
+- **Pendente:** testar com uma conta real. Migração `prisma/manual-migrations/2026-12-15_x1` já aplicada em produção em 2026-12-15. Sem variável nova.
+
 ## 2026-12-13: trocar o canal de um post agendado
 - **O que mudou:** em Canais, o painel "Editar post agendado" ganhou o campo Canal (`src/app/(dashboard)/channels/page.tsx`); o `PATCH /api/channel-posts` aceita `channelId`.
 - **Por quê:** antes era preciso apagar o post e criar outro para mudar o destino. Ao ir para um canal de outro bot, o post passa a sair por esse bot. Mídia da biblioteca só pode ir para canais do mesmo bot (limite do Telegram). Os links do texto não mudam.

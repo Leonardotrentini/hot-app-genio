@@ -37,6 +37,13 @@ export function fakePrisma() {
     funnel: model(),
     automation: model(),
     event: model(),
+    smartLink: model(),
+    trackingClick: model(),
+    trackingPixel: model(),
+    trackingLog: model(),
+    x1Account: model(),
+    x1Conversa: model(),
+    x1Venda: model(),
     $transaction: vi.fn(async (ops: unknown[]) => Promise.all(ops)),
   };
 }

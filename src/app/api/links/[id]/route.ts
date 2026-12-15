@@ -9,6 +9,7 @@ const schema = z.object({
   botId: z.string().nullable().optional(),
   botIdsJson: z.string().optional(),
   channelId: z.string().nullable().optional(),
+  x1AccountId: z.string().nullable().optional(),
   trackingPixelId: z.string().nullable().optional(),
   isActive: z.boolean().optional(),
 });

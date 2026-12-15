@@ -9,6 +9,7 @@ export const pixelSchema = z.object({
   ativo: z.boolean().optional(),
   evStart: z.string().min(1).max(60).optional(),
   evEntrou: z.string().min(1).max(60).optional(),
+  evX1: z.string().min(1).max(60).optional(),
   evPix: z.string().min(1).max(60).optional(),
   evCompra: z.string().min(1).max(60).optional(),
   webhookUrl: z.string().url().nullable().optional().or(z.literal("")),

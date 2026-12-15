@@ -122,11 +122,14 @@ export async function atribuicao(botId: string, telegramUserId: string) {
 /** /start: grava o evento e a origem do lead (primeiro toque em Lead.source). */
 export async function registrarStart(input: { botId: string; telegramUserId: string; text: string | null | undefined }) {
   const payload = parseStartPayload(input.text);
+  // "Gerenciar bot" na conversa do x1: é o dono da conta conectada, não um lead
+  if (/^bizChat\d+$/.test(payload || "")) return;
   // Clique rastreado do /go (c_<clique>): liga o clique ao usuário e usa o slug do link como origem
   const { clickIdFromPayload, vincularClique, dispararConversao } = await import("./tracking");
   const clickId = clickIdFromPayload(payload);
   const click = clickId ? await vincularClique(clickId, { telegramUserId: input.telegramUserId, botId: input.botId }) : null;
-  const origem = click ? click.slug || payload : payload;
+  // código de clique de outra pessoa (link repassado) não vira origem
+  const origem = clickId ? click?.slug ?? null : payload;
   const postId = postIdFromOrigem(origem);
   let channelId: string | null = null;
   try {

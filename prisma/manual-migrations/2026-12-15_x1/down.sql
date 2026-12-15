@@ -1,0 +1,5 @@
+DROP TABLE IF EXISTS "x1_vendas";
+DROP TABLE IF EXISTS "x1_conversas";
+DROP TABLE IF EXISTS "x1_accounts";
+ALTER TABLE "tracking_pixels" DROP COLUMN IF EXISTS "evX1";
+ALTER TABLE "SmartLink" DROP COLUMN IF EXISTS "x1AccountId";

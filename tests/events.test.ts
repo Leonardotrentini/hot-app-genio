@@ -48,6 +48,11 @@ describe("gravação", () => {
     spy.mockRestore();
   });
 
+  it("\"Gerenciar bot\" do x1 não conta como start", async () => {
+    await ev.registrarStart({ botId: "b", telegramUserId: "42", text: "/start bizChat123" });
+    expect(db.event.create).not.toHaveBeenCalled();
+  });
+
   it("start de post: grava origem, post e canal; origem vira Lead.source só no 1º toque", async () => {
     db.channelPost.findUnique.mockResolvedValue({ channelId: "C1" });
     await ev.registrarStart({ botId: "b", telegramUserId: "42", text: "/start p_P9" });

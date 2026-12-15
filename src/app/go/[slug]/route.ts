@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createTelegramClient } from "@/lib/telegram";
 import { clickPayload, fbcFromFbclid, novoClickId } from "@/lib/tracking";
+import { linkX1 } from "@/lib/x1";
 
 type Ctx = { params: Promise<{ slug: string }> };
 
@@ -12,6 +13,7 @@ const corta = (v: string | null | undefined, n = 500) => (v ? v.slice(0, n) : nu
  * e manda para:
  *  - bot:   t.me/<bot>?start=c_<clique>  → o /start liga o clique ao usuário
  *  - grupo: convite exclusivo "c_<clique>" (vale 24h) → a entrada no grupo liga o clique ao usuário
+ *  - x1:    t.me/<conta>?text=…c_<clique> → a 1ª mensagem liga o clique ao usuário
  * Parâmetros aceitos (a LP repassa com o script do painel): fbclid, fbp, fbc, utm_*, lp (URL da LP).
  */
 export async function GET(req: Request, ctx: Ctx) {
@@ -63,6 +65,13 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 
   await prisma.smartLink.update({ where: { id: link.id }, data: { clicks: { increment: 1 } } }).catch(() => undefined);
+
+  // Destino x1: conversa privada com a mensagem pronta
+  if (link.x1AccountId) {
+    const conta = await prisma.x1Account.findUnique({ where: { id: link.x1AccountId } });
+    if (!conta) return NextResponse.json({ error: "Conta de x1 indisponível" }, { status: 404 });
+    return NextResponse.redirect(linkX1(conta, clickId));
+  }
 
   // Destino grupo/canal: convite exclusivo por clique
   if (link.channelId) {

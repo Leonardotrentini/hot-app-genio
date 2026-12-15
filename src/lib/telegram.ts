@@ -29,6 +29,9 @@ export const ALLOWED_UPDATES = [
   "chat_member",
   "message_reaction_count",
   "my_chat_member",
+  // x1: bot conectado a uma conta pessoal (Telegram Business)
+  "business_connection",
+  "business_message",
 ] as const;
 
 /**

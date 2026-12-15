@@ -375,6 +375,13 @@ export async function handleBotUpdate(botId: string, update: any) {
 
   const tg = createTelegramClient(bot.tokenEnc);
 
+  // x1: mensagens da conta pessoal conectada ao bot (não passam pelo fluxo nem são gravadas)
+  if (update.business_connection || update.business_message) {
+    const { tratarUpdateX1 } = await import("./x1");
+    await tratarUpdateX1(botId, update, (id) => tg.api.getBusinessConnection(id));
+    return;
+  }
+
   // auto-link channel when added as admin
   async function linkChannelFromChat(c: { id: number | string; title?: string; type: string }) {
     if (!["channel", "supergroup", "group"].includes(c.type)) return null;
@@ -709,10 +716,12 @@ export async function handleBotUpdate(botId: string, update: any) {
           // convite exclusivo de um clique do /go (nome "c_<clique>") → liga o clique a quem entrou
           const { clickIdFromPayload, vincularClique, dispararConversao } = await import("./tracking");
           const inviteName = (m as { invite_link?: { name?: string } }).invite_link?.name;
-          const clickId = clickIdFromPayload(inviteName);
-          if (clickId && dentro(status)) {
-            await vincularClique(clickId, { telegramUserId: userId, botId, channelId: channel.id });
-          }
+          const codigo = clickIdFromPayload(inviteName);
+          const click =
+            codigo && dentro(status)
+              ? await vincularClique(codigo, { telegramUserId: userId, botId, channelId: channel.id })
+              : null;
+          const clickId = click?.id ?? null;
           await registrarEvento({
             tipo: dentro(status) ? "canal_entrou" : "canal_saiu",
             botId,

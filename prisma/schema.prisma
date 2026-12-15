@@ -496,6 +496,8 @@ model SmartLink {
   botIdsJson   String   @default("[]")
   /// Destino grupo/canal (em vez de bot): cada clique ganha um convite próprio para atribuir a entrada
   channelId    String?
+  /// Destino x1: conversa privada com uma conta pessoal (X1Account)
+  x1AccountId  String?
   /// Pixel da operação (além dos pixels da modelo do bot)
   trackingPixelId String?
   protectOrigin Boolean @default(false)
@@ -600,6 +602,8 @@ model TrackingPixel {
   ativo         Boolean  @default(true)
   evStart       String   @default("Start_{bot}")
   evEntrou      String   @default("EntrouGrupo")
+  /// Conversa iniciada no x1 (aceita {conta})
+  evX1          String   @default("Contact")
   evPix         String   @default("InitiateCheckout")
   evCompra      String   @default("Purchase")
   /// Webhook extra (POST JSON) com cada conversão
@@ -644,7 +648,7 @@ model TrackingLog {
   id             String   @id @default(cuid())
   pixelRowId     String?
   destino        String // capi | webhook
-  evento         String // start | entrou_grupo | pix_gerado | compra
+  evento         String // start | entrou_grupo | x1_conversa | pix_gerado | compra
   eventName      String
   eventId        String
   botId          String?
@@ -659,4 +663,58 @@ model TrackingLog {
   @@index([createdAt])
   @@index([pixelRowId, createdAt])
   @@map("tracking_logs")
+}
+
+/// Conta pessoal do Telegram que atende no x1. O bot é conectado a ela (Telegram Business) só para ver quem chamou.
+model X1Account {
+  id                   String       @id @default(cuid())
+  nome                 String
+  /// @ da conta, sem o arroba e em minúsculas
+  username             String
+  botId                String
+  /// Texto que já vai escrito na conversa; o código do clique é acrescentado no fim
+  mensagem             String       @default("Oi! Vim pelo anúncio")
+  telegramUserId       String?
+  businessConnectionId String?      @unique
+  conectadoEm          DateTime?
+  conversas            X1Conversa[]
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  @@unique([botId, username])
+  @@map("x1_accounts")
+}
+
+/// Quem chamou no x1. Não guarda o texto das mensagens.
+model X1Conversa {
+  id             String    @id @default(cuid())
+  accountId      String
+  account        X1Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// id do Telegram, ou "cod:<clique>" quando registrada à mão pelo código
+  telegramUserId String
+  username       String?
+  firstName      String?
+  lastName       String?
+  clickId        String?
+  vendas         X1Venda[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([accountId, telegramUserId])
+  @@index([createdAt])
+  @@map("x1_conversas")
+}
+
+/// PIX enviado / venda fechada no x1, marcados à mão no painel.
+model X1Venda {
+  id         String     @id @default(cuid())
+  conversaId String
+  conversa   X1Conversa @relation(fields: [conversaId], references: [id], onDelete: Cascade)
+  valorCents Int
+  status     String     @default("pix") // pix | pago
+  paidAt     DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([conversaId])
+  @@map("x1_vendas")
 }

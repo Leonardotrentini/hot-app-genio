@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, CardHeader, Input, Label, PageHeader, Select } from "@/components/ui";
 import { confirmar } from "@/components/feedback";
+import { X1Section, type DadosX1 } from "@/components/x1-section";
 
 type Modelo = { id: string; nome: string };
 type Bot = { id: string; name: string; username: string | null };
@@ -16,6 +17,7 @@ type Pixel = {
   ativo: boolean;
   evStart: string;
   evEntrou: string;
+  evX1: string;
   evPix: string;
   evCompra: string;
   webhookUrl: string | null;
@@ -27,6 +29,7 @@ type LinkItem = {
   slug: string;
   botId: string | null;
   channelId: string | null;
+  x1AccountId: string | null;
   trackingPixelId: string | null;
   clicks: number;
 };
@@ -52,6 +55,7 @@ const PIXEL_VAZIO = {
   modeloId: "",
   evStart: "Start_{bot}",
   evEntrou: "EntrouGrupo",
+  evX1: "Contact",
   evPix: "InitiateCheckout",
   evCompra: "Purchase",
   webhookUrl: "",
@@ -60,6 +64,7 @@ const PIXEL_VAZIO = {
 const EVENTOS: Record<string, string> = {
   start: "Start no bot",
   entrou_grupo: "Entrou no grupo",
+  x1_conversa: "Chamou no x1",
   pix_gerado: "PIX gerado",
   compra: "Compra",
   teste: "Teste",
@@ -90,22 +95,24 @@ export default function TrackingPage() {
   const [pixels, setPixels] = useState<Pixel[]>([]);
   const [links, setLinks] = useState<LinkItem[]>([]);
   const [logs, setLogs] = useState<Logs | null>(null);
+  const [x1, setX1] = useState<DadosX1>({ contas: [], conversas: [], conversas7d: 0 });
   const [pf, setPf] = useState(PIXEL_VAZIO);
   const [editId, setEditId] = useState<string | null>(null);
-  const [lf, setLf] = useState({ name: "", slug: "", destino: "bot", botId: "", channelId: "", trackingPixelId: "" });
+  const [lf, setLf] = useState({ name: "", slug: "", destino: "bot", botId: "", channelId: "", x1AccountId: "", trackingPixelId: "" });
   const [msg, setMsg] = useState("");
   const [testando, setTestando] = useState<string | null>(null);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
 
   async function load() {
     const j = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : []));
-    const [m, b, c, p, l, g] = await Promise.all([
+    const [m, b, c, p, l, g, x] = await Promise.all([
       j("/api/modelos"),
       j("/api/bots"),
       j("/api/channels"),
       j("/api/tracking/pixels"),
       j("/api/links"),
       fetch("/api/tracking/logs").then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/tracking/x1").then((r) => (r.ok ? r.json() : null)),
     ]);
     setModelos(Array.isArray(m) ? m : m.modelos || []);
     setBots(b);
@@ -113,6 +120,7 @@ export default function TrackingPage() {
     setPixels(p);
     setLinks(l);
     setLogs(g);
+    if (x) setX1(x);
   }
 
   useEffect(() => {
@@ -155,6 +163,7 @@ export default function TrackingPage() {
       modeloId: p.modeloId || "",
       evStart: p.evStart,
       evEntrou: p.evEntrou,
+      evX1: p.evX1,
       evPix: p.evPix,
       evCompra: p.evCompra,
       webhookUrl: p.webhookUrl || "",
@@ -194,6 +203,7 @@ export default function TrackingPage() {
       botId: lf.destino === "bot" ? lf.botId || null : null,
       botIdsJson: JSON.stringify(lf.destino === "bot" && lf.botId ? [lf.botId] : []),
       channelId: lf.destino === "grupo" ? lf.channelId || null : null,
+      x1AccountId: lf.destino === "x1" ? lf.x1AccountId || null : null,
       trackingPixelId: lf.trackingPixelId || null,
       source: "facebook",
     };
@@ -201,7 +211,7 @@ export default function TrackingPage() {
     const data = await res.json();
     if (!res.ok) return setMsg(data.error || "Erro ao criar link");
     setMsg(`Link criado: ${origin}/go/${slug}`);
-    setLf({ name: "", slug: "", destino: lf.destino, botId: lf.botId, channelId: lf.channelId, trackingPixelId: lf.trackingPixelId });
+    setLf({ ...lf, name: "", slug: "" });
     load();
   }
 
@@ -225,18 +235,18 @@ export default function TrackingPage() {
       <PageHeader
         eyebrow="Marketing"
         title="Rastreamento"
-        subtitle="Pixel + API de Conversões do Meta por modelo e por operação. Dispara pelo servidor: start no bot, entrada no grupo, PIX gerado e compra."
+        subtitle="Pixel + API de Conversões do Meta por modelo e por operação. Dispara pelo servidor: start no bot, entrada no grupo, conversa no x1, PIX gerado e compra."
       />
 
       {msg ? <Card className="text-sm text-accent">{msg}</Card> : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Card>
           <div className="text-xs text-fg-3">Cliques rastreados (7d)</div>
           <div className="mt-1 text-lg font-semibold text-white">{logs?.cliques ?? 0}</div>
           <div className="text-xs text-fg-3">{logs?.cliquesLigados ?? 0} ligados a um usuário do Telegram</div>
         </Card>
-        {(["start", "entrou_grupo", "pix_gerado", "compra"] as const).map((ev) => {
+        {(["start", "entrou_grupo", "x1_conversa", "pix_gerado", "compra"] as const).map((ev) => {
           const r = resumo(ev);
           return (
             <Card key={ev}>
@@ -294,6 +304,10 @@ export default function TrackingPage() {
                 <Input value={pf.evEntrou} onChange={(e) => setPf({ ...pf, evEntrou: e.target.value })} />
               </div>
               <div>
+                <Label>Evento: chamou no x1</Label>
+                <Input value={pf.evX1} onChange={(e) => setPf({ ...pf, evX1: e.target.value })} />
+              </div>
+              <div>
                 <Label>Evento: PIX gerado</Label>
                 <Input value={pf.evPix} onChange={(e) => setPf({ ...pf, evPix: e.target.value })} />
               </div>
@@ -303,7 +317,7 @@ export default function TrackingPage() {
               </div>
             </div>
             <p className="text-xs text-fg-3">
-              Variáveis: <code>{"{bot}"}</code> nome do bot, <code>{"{canal}"}</code> nome do grupo, <code>{"{modelo}"}</code>. Ex.: <code>Start_{"{bot}"}</code> vira{" "}
+              Variáveis: <code>{"{bot}"}</code> nome do bot, <code>{"{canal}"}</code> nome do grupo, <code>{"{conta}"}</code> conta do x1, <code>{"{modelo}"}</code>. Ex.: <code>Start_{"{bot}"}</code> vira{" "}
               <code>Start_Thayna_VIP</code>. Todo evento também leva <code>bot_name</code>, <code>canal</code>, <code>modelo</code>, <code>operacao</code> e UTMs no
               custom_data, para montar conversões personalizadas.
             </p>
@@ -334,7 +348,7 @@ export default function TrackingPage() {
                     {p.testEventCode ? ` · teste ${p.testEventCode}` : ""}
                   </div>
                   <div className="mt-1 text-xs text-fg-3">
-                    {p.evStart} · {p.evEntrou} · {p.evPix} · {p.evCompra}
+                    {p.evStart} · {p.evEntrou} · {p.evX1} · {p.evPix} · {p.evCompra}
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -354,7 +368,7 @@ export default function TrackingPage() {
         <Card>
           <CardHeader
             title="Novo link rastreado (operação)"
-            description="Use este link no botão da LP ou na bio do perfil. Cada clique grava fbclid/fbp/IP/UTMs e é ligado ao usuário quando ele dá /start ou entra no grupo."
+            description="Use este link no botão da LP ou na bio do perfil. Cada clique grava fbclid/fbp/IP/UTMs e é ligado ao usuário quando ele dá /start, entra no grupo ou chama no x1."
           />
           <form onSubmit={criarLink} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
@@ -373,6 +387,7 @@ export default function TrackingPage() {
                 <Select value={lf.destino} onChange={(e) => setLf({ ...lf, destino: e.target.value })}>
                   <option value="bot">Bot (start)</option>
                   <option value="grupo">Grupo / canal (convite por clique)</option>
+                  <option value="x1">x1 (conversa privada)</option>
                 </Select>
               </div>
               {lf.destino === "bot" ? (
@@ -382,6 +397,16 @@ export default function TrackingPage() {
                     <option value="">Escolha…</option>
                     {bots.map((b) => (
                       <option key={b.id} value={b.id}>{b.name} {b.username ? `@${b.username}` : ""}</option>
+                    ))}
+                  </Select>
+                </div>
+              ) : lf.destino === "x1" ? (
+                <div>
+                  <Label>Conta de x1</Label>
+                  <Select value={lf.x1AccountId} onChange={(e) => setLf({ ...lf, x1AccountId: e.target.value })} required>
+                    <option value="">{x1.contas.length ? "Escolha…" : "Cadastre a conta abaixo"}</option>
+                    {x1.contas.map((a) => (
+                      <option key={a.id} value={a.id}>{a.nome} (@{a.username})</option>
                     ))}
                   </Select>
                 </div>
@@ -418,7 +443,7 @@ export default function TrackingPage() {
                   <div className="font-medium text-white">{l.name}</div>
                   <div className="truncate text-sm text-accent">{origin}/go/{l.slug}</div>
                   <div className="text-xs text-fg-3">
-                    {l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
+                    {l.x1AccountId ? "→ x1" : l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
                     {l.trackingPixelId ? ` · pixel ${nomePixel[l.trackingPixelId] ?? "?"}` : ""}
                   </div>
                 </div>
@@ -433,6 +458,8 @@ export default function TrackingPage() {
           ))}
         </div>
       </div>
+
+      <X1Section dados={x1} bots={bots} recarregar={load} />
 
       <Card>
         <CardHeader

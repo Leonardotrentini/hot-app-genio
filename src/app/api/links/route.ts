@@ -16,6 +16,7 @@ const schema = z.object({
   protectOrigin: z.boolean().optional(),
   blockDesktop: z.boolean().optional(),
   channelId: z.string().optional().nullable(),
+  x1AccountId: z.string().nullable().optional(),
   trackingPixelId: z.string().optional().nullable(),
 });
 
