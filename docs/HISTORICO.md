@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-15: MCP edita post agendado
+- **O que mudou:** nova ferramenta `editar_post_canal` no MCP: altera texto, horário e/ou canal de um post que ainda não saiu. `listar_posts_canal` agora devolve o `channelId` e o texto inteiro dos agendados e rascunhos. Arquivo principal: `src/lib/mcp/tools.ts`.
+- **Por quê:** pelo MCP só dava para cancelar e agendar de novo. A ferramenta usa a mesma rota do painel, com as mesmas regras. O texto vinha cortado em 200 caracteres, e editar a partir dele perderia o final.
+- **Testes:** `npm test` (incluindo `tests/mcp-editar-post.test.ts`) e `npx tsc --noEmit` sem erros. Não testado com um post real.
+- **Pendente:** testar em produção; quem já usa o MCP pode precisar reconectar para ver a ferramenta. Sem migração nem variável nova.
+
 ## 2026-12-15: uma chave do MCP por pessoa
 - **O que mudou:** o MCP aceita, além da `MCP_API_KEY`, chaves individuais em `MCP_API_KEYS` (`nome:chave`, separadas por vírgula), todas com acesso total. Os logs da Vercel mostram quem usou cada ferramenta, sem os argumentos. Principais arquivos: `src/lib/mcp/auth.ts`, `src/app/api/mcp/route.ts`; passo a passo no `README.md`.
 - **Por quê:** dar acesso a outra pessoa e poder tirá-lo sem trocar a chave de todo mundo.

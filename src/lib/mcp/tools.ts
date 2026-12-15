@@ -296,7 +296,8 @@ export const tools: McpTool[] = [
   tool({
     name: "listar_posts_canal",
     description:
-      "Fila de posts de canal (agendados, enviados, com falha, cancelados). Filtre por canal e status (ex.: scheduled para ver o que ainda vai sair).",
+      "Fila de posts de canal (agendados, enviados, com falha, cancelados). Filtre por canal e status (ex.: scheduled para ver o que ainda vai sair). " +
+      "O texto vem inteiro nos agendados e rascunhos; nos demais, só os primeiros 200 caracteres.",
     input: z.object({
       channelId: z.string().optional(),
       status: z.enum(["scheduled", "processing", "sent", "failed", "cancelled", "draft"]).optional(),
@@ -314,12 +315,14 @@ export const tools: McpTool[] = [
       ).map((p) => ({
           id: p.id,
           canal: p.channel?.title,
+          channelId: p.channelId,
           status: p.status,
           agendadoPara: p.scheduledAt,
           enviadoEm: p.sentAt,
           midia: p.mediaType,
           midiasDaBiblioteca: (JSON.parse(p.mediaIdsJson || "[]") as string[]).length,
-          texto: String(p.message || "").slice(0, 200),
+          // inteiro no que ainda dá para editar: reescrever a partir de um texto cortado perderia o final
+          texto: p.status === "scheduled" || p.status === "draft" ? p.message : String(p.message || "").slice(0, 200),
           erro: p.error || null,
         })),
   }),
@@ -1176,6 +1179,41 @@ export const tools: McpTool[] = [
     }),
     annotations: { openWorldHint: true },
     run: (input) => scheduleFolderBatch(input),
+  }),
+
+  tool({
+    name: "editar_post_canal",
+    description:
+      "Altera um post de canal que ainda não saiu (agendado ou rascunho): texto, horário e/ou canal. Só muda o que for informado; " +
+      "a mídia continua a mesma (para trocá-la, cancelar_post e agendar_post_canal). O texto informado substitui o texto inteiro: " +
+      "parta do texto atual de listar_posts_canal. Ao ir para um canal de outro bot, o post passa a sair por esse bot e os links do " +
+      "texto não mudam; mídia da biblioteca só vai para canal do mesmo bot. Devolve como o post ficou.",
+    input: z
+      .object({
+        postId: id.describe("id do post (de listar_posts_canal)"),
+        texto: z.string().max(4096).optional().describe("Texto completo novo, em HTML do Telegram"),
+        agendarPara: z.string().min(1).optional().describe("ISO 8601, ex.: 2026-12-12T20:00:00-03:00 (sem fuso = Brasília)"),
+        channelId: id.optional().describe("id do canal de destino (de listar_canais)"),
+      })
+      .refine((v) => v.texto !== undefined || v.agendarPara !== undefined || v.channelId !== undefined, {
+        message: "Informe texto, agendarPara ou channelId",
+      }),
+    annotations: { destructiveHint: false, idempotentHint: true, title: "Editar post agendado" },
+    run: async ({ postId, texto, agendarPara, channelId }) => {
+      const r = (await call(channelPostsRoute.PATCH as Handler, {
+        method: "PATCH",
+        body: { id: postId, message: texto, scheduledAt: agendarPara, channelId },
+      })) as { avisos?: string[] };
+      const p = await prisma.channelPost.findUnique({
+        where: { id: postId },
+        include: { channel: { select: { title: true } }, bot: { select: { name: true } } },
+      });
+      return {
+        ok: true,
+        post: p && { id: p.id, canal: p.channel.title, bot: p.bot.name, status: p.status, agendadoPara: p.scheduledAt, texto: p.message },
+        ...(r.avisos?.length ? { avisos: r.avisos } : {}),
+      };
+    },
   }),
 
   tool({
