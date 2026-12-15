@@ -1,10 +1,11 @@
 /**
  * Endpoint MCP do HOT Ops (Streamable HTTP, sem estado).
- * Autenticação: header "Authorization: Bearer <MCP_API_KEY>" ou ?key=<MCP_API_KEY>
+ * Autenticação: header "Authorization: Bearer <chave>" ou ?key=<chave>
  * (o segundo é para clientes que só aceitam URL, como conectores personalizados).
+ * Vale a MCP_API_KEY ou uma das chaves por pessoa em MCP_API_KEYS (ver src/lib/mcp/auth.ts).
  */
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
+import { mcpCaller } from "@/lib/mcp/auth";
 import { createMcpServer } from "@/lib/mcp/protocol";
 import { tools } from "@/lib/mcp/tools";
 
@@ -38,19 +39,6 @@ const server = createMcpServer({
   tools,
 });
 
-function authorized(req: Request) {
-  const expected = process.env.MCP_API_KEY || "";
-  if (expected.length < 24) return false;
-  const header = req.headers.get("authorization") || "";
-  const given =
-    (header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "") ||
-    new URL(req.url).searchParams.get("key") ||
-    "";
-  const a = Buffer.from(given);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 const unauthorized = () =>
   NextResponse.json(
     { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Não autorizado" } },
@@ -58,7 +46,8 @@ const unauthorized = () =>
   );
 
 export async function POST(req: Request) {
-  if (!authorized(req)) return unauthorized();
+  const caller = mcpCaller(req);
+  if (!caller) return unauthorized();
 
   let body: unknown;
   try {
@@ -72,6 +61,12 @@ export async function POST(req: Request) {
 
   const batch = Array.isArray(body);
   const messages = (batch ? body : [body]) as Parameters<typeof server.handle>[0][];
+  // Quem usou qual ferramenta (sem argumentos: podem ter dados de clientes)
+  for (const m of messages) {
+    if (m?.method === "tools/call") {
+      console.info("[mcp]", JSON.stringify({ quem: caller, ferramenta: m.params?.name }));
+    }
+  }
   const responses = (await Promise.all(messages.map((m) => server.handle(m)))).filter(
     (r) => r !== null,
   );
@@ -83,11 +78,11 @@ export async function POST(req: Request) {
 
 // Sem stream SSE do servidor (modo sem estado)
 export async function GET(req: Request) {
-  if (!authorized(req)) return unauthorized();
+  if (!mcpCaller(req)) return unauthorized();
   return new Response(null, { status: 405, headers: { Allow: "POST" } });
 }
 
 export async function DELETE(req: Request) {
-  if (!authorized(req)) return unauthorized();
+  if (!mcpCaller(req)) return unauthorized();
   return new Response(null, { status: 405, headers: { Allow: "POST" } });
 }

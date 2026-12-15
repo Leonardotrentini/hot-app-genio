@@ -38,6 +38,18 @@ Use ngrok/cloudflared, defina `APP_URL` e registre webhook no bot.
 Em **Pagamentos**: desative MOCK e salve Public/Secret Key.  
 Webhook: `POST /api/webhooks/amplopay`
 
+## MCP (usar o HOT Ops pelo Claude)
+
+Cada pessoa usa a própria chave, sempre com **acesso total** (preços, posts, fluxos, membros).
+
+1. Gere uma chave: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+2. Na Vercel, acrescente `nome:chave` em `MCP_API_KEYS` (separe pessoas com vírgula) e publique de novo.
+3. Envie a chave por um canal seguro. No PC da pessoa:
+   `claude mcp add -s user --transport http hot-ops https://SEU-DOMINIO/api/mcp --header "Authorization: Bearer CHAVE"`
+
+Para tirar o acesso, apague o par da pessoa e publique de novo. A `MCP_API_KEY` continua valendo como
+chave principal. Os logs da Vercel mostram quem usou cada ferramenta (linhas `[mcp]`).
+
 ## Telas
 
 Dashboard · Estatísticas · Transações · Conversas · Bots · Canais · Planos · Funil · Membros · Disparos · Segmentos · Links · Pagamentos · Lojinha · Códigos

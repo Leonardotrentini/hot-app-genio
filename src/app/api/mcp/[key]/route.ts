@@ -1,5 +1,5 @@
 /**
- * Mesma coisa que /api/mcp, mas com a chave no caminho: /api/mcp/<MCP_API_KEY>.
+ * Mesma coisa que /api/mcp, mas com a chave no caminho: /api/mcp/<chave>.
  * Para conectores (ex.: claude.ai) que só aceitam uma URL e podem descartar a query string.
  */
 import * as base from "../route";

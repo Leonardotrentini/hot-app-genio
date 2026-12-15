@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-15: uma chave do MCP por pessoa
+- **O que mudou:** o MCP aceita, além da `MCP_API_KEY`, chaves individuais em `MCP_API_KEYS` (`nome:chave`, separadas por vírgula), todas com acesso total. Os logs da Vercel mostram quem usou cada ferramenta, sem os argumentos. Principais arquivos: `src/lib/mcp/auth.ts`, `src/app/api/mcp/route.ts`; passo a passo no `README.md`.
+- **Por quê:** dar acesso a outra pessoa e poder tirá-lo sem trocar a chave de todo mundo.
+- **Testes:** `npm test` (incluindo `tests/mcp-auth.test.ts`) e `npx tsc --noEmit` sem erros. Não testado em produção.
+- **Pendente:** conferir o acesso da outra pessoa em produção. `MCP_API_KEYS` já cadastrada na Vercel em 2026-12-15. Sem migração.
+
 ## 2026-12-15: rastreamento do x1 (conversa privada)
 - **O que mudou:** em Marketing → Rastreamento dá para cadastrar contas de x1 e criar links `/go` que abrem o privado com a mensagem pronta e o código do clique. Com o bot conectado à conta (Telegram Business), a conversa iniciada é detectada sozinha e vai para o pixel (`Contact`, editável). Sem conexão, registra-se pelo código. PIX e venda do x1 são marcados no painel e saem como PIX gerado e compra. Principais arquivos: `src/lib/x1.ts`, `src/components/x1-section.tsx`, `src/app/api/tracking/x1`.
 - **Por quê:** rodar anúncio para x1 além das prévias. Conversa sem código aparece no painel, mas não vai para o pixel, porque não dá para separar lead novo de contato antigo. O texto das conversas não é gravado.
