@@ -92,7 +92,12 @@ function PostMediaPreview({ p }: { p: PostRow }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const midias = p.midias || [];
-  const urlItem = !midias.length && p.mediaUrl ? p.mediaUrl : null;
+  const urlItem = !midias.length && p.mediaUrl && /^https?:\/\//i.test(p.mediaUrl) ? p.mediaUrl : null;
+  // post reprogramado pelo MCP: a mídia foi recuperada do canal e só existe no Telegram (file_id, sem prévia)
+  const doTelegram = !midias.length && Boolean(p.mediaUrl) && !urlItem;
+  if (doTelegram) {
+    return <p className="mt-2 text-xs text-fg-3">🎞 Mídia recuperada do canal (sai igual ao post original; sem prévia aqui)</p>;
+  }
   if (!midias.length && !urlItem) return null;
 
   async function onError(id: string) {
@@ -136,6 +141,8 @@ function PostMediaPreview({ p }: { p: PostRow }) {
               return (
                 <video key={m.id} src={src} controls preload="metadata" className="max-h-72 max-w-full rounded-lg border border-white/10" onError={() => onError(m.id)} />
               );
+            if (m.tipo === "none")
+              return <p key={m.id} className="text-xs text-fg-3">Apagada da Biblioteca: sem prévia aqui (no canal o post continua com ela)</p>;
             return <p key={m.id} className="text-xs text-fg-3">Documento — sem prévia</p>;
           })}
           {urlItem ? (

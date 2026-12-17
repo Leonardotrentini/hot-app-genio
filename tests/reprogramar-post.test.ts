@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakePrisma } from "./helpers";
+
+const db = fakePrisma();
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
+const { reschedulePost } = await import("@/lib/channel-posts");
+const { tools } = await import("@/lib/mcp/tools");
+const { createMcpServer } = await import("@/lib/mcp/protocol");
+
+const amanha = () => new Date(Date.now() + 86_400_000);
+
+const enviado = (o: Record<string, unknown> = {}) => ({
+  id: "p1", status: "sent", botId: "b1", channelId: "c1", message: "texto original", mediaType: "video", mediaUrl: null,
+  mediaIdsJson: '["m1"]', telegramMessageIdsJson: "[55]", sentAt: new Date("2026-12-15T12:00:00Z"),
+  bot: { tokenEnc: "x", vaultChatId: "-100cofre" }, channel: { chatId: "-100canal", title: "VIP" }, ...o,
+});
+
+function apiFalsa(fwd: object | Error = { message_id: 9, video: { file_id: "FILE_VIDEO" } }) {
+  return {
+    forwardMessage: vi.fn(async () => {
+      if (fwd instanceof Error) throw fwd;
+      return fwd as { message_id: number };
+    }),
+    deleteMessage: vi.fn(async () => true),
+  };
+}
+
+describe("reprogramar post já enviado", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.channelPost.findUnique.mockResolvedValue(enviado());
+    db.channelPost.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "novo", ...data }));
+    db.media.findMany.mockResolvedValue([{ id: "m1" }]);
+  });
+
+  it("mídia ainda na Biblioteca: novo post agendado igual, original intacto", async () => {
+    const quando = amanha();
+    const api = apiFalsa();
+    const r = await reschedulePost({ postId: "p1", quando }, { api });
+    expect(db.channelPost.create.mock.calls[0][0].data).toEqual({
+      botId: "b1", channelId: "c1", message: "texto original", mediaUrl: null, mediaType: "video",
+      mediaIdsJson: '["m1"]', status: "scheduled", scheduledAt: quando,
+    });
+    expect(r.novo).toMatchObject({ id: "novo", midia: "Biblioteca", canal: "VIP" });
+    expect(api.forwardMessage).not.toHaveBeenCalled();
+    expect(db.channelPost.update).not.toHaveBeenCalled();
+    expect(db.channelPost.delete).not.toHaveBeenCalled();
+  });
+
+  it("mídia apagada da Biblioteca: recupera do canal pelo cofre e apaga a cópia do cofre", async () => {
+    db.media.findMany.mockResolvedValue([]);
+    const api = apiFalsa();
+    const r = await reschedulePost({ postId: "p1", quando: amanha(), texto: "novo texto" }, { api });
+    expect(api.forwardMessage).toHaveBeenCalledWith("-100cofre", "-100canal", 55, { disable_notification: true });
+    expect(api.deleteMessage).toHaveBeenCalledWith("-100cofre", 9);
+    expect(db.channelPost.create.mock.calls[0][0].data).toMatchObject({
+      message: "novo texto", mediaUrl: "FILE_VIDEO", mediaType: "video", mediaIdsJson: "[]",
+    });
+    expect(r.novo.midia).toBe("recuperada do canal");
+  });
+
+  it("foto recuperada usa o maior tamanho", async () => {
+    db.media.findMany.mockResolvedValue([]);
+    const api = apiFalsa({ message_id: 9, photo: [{ file_id: "P" }, { file_id: "GRANDE" }] });
+    await reschedulePost({ postId: "p1", quando: amanha() }, { api });
+    expect(db.channelPost.create.mock.calls[0][0].data).toMatchObject({ mediaUrl: "GRANDE", mediaType: "photo" });
+  });
+
+  it("post apagado do canal: erro claro e nada é criado", async () => {
+    db.media.findMany.mockResolvedValue([]);
+    const api = apiFalsa(new Error("Bad Request: message to forward not found"));
+    await expect(reschedulePost({ postId: "p1", quando: amanha() }, { api })).rejects.toThrow(/não existe mais no canal/);
+    expect(db.channelPost.create).not.toHaveBeenCalled();
+  });
+
+  it("recusa: horário passado, post ainda agendado, álbum sem mídia e mídia para canal de outro bot", async () => {
+    const api = apiFalsa();
+    await expect(reschedulePost({ postId: "p1", quando: new Date(Date.now() - 3_600_000) }, { api })).rejects.toThrow(/já passou/);
+
+    db.channelPost.findUnique.mockResolvedValue(enviado({ status: "scheduled" }));
+    await expect(reschedulePost({ postId: "p1", quando: amanha() }, { api })).rejects.toThrow(/editar_post_canal/);
+
+    db.channelPost.findUnique.mockResolvedValue(enviado({ mediaType: "album", mediaIdsJson: '["m1","m2"]', telegramMessageIdsJson: "[1,2]" }));
+    db.media.findMany.mockResolvedValue([]);
+    await expect(reschedulePost({ postId: "p1", quando: amanha() }, { api })).rejects.toThrow(/Álbum/);
+
+    db.channelPost.findUnique.mockResolvedValue(enviado());
+    db.media.findMany.mockResolvedValue([{ id: "m1" }]);
+    db.channel.findUnique.mockResolvedValue({ id: "c9", botId: "b2", chatId: "-100outro", title: "Outro" });
+    await expect(reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { api })).rejects.toThrow(/outro bot/);
+    expect(db.channelPost.create).not.toHaveBeenCalled();
+  });
+
+  it("post só de texto vai para outro canal (inclusive de outro bot)", async () => {
+    db.channelPost.findUnique.mockResolvedValue(enviado({ mediaType: "none", mediaIdsJson: "[]" }));
+    db.channel.findUnique.mockResolvedValue({ id: "c9", botId: "b2", chatId: "-100outro", title: "Outro" });
+    const r = await reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { api: apiFalsa() });
+    expect(db.channelPost.create.mock.calls[0][0].data).toMatchObject({ botId: "b2", channelId: "c9", mediaType: "none" });
+    expect(r.novo.canal).toBe("Outro");
+  });
+
+  it("MCP: reprogramar_post aparece com os campos e interpreta horário de Brasília", async () => {
+    const server = createMcpServer({ name: "t", version: "0", tools });
+    const lista = (await server.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" })) as {
+      result: { tools: { name: string; inputSchema: { properties: object; required?: string[] } }[] };
+    };
+    const t = lista.result.tools.find((x) => x.name === "reprogramar_post");
+    expect(Object.keys(t!.inputSchema.properties)).toEqual(["postId", "agendarPara", "texto", "channelId"]);
+    expect(t!.inputSchema.required).toEqual(["postId", "agendarPara"]);
+
+    const ano = new Date().getFullYear() + 1;
+    const r = (await server.handle({
+      jsonrpc: "2.0", id: 2, method: "tools/call",
+      params: { name: "reprogramar_post", arguments: { postId: "p1", agendarPara: `${ano}-01-02T21:00` } },
+    })) as { result: { isError?: boolean } };
+    expect(r.result.isError).toBeFalsy();
+    expect(db.channelPost.create.mock.calls[0][0].data.scheduledAt).toEqual(new Date(`${ano}-01-03T00:00:00Z`));
+  });
+});

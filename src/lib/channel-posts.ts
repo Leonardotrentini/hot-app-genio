@@ -190,3 +190,150 @@ export async function deleteChannelPosts(ids: string[]): Promise<DeleteResult[]>
   }
   return out;
 }
+
+// ───────────────────────── Reprogramar post que já saiu ─────────────────────────
+
+type FwdFile = { file_id: string };
+type FwdMessage = {
+  message_id: number;
+  photo?: FwdFile[];
+  video?: FwdFile;
+  animation?: FwdFile;
+  document?: FwdFile;
+};
+/** Parte da API do Telegram usada para recuperar a mídia de uma mensagem do canal. */
+export type ForwardApi = {
+  forwardMessage(chatId: string, fromChatId: string, messageId: number, other?: object): Promise<FwdMessage>;
+  deleteMessage(chatId: string, messageId: number): Promise<unknown>;
+};
+
+function msgIdsOf(json: string | null | undefined) {
+  try {
+    return (JSON.parse(json || "[]") as unknown[]).filter((x): x is number => typeof x === "number");
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Pega o file_id da mídia de uma mensagem que já está no canal: encaminha para o canal-cofre do bot,
+ * lê o file_id e apaga a cópia do cofre. O file_id só vale para esse bot.
+ */
+async function midiaDoCanal(api: ForwardApi, vaultChatId: string, channelChatId: string, messageId: number) {
+  let fwd: FwdMessage;
+  try {
+    fwd = await api.forwardMessage(vaultChatId, channelChatId, messageId, { disable_notification: true });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/not found|MESSAGE_ID_INVALID/i.test(msg)) {
+      throw new Error("A mensagem original não existe mais no canal (foi apagada): não dá para recuperar a mídia");
+    }
+    if (/protected|can't be forwarded/i.test(msg)) {
+      throw new Error("O canal bloqueia encaminhar conteúdo: não dá para recuperar a mídia");
+    }
+    throw new Error(`Não consegui recuperar a mídia do canal: ${msg.slice(0, 160)}`);
+  }
+  await api.deleteMessage(vaultChatId, fwd.message_id).catch(() => undefined);
+  if (fwd.photo?.length) return { mediaType: "photo", fileId: fwd.photo[fwd.photo.length - 1].file_id };
+  if (fwd.video) return { mediaType: "video", fileId: fwd.video.file_id };
+  if (fwd.animation) return { mediaType: "video", fileId: fwd.animation.file_id };
+  if (fwd.document) return { mediaType: "document", fileId: fwd.document.file_id };
+  return null;
+}
+
+/**
+ * Cria um post agendado novo com o conteúdo de um post que já saiu (ou falhou/foi cancelado).
+ * O post original fica como está, no canal e no histórico (o Telegram não deixa mudar a data de uma mensagem).
+ * Mídia: a mesma da Biblioteca, se ainda existir; senão é recuperada da própria mensagem no canal.
+ */
+export async function reschedulePost(
+  input: { postId: string; quando: Date; texto?: string; channelId?: string },
+  opts: { api?: ForwardApi } = {},
+) {
+  if (Number.isNaN(input.quando.getTime())) throw new Error("Data/hora inválida");
+  if (input.quando.getTime() < Date.now() - 60_000) throw new Error("Esse horário já passou: escolha um horário futuro");
+
+  const post = await prisma.channelPost.findUnique({
+    where: { id: input.postId },
+    include: {
+      bot: { select: { tokenEnc: true, vaultChatId: true } },
+      channel: { select: { chatId: true, title: true } },
+    },
+  });
+  if (!post) throw new Error("Post não encontrado");
+  if (!["sent", "failed", "cancelled"].includes(post.status)) {
+    throw new Error("Esse post ainda não saiu: use editar_post_canal para mudar a data");
+  }
+
+  let destino = { id: post.channelId, botId: post.botId, title: post.channel.title };
+  if (input.channelId && input.channelId !== post.channelId) {
+    const canal = await prisma.channel.findUnique({
+      where: { id: input.channelId },
+      select: { id: true, botId: true, chatId: true, title: true },
+    });
+    if (!canal) throw new Error("Canal não encontrado");
+    if (canal.chatId.startsWith("pending:")) throw new Error("Esse canal ainda não foi vinculado: envie /vincular nele primeiro");
+    destino = { id: canal.id, botId: canal.botId, title: canal.title };
+  }
+  const outroBot = destino.botId !== post.botId;
+
+  const libraryIds = JSON.parse(post.mediaIdsJson || "[]") as string[];
+  const temMidia = libraryIds.length > 0 || post.mediaType !== "none";
+  let midia: { mediaIdsJson: string; mediaType: string; mediaUrl: string | null; origem: string } = {
+    mediaIdsJson: "[]",
+    mediaType: "none",
+    mediaUrl: null,
+    origem: "sem mídia",
+  };
+
+  if (temMidia) {
+    const naBiblioteca = libraryIds.length
+      ? await prisma.media.findMany({ where: { botId: post.botId, id: { in: libraryIds }, status: "ready" }, select: { id: true } })
+      : [];
+    const msgIds = msgIdsOf(post.telegramMessageIdsJson);
+    if (libraryIds.length && naBiblioteca.length === libraryIds.length) {
+      midia = { mediaIdsJson: post.mediaIdsJson, mediaType: post.mediaType, mediaUrl: null, origem: "Biblioteca" };
+    } else if (post.status === "sent" && msgIds.length === 1 && post.bot.vaultChatId) {
+      const api = opts.api ?? (createTelegramClient(post.bot.tokenEnc).api as unknown as ForwardApi);
+      const rec = await midiaDoCanal(api, post.bot.vaultChatId, post.channel.chatId, msgIds[0]);
+      if (rec) {
+        midia = { mediaIdsJson: "[]", mediaType: rec.mediaType, mediaUrl: rec.fileId, origem: "recuperada do canal" };
+      } else if (!post.message.trim()) {
+        throw new Error("Não achei mídia na mensagem original do canal");
+      }
+    } else if (post.mediaUrl && /^https?:\/\//i.test(post.mediaUrl) && post.mediaType !== "album") {
+      midia = { mediaIdsJson: "[]", mediaType: post.mediaType, mediaUrl: post.mediaUrl, origem: "link original" };
+    } else if (post.mediaType === "album" || msgIds.length > 1) {
+      throw new Error("Álbum com mídia apagada da Biblioteca: não dá para reprogramar. Envie as mídias de novo e agende um post novo");
+    } else if (post.status === "sent" && msgIds.length === 1 && !post.bot.vaultChatId) {
+      throw new Error("A mídia foi apagada da Biblioteca e o bot não tem canal-cofre para recuperá-la do canal");
+    } else {
+      throw new Error("A mídia deste post foi apagada da Biblioteca e não há mensagem no canal para recuperá-la");
+    }
+    // file_id do Telegram (Biblioteca ou recuperado) só vale no bot de origem
+    if (outroBot && midia.origem !== "link original") {
+      throw new Error("A mídia deste post é do Telegram de outro bot: escolha um canal do mesmo bot");
+    }
+  }
+
+  const message = input.texto ?? post.message;
+  if (!message.trim() && midia.mediaType === "none") throw new Error("Post sem mídia precisa de texto");
+
+  const novo = await prisma.channelPost.create({
+    data: {
+      botId: destino.botId,
+      channelId: destino.id,
+      message,
+      mediaUrl: midia.mediaUrl,
+      mediaType: midia.mediaType,
+      mediaIdsJson: midia.mediaIdsJson,
+      status: "scheduled",
+      scheduledAt: input.quando,
+    },
+  });
+  return {
+    ok: true,
+    original: { id: post.id, status: post.status, enviadoEm: post.sentAt },
+    novo: { id: novo.id, canal: destino.title, status: novo.status, agendadoPara: novo.scheduledAt, midia: midia.origem },
+  };
+}

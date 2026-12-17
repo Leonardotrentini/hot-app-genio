@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-17: MCP reprograma post que já saiu
+- **O que mudou:** nova ferramenta `reprogramar_post` no MCP (versão 1.7.0). Ela cria um post agendado novo com o texto e a mídia de um post já enviado, com falha ou cancelado. Dá para trocar o texto e o canal. O post original fica no canal e no histórico. Se a mídia foi apagada da Biblioteca, ela é recuperada da mensagem no canal: o bot encaminha a mensagem para o próprio cofre, guarda o arquivo e apaga a cópia. Em Canais, posts cuja mídia saiu da Biblioteca mostram "Apagada da Biblioteca" em vez de "Documento — sem prévia". Principais arquivos: `src/lib/channel-posts.ts` (`reschedulePost`), `src/lib/mcp/tools.ts`, `src/app/(dashboard)/channels/page.tsx`.
+- **Por quê:** o Telegram não deixa mudar a data de uma mensagem já publicada. Reprogramar repete o post em outra data. Não funciona para álbum com mídia apagada, para post apagado do canal, nem para mídia mandada a canal de outro bot.
+- **Testes:** `npm test` (173 testes, incluindo `tests/reprogramar-post.test.ts`) e `npx tsc --noEmit` sem erros. O lint mostra só os 3 avisos que já existiam em `channels/page.tsx`. Não testado com um post real nem com o Telegram; tela não aberta no navegador por falta do `.env`.
+- **Pendente:** testar em produção com um post enviado. Quem usa o MCP pode precisar reconectar para ver a ferramenta. Sem migração nem variável nova.
+
 ## 2026-12-15: MCP edita post agendado
 - **O que mudou:** nova ferramenta `editar_post_canal` no MCP: altera texto, horário e/ou canal de um post que ainda não saiu. `listar_posts_canal` agora devolve o `channelId` e o texto inteiro dos agendados e rascunhos. Arquivo principal: `src/lib/mcp/tools.ts`.
 - **Por quê:** pelo MCP só dava para cancelar e agendar de novo. A ferramenta usa a mesma rota do painel, com as mesmas regras. O texto vinha cortado em 200 caracteres, e editar a partir dele perderia o final.

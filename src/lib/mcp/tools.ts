@@ -27,6 +27,8 @@ import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
 import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
+import { reschedulePost } from "@/lib/channel-posts";
+import { parseBrazilLocalDateTime } from "@/lib/security";
 import {
   GATILHOS,
   createSteps,
@@ -1214,6 +1216,25 @@ export const tools: McpTool[] = [
         ...(r.avisos?.length ? { avisos: r.avisos } : {}),
       };
     },
+  }),
+
+  tool({
+    name: "reprogramar_post",
+    description:
+      "Agenda de novo um post que já saiu (ou falhou/foi cancelado): cria um post agendado NOVO com o mesmo texto e a mesma mídia, " +
+      "no horário informado. O original continua no canal e no histórico (o Telegram não deixa mudar a data de uma mensagem já " +
+      "enviada). texto (opcional) substitui o texto inteiro; channelId (opcional) troca o canal. Se a mídia foi apagada da " +
+      "Biblioteca, ela é recuperada da mensagem que está no canal (precisa do canal-cofre do bot; não funciona se o post foi " +
+      "apagado do canal nem para álbum). Mídia do Telegram só vai para canal do mesmo bot. Para post ainda agendado, use editar_post_canal.",
+    input: z.object({
+      postId: id.describe("id do post já enviado (de listar_posts_canal com status sent)"),
+      agendarPara: z.string().min(1).describe("ISO 8601, ex.: 2026-12-20T20:00:00-03:00 (sem fuso = Brasília)"),
+      texto: z.string().max(4096).optional().describe("Texto completo novo, em HTML do Telegram (omita para manter o original)"),
+      channelId: id.optional().describe("id do canal de destino (omita para o mesmo canal)"),
+    }),
+    annotations: { destructiveHint: false, title: "Reprogramar post já enviado" },
+    run: ({ postId, agendarPara, texto, channelId }) =>
+      reschedulePost({ postId, quando: parseBrazilLocalDateTime(agendarPara), texto, channelId }),
   }),
 
   tool({
