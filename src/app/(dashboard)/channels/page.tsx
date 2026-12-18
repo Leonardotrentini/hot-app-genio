@@ -6,7 +6,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 import { ChannelSetupGuide } from "@/components/setup-guide";
 import { usePhotoPicker } from "@/components/photo-button";
-import { hiddenBotLinkHtml, placeHiddenLink, telegramHtmlPreview } from "@/lib/tg-html";
+import { hiddenBotLinkHtml, placeHiddenLink, retargetBotLinks, telegramHtmlPreview } from "@/lib/tg-html";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
@@ -1210,6 +1210,9 @@ function EditPostSheet({
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
+  /** bot do link camuflado ("" = o bot do canal escolhido) */
+  const [linkBot, setLinkBot] = useState("");
+  const [linkText, setLinkText] = useState("Clique aqui 🔥");
 
   // post que já saiu (ou falhou/foi cancelado): cria uma cópia agendada em vez de editar
   const reprogramar = Boolean(post && post.status !== "scheduled" && post.status !== "draft");
@@ -1221,6 +1224,7 @@ function EditPostSheet({
     setMessage(post.message);
     setWhen(reprogramar ? "" : toSaoPauloInput(post.scheduledAt));
     setErr(null);
+    setLinkBot("");
   }
   if (!post && loadedId) setLoadedId(null);
 
@@ -1242,6 +1246,31 @@ function EditPostSheet({
   const canalAtual = channels.find((c) => c.id === post?.channelId);
   const canalNovo = destinos.find((c) => c.id === channelId);
   const trocaDeBot = Boolean(post && canalNovo && canalNovo.bot.id !== post.botId);
+  const botsComUsername = [
+    ...new Map(channels.filter((c) => c.bot.username).map((c) => [c.bot.id, c.bot])).values(),
+  ];
+  const botDoCanal = (canalNovo || canalAtual)?.bot.username || "";
+  const botDoLink = linkBot || botDoCanal;
+
+  /** Troca os links de bot do texto para o bot escolhido; sem link no texto, coloca um novo no final. */
+  function gerarLink() {
+    if (!botDoLink) {
+      setErr("Nenhum bot com @username para o link");
+      return;
+    }
+    const r = retargetBotLinks(message, botDoLink);
+    if (r.trocados) {
+      setMessage(r.message);
+      toast.success(`${r.trocados} link(s) agora levam ao @${botDoLink}`);
+      return;
+    }
+    if (message.includes(`t.me/${botDoLink}`)) {
+      toast.info(`Os links já levam ao @${botDoLink}`);
+      return;
+    }
+    setMessage(placeHiddenLink(message, hiddenBotLinkHtml(botDoLink, linkText)).message);
+    toast.success(`Link camuflado para @${botDoLink} colocado no final do texto`);
+  }
 
   async function save() {
     if (!post) return;
@@ -1378,13 +1407,44 @@ function EditPostSheet({
             ) : null}
             {trocaDeBot ? (
               <p className="text-xs text-amber-300">
-                O post vai sair pelo bot {canalNovo?.bot.name}. Os links do texto não mudam: confira se levam ao bot certo.
+                O post vai sair pelo bot {canalNovo?.bot.name}. Os links do texto não mudam sozinhos: use “Gerar link camuflado”
+                abaixo para levá-los ao @{canalNovo?.bot.username || "bot novo"}.
               </p>
             ) : null}
           </div>
           <div className="space-y-1.5">
             <Label>Texto / legenda (HTML ok)</Label>
             <EmojiTextArea rows={7} value={message} onChange={(e) => setMessage(e.target.value)} />
+          </div>
+          <div className="space-y-1.5 rounded-lg border border-white/10 p-3">
+            <Label>Link camuflado</Label>
+            <div className="flex flex-wrap gap-2">
+              <Select aria-label="Bot do link" value={botDoLink} onChange={(e) => setLinkBot(e.target.value)} className="min-w-0 flex-1">
+                {botDoLink && !botsComUsername.some((b) => b.username === botDoLink) ? (
+                  <option value={botDoLink}>@{botDoLink}</option>
+                ) : null}
+                {botsComUsername.map((b) => (
+                  <option key={b.id} value={b.username || ""}>
+                    @{b.username}
+                    {b.username === botDoCanal ? " (bot do canal)" : ""}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                aria-label="Texto do link"
+                className="min-w-0 flex-1"
+                value={linkText}
+                onChange={(e) => setLinkText(e.target.value)}
+                placeholder="Texto do link"
+              />
+              <Button type="button" variant="secondary" onClick={gerarLink}>
+                <Link2 className="h-3.5 w-3.5" /> Gerar link camuflado
+              </Button>
+            </div>
+            <p className="text-2xs text-fg-3">
+              Troca os links de bot do texto para o bot escolhido (o texto do link não muda). Se o texto não tiver link, coloca um
+              novo no final com o “Texto do link”.
+            </p>
           </div>
           <div className="space-y-1.5">
             <Label>{reprogramar ? "Nova data e hora (São Paulo)" : "Data e hora (São Paulo)"}</Label>

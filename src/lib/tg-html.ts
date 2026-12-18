@@ -51,3 +51,25 @@ export function telegramHtmlPreview(message: string) {
   );
   return out.replace(/\n/g, "<br/>");
 }
+
+/**
+ * Troca o bot dos links do texto: links t.me para bots (username terminado em "bot") e menções @bot
+ * passam a apontar para `username`. O texto do link e o ?start=... ficam iguais. Links de canal
+ * (t.me/+convite, t.me/canal) não mudam. Devolve o texto novo e quantos trechos mudaram.
+ */
+export function retargetBotLinks(message: string, username: string) {
+  const u = username.replace(/^@/, "").trim();
+  if (!u) return { message, trocados: 0 };
+  let trocados = 0;
+  let out = message.replace(/(https?:\/\/t\.me\/)([A-Za-z0-9_]{4,32}bot)(?=[?"'&\s<\/]|$)/gi, (m, base: string, atual: string) => {
+    if (atual.toLowerCase() === u.toLowerCase()) return m;
+    trocados += 1;
+    return `${base}${u}`;
+  });
+  out = out.replace(/(^|[^\w/@.])@([A-Za-z0-9_]{4,32}bot)\b/gi, (m, antes: string, atual: string) => {
+    if (atual.toLowerCase() === u.toLowerCase()) return m;
+    trocados += 1;
+    return `${antes}@${u}`;
+  });
+  return { message: out, trocados };
+}

@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-17: link camuflado no Reprogramar e no Editar
+- **O que mudou:** o painel lateral de Reprogramar e de Editar post ganhou a linha **Link camuflado**: escolha do bot (por padrão o bot do canal escolhido), texto do link e botão **Gerar link camuflado**. O botão troca os links de bot do texto (t.me/…bot e @…bot) para o bot escolhido, mantendo o texto do link e o `?start`. Se o texto não tem link, coloca um novo no final. Principais arquivos: `src/lib/tg-html.ts` (`retargetBotLinks`), `src/app/(dashboard)/channels/page.tsx`.
+- **Por quê:** ao mudar o post para canal de outro bot, o link do texto continuava levando ao bot antigo. Links de canal e convite não são mexidos.
+- **Testes:** `npm test` (184 testes, incluindo `tests/link-camuflado.test.ts`), `npx tsc --noEmit` sem erros e lint só com os 3 avisos antigos. Tela não aberta no navegador por falta do `.env`.
+- **Pendente:** conferir em produção. Sem migração nem variável nova.
+
 ## 2026-12-17: reprogramar para canal de outro bot
 - **O que mudou:** ao reprogramar para um canal de outro bot, a mídia do Telegram (da Biblioteca ou recuperada do canal) é copiada: o bot de origem baixa o arquivo e o bot do canal novo o envia ao próprio cofre, e o post novo usa esse arquivo. Post enviado com mídia por link agora reusa o link (vale para qualquer bot) em vez de recuperar a mídia do canal. No painel, a lista de canais do Reprogramar mostra os de outros bots (menos para álbum) e avisa da cópia. Principais arquivos: `src/lib/channel-posts.ts` (`transferirArquivo`, `reschedulePost`), `src/app/(dashboard)/channels/page.tsx`, `src/lib/mcp/tools.ts`.
 - **Por quê:** aparecia "A mídia deste post é do Telegram de outro bot" ao trocar o canal para outro bot. Cada bot só consegue enviar arquivos que ele mesmo guardou no Telegram.
