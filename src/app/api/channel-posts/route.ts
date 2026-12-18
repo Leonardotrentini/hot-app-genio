@@ -7,6 +7,10 @@ import { deleteChannelPosts, publishChannelPost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
 import { resolveLibraryMedia, validateAlbum } from "@/lib/media/library";
 
+export const runtime = "nodejs";
+/** envio na hora pode baixar e reenviar vídeo de até 50 MB */
+export const maxDuration = 60;
+
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const channelId = q.get("channelId") || undefined;

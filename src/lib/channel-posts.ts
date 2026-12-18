@@ -1,4 +1,6 @@
+import { InputFile } from "grammy";
 import { prisma } from "./prisma";
+import { assertSafeExternalUrl } from "./security";
 import { createTelegramClient } from "./telegram";
 import { registrarEvento, tagPostLinks } from "./events";
 
@@ -10,6 +12,71 @@ export function ensureBotStartMention(message: string, botUsername: string | nul
   if (text.includes(`t.me/${u}`)) return text;
   const link = `<a href="https://t.me/${u}?start=previa">@${u}</a>`;
   return text.replace(new RegExp(`@${u}\\b`, "gi"), link);
+}
+
+// ───────────────────────── Mídia por link ─────────────────────────
+
+/** Limite do Telegram para bot enviar arquivo (upload). Por link ele só baixa até 20 MB (foto: 5 MB). */
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+type MediaInput = string | InputFile;
+type SendOpts = { caption?: string; parse_mode: "HTML" };
+/** Parte da API do Telegram usada para mandar uma mídia única. */
+export type SingleMediaApi = {
+  sendPhoto(chatId: string, m: MediaInput, o: SendOpts): Promise<{ message_id?: number }>;
+  sendVideo(chatId: string, m: MediaInput, o: SendOpts): Promise<{ message_id?: number }>;
+  sendDocument(chatId: string, m: MediaInput, o: SendOpts): Promise<{ message_id?: number }>;
+};
+
+/** Erros em que o Telegram não conseguiu baixar o link sozinho (arquivo grande demais, tipo errado, fora do ar). */
+const URL_FALHOU = /failed to get HTTP URL content|wrong file identifier\/HTTP URL|wrong type of the web page content|file is too big|HTTP URL specified/i;
+
+/** Baixa o arquivo do link (só https público, até 50 MB) para enviar como upload. */
+export async function downloadForUpload(url: string, fetcher: typeof fetch = fetch) {
+  const safe = assertSafeExternalUrl(url);
+  const res = await fetcher(safe, { redirect: "follow" });
+  if (!res.ok || !res.body) throw new Error(`Não consegui baixar a mídia do link (HTTP ${res.status})`);
+  const declarado = Number(res.headers.get("content-length") || 0);
+  if (declarado > MAX_UPLOAD_BYTES) throw new Error("Mídia maior que 50 MB: envie pela Biblioteca, que comprime vídeos grandes");
+  const partes: Uint8Array[] = [];
+  let total = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_UPLOAD_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("Mídia maior que 50 MB: envie pela Biblioteca, que comprime vídeos grandes");
+    }
+    partes.push(value);
+  }
+  const nome = decodeURIComponent(new URL(safe).pathname.split("/").pop() || "midia");
+  return { data: Buffer.concat(partes), nome };
+}
+
+/**
+ * Manda uma mídia única. Link https: primeiro deixa o Telegram baixar; se ele não conseguir
+ * (acima de 20 MB, por exemplo), o servidor baixa e envia o arquivo. Outro texto = file_id do Telegram.
+ */
+export async function sendSingleMedia(
+  api: SingleMediaApi,
+  chatId: string,
+  tipo: "photo" | "video" | "document",
+  media: string,
+  opts: SendOpts,
+  fetcher: typeof fetch = fetch,
+) {
+  const send = (m: MediaInput) =>
+    tipo === "photo" ? api.sendPhoto(chatId, m, opts) : tipo === "video" ? api.sendVideo(chatId, m, opts) : api.sendDocument(chatId, m, opts);
+  try {
+    return await send(media);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (!/^https:\/\//i.test(media) || !URL_FALHOU.test(msg)) throw e;
+    const { data, nome } = await downloadForUpload(media, fetcher);
+    return send(new InputFile(data, nome));
+  }
 }
 
 export async function publishChannelPost(postId: string) {
@@ -60,12 +127,8 @@ export async function publishChannelPost(postId: string) {
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(post.botId, libraryIds);
       await sendLibraryMedia(tg.api, chatId, items, { text: message, messageIds });
-    } else if (post.mediaType === "photo" && post.mediaUrl) {
-      keep(await tg.api.sendPhoto(chatId, post.mediaUrl, { caption, parse_mode: "HTML" }));
-    } else if (post.mediaType === "video" && post.mediaUrl) {
-      keep(await tg.api.sendVideo(chatId, post.mediaUrl, { caption, parse_mode: "HTML" }));
-    } else if (post.mediaType === "document" && post.mediaUrl) {
-      keep(await tg.api.sendDocument(chatId, post.mediaUrl, { caption, parse_mode: "HTML" }));
+    } else if ((post.mediaType === "photo" || post.mediaType === "video" || post.mediaType === "document") && post.mediaUrl) {
+      keep(await sendSingleMedia(tg.api as unknown as SingleMediaApi, chatId, post.mediaType, post.mediaUrl, { caption, parse_mode: "HTML" }));
     } else {
       if (!message) throw new Error("Mensagem vazia");
       keep(

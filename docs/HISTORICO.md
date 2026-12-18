@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-17: vídeo acima de 20 MB no post de canal
+- **O que mudou:** quando o post leva mídia por link (upload feito no próprio post, fora da Biblioteca) e o Telegram responde "failed to get HTTP URL content", o servidor baixa o arquivo (só https público, até 50 MB) e o envia direto ao Telegram. A rota `/api/channel-posts` ganhou 60 s de limite para o "Publicar agora". Principais arquivos: `src/lib/channel-posts.ts` (`sendSingleMedia`, `downloadForUpload`), `src/app/api/channel-posts/route.ts`.
+- **Por quê:** por link o Telegram só baixa até 20 MB (foto: 5 MB), mas o painel aceita upload de até 50 MB. Vídeos entre 20 e 50 MB falhavam. O link continua sendo a primeira tentativa, que é mais rápida.
+- **Testes:** `npm test` (177 testes, incluindo `tests/midia-por-link.test.ts`), `npx tsc --noEmit` e lint sem erros. Não testado com o Telegram nem com um vídeo real.
+- **Pendente:** o post que falhou em 2026-12-17 no Cofre Prévias não é reenviado sozinho: é preciso agendar de novo, de preferência no canal de prévias e não no Cofre. Vários vídeos grandes no mesmo minuto podem passar dos 60 s do cron; o que sobrar sai na rodada seguinte ou fica com falha. Sem migração nem variável nova.
+
 ## 2026-12-17: MCP reprograma post que já saiu
 - **O que mudou:** nova ferramenta `reprogramar_post` no MCP (versão 1.7.0). Ela cria um post agendado novo com o texto e a mídia de um post já enviado, com falha ou cancelado. Dá para trocar o texto e o canal. O post original fica no canal e no histórico. Se a mídia foi apagada da Biblioteca, ela é recuperada da mensagem no canal: o bot encaminha a mensagem para o próprio cofre, guarda o arquivo e apaga a cópia. Em Canais, posts cuja mídia saiu da Biblioteca mostram "Apagada da Biblioteca" em vez de "Documento — sem prévia". Principais arquivos: `src/lib/channel-posts.ts` (`reschedulePost`), `src/lib/mcp/tools.ts`, `src/app/(dashboard)/channels/page.tsx`.
 - **Por quê:** o Telegram não deixa mudar a data de uma mensagem já publicada. Reprogramar repete o post em outra data. Não funciona para álbum com mídia apagada, para post apagado do canal, nem para mídia mandada a canal de outro bot.
