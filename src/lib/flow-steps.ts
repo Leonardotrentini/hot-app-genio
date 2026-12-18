@@ -20,6 +20,7 @@ import { InlineKeyboard, type Api } from "grammy";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
 import { registrarEvento } from "./events";
+import { APAGAR_MAX_S, APAGAR_MIN_S } from "./pending-deletions";
 import { QUIET_GAP_MS, quietEndFor, shiftQuiet, type QuietCfg } from "./quiet-hours";
 
 export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
@@ -36,6 +37,15 @@ export const botaoSchema = z.discriminatedUnion("tipo", [
 ]);
 export type Botao = z.infer<typeof botaoSchema>;
 
+export const DESC_SPOILER = "Mídia chega coberta de faíscas e só aparece ao tocar (foto e vídeo). Só vale com midiaId.";
+export const DESC_PROTEGER = "protect_content na mensagem da mídia: sem encaminhar/salvar (e sem print na maioria dos celulares). Só vale com midiaId.";
+export const DESC_APAGAR =
+  "Apaga a mensagem da mídia (com a legenda) X segundos depois do envio, 5 a 3600 (sugestão 25); null = não apaga. " +
+  "Botões e planos vão em mensagem separada e ficam no chat. Ignora o horário de silêncio. Só vale com midiaId.";
+
+/** Apagar a mídia X segundos depois do envio (null = não apaga). */
+export const apagarSchema = z.number().int().min(APAGAR_MIN_S).max(APAGAR_MAX_S).nullable();
+
 /** Validação comum ao MCP (uma etapa ou lote) e ao editor do painel. */
 export const stepInputSchema = z.object({
   gatilho: z.enum(GATILHOS),
@@ -46,6 +56,9 @@ export const stepInputSchema = z.object({
   planos: z.array(z.string().min(1)).max(20).default([]),
   ordem: z.number().int().min(0).default(0),
   ativo: z.boolean().default(true),
+  spoiler: z.boolean().default(false).describe(DESC_SPOILER),
+  protegerConteudo: z.boolean().default(false).describe(DESC_PROTEGER),
+  apagarAposSegundos: apagarSchema.default(null).describe(DESC_APAGAR),
 });
 export type StepInput = z.input<typeof stepInputSchema>;
 
@@ -60,6 +73,9 @@ export const stepPatchSchema = z.object({
   audioUrl: z.string().url().nullable().optional(),
   ordem: z.number().int().min(0).optional(),
   ativo: z.boolean().optional(),
+  spoiler: z.boolean().optional().describe(DESC_SPOILER),
+  protegerConteudo: z.boolean().optional().describe(DESC_PROTEGER),
+  apagarAposSegundos: apagarSchema.optional().describe(DESC_APAGAR),
 });
 export type StepPatch = z.infer<typeof stepPatchSchema>;
 
@@ -79,6 +95,9 @@ type StepRow = {
   rascunhoJson?: string | null;
   excluirAoPublicar?: boolean;
   abJson?: string | null;
+  spoiler?: boolean;
+  protegerConteudo?: boolean;
+  apagarAposSegundos?: number | null;
 };
 
 /** Versão B de um teste A/B (texto, mídia e planos; botões e áudio são os da etapa). */
@@ -121,6 +140,9 @@ export function stepView(s: StepRow) {
     botoes: parseJson<unknown[]>(s.botoesJson, []),
     planos: parseJson<string[]>(s.planIdsJson, []),
     temAudio: Boolean(s.audioUrl),
+    spoiler: s.spoiler ?? false,
+    protegerConteudo: s.protegerConteudo ?? false,
+    apagarAposSegundos: s.apagarAposSegundos ?? null,
     ordem: s.ordem,
     ativo: s.ativo,
     publicado: s.publicado ?? true,
@@ -143,6 +165,9 @@ export function editorView(s: StepRow) {
     audioUrl: s.audioUrl ?? null,
     ordem: s.ordem,
     ativo: s.ativo,
+    spoiler: s.spoiler ?? false,
+    protegerConteudo: s.protegerConteudo ?? false,
+    apagarAposSegundos: s.apagarAposSegundos ?? null,
   };
   return {
     id: s.id,
@@ -426,7 +451,21 @@ export async function sendStep(
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(botId, [step.midiaId]);
-      await sendLibraryMedia(api, chatId, items, { text: texto, replyMarkup: reply_markup });
+      const apagar = step.apagarAposSegundos ?? null;
+      const mediaMessageIds: number[] = [];
+      await sendLibraryMedia(api, chatId, items, {
+        text: texto,
+        replyMarkup: reply_markup,
+        spoiler: Boolean(step.spoiler),
+        proteger: Boolean(step.protegerConteudo),
+        // com "apagar", os botões vão à parte para continuarem no chat
+        botoesSeparados: Boolean(apagar),
+        mediaMessageIds,
+      });
+      if (apagar) {
+        const { agendarApagar } = await import("./pending-deletions");
+        await agendarApagar({ botId, chatId, messageIds: mediaMessageIds, segundos: apagar, api });
+      }
     } else if (texto) {
       await api.sendMessage(chatId, texto, { parse_mode: "HTML", reply_markup });
     }
@@ -591,6 +630,9 @@ function toData(s: z.infer<typeof stepInputSchema>) {
     planIdsJson: JSON.stringify(s.planos),
     ordem: s.ordem,
     ativo: s.ativo,
+    spoiler: s.spoiler,
+    protegerConteudo: s.protegerConteudo,
+    apagarAposSegundos: s.apagarAposSegundos ?? null,
   };
 }
 
@@ -641,6 +683,9 @@ function patchToData(p: StepPatch) {
     ...(p.audioUrl !== undefined ? { audioUrl: p.audioUrl } : {}),
     ...(p.ordem !== undefined ? { ordem: p.ordem } : {}),
     ...(p.ativo !== undefined ? { ativo: p.ativo } : {}),
+    ...(p.spoiler !== undefined ? { spoiler: p.spoiler } : {}),
+    ...(p.protegerConteudo !== undefined ? { protegerConteudo: p.protegerConteudo } : {}),
+    ...(p.apagarAposSegundos !== undefined ? { apagarAposSegundos: p.apagarAposSegundos } : {}),
   };
 }
 

@@ -9,6 +9,7 @@ const PUBLIC = [
   "/api/webhooks/telegram",
   "/api/webhooks/amplopay",
   "/api/cron/expire-memberships",
+  "/api/cron/pending-deletions", // autenticado pelo CRON_SECRET
   "/api/mcp", // autenticado pela própria rota (MCP_API_KEY / MCP_API_KEYS)
   "/acesso",
   "/go",

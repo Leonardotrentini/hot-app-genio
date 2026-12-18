@@ -69,6 +69,10 @@ model Bot {
   vaultError     String?
   vaultCheckedAt DateTime?
   startMediaId  String? // mídia da biblioteca enviada no /start
+  /// Opções da mídia do /start (iguais às das etapas do fluxo)
+  startSpoiler            Boolean @default(false)
+  startProtegerConteudo   Boolean @default(false)
+  startApagarAposSegundos Int?
   media         Media[]
   mediaImportJobs MediaImportJob[]
   flowSteps     FlowStep[]
@@ -204,6 +208,12 @@ model FlowStep {
   excluirAoPublicar Boolean @default(false)
   /// Teste A/B em andamento: versão B {texto, midiaId, planos, desde} (metade dos leads recebe B)
   abJson         String?
+  /// Mídia com efeito de faíscas (has_spoiler); vale para foto e vídeo
+  spoiler        Boolean  @default(false)
+  /// protect_content só na mensagem da mídia (sem encaminhar/salvar)
+  protegerConteudo Boolean @default(false)
+  /// Apaga a mensagem da mídia X segundos depois do envio (5–3600; null = não apaga)
+  apagarAposSegundos Int?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -717,4 +727,23 @@ model X1Venda {
 
   @@index([conversaId])
   @@map("x1_vendas")
+}
+
+/// Mensagens que o bot vai apagar sozinho (mídia de etapa/start com "apagar após X segundos").
+/// Apagadas por after() logo depois do envio; o cron de 1 minuto pega o que sobrar.
+model PendingDeletion {
+  id         String    @id @default(cuid())
+  botId      String
+  chatId     String
+  messageId  Int
+  deleteAt   DateTime
+  /// pendente | processando | apagada | erro
+  status     String    @default("pendente")
+  tentativas Int       @default(0)
+  erro       String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([status, deleteAt])
+  @@map("pending_deletions")
 }

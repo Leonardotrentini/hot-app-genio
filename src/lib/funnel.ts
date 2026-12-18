@@ -38,8 +38,22 @@ export async function sendWelcome(botId: string, chatId: number, username?: stri
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(bot.id, [bot.startMediaId]);
-      await sendLibraryMedia(tg.api, chatId, items, { text: bot.startMessage, replyMarkup: kb });
+      const apagar = bot.startApagarAposSegundos ?? null;
+      const mediaMessageIds: number[] = [];
+      await sendLibraryMedia(tg.api, chatId, items, {
+        text: bot.startMessage,
+        replyMarkup: kb,
+        spoiler: bot.startSpoiler,
+        proteger: bot.startProtegerConteudo,
+        // com "apagar", o botão vai à parte para continuar no chat
+        botoesSeparados: Boolean(apagar) && kb.inline_keyboard.length > 0,
+        mediaMessageIds,
+      });
       sentWithMedia = true;
+      if (apagar) {
+        const { agendarApagar } = await import("./pending-deletions");
+        await agendarApagar({ botId: bot.id, chatId, messageIds: mediaMessageIds, segundos: apagar, api: tg.api });
+      }
     } catch (e) {
       console.error("[start] mídia da biblioteca falhou, enviando só texto", e);
     }

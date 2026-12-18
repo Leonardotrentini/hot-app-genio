@@ -7,6 +7,7 @@ import { processDueMailings } from "@/lib/mailings";
 import { retryMissingDeliveries, syncPendingAmploPayPayments } from "@/lib/payment-sync";
 import { processMediaQueue } from "@/lib/media/library";
 import { verifyAllVaults } from "@/lib/vault";
+import { processarApagamentosVencidos } from "@/lib/pending-deletions";
 
 export const maxDuration = 60;
 
@@ -21,6 +22,9 @@ export async function GET(req: Request) {
   }
 
   // Sync AmploPay primeiro para liberar canais na hora (sem clique no painel)
+  // mídias com "apagar após X segundos" vencidas (reforço do cron de 1 minuto)
+  const apagadas = await processarApagamentosVencidos().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+
   const amplopaySync = await syncPendingAmploPayPayments();
   const deliveryRetry = await retryMissingDeliveries();
 
@@ -44,6 +48,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     ok: true,
+    apagadas,
     vaults,
     amplopaySync,
     deliveryRetry,

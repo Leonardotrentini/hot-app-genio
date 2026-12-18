@@ -44,6 +44,7 @@ export function fakePrisma() {
     x1Account: model(),
     x1Conversa: model(),
     x1Venda: model(),
+    pendingDeletion: model(),
     $transaction: vi.fn(async (ops: unknown[]) => Promise.all(ops)),
   };
 }

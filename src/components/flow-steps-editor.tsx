@@ -11,7 +11,7 @@ import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Badge, Button, Card, EmptyState, Input, Label, Select, Skeleton } from "@/components/ui";
 import { TelegramPreview } from "@/components/telegram-preview";
 import { toast } from "@/components/feedback";
-import { BarChart3, Check, Film, Image as ImageIcon, Info, MessageSquareText, Mic, MousePointerClick, Plus, Rocket, ShoppingBag, Trash2, Undo2, Users, X } from "lucide-react";
+import { BarChart3, Check, Film, Image as ImageIcon, Info, MessageSquareText, Mic, Lock, MousePointerClick, Plus, Rocket, ShoppingBag, Sparkles, Timer, Trash2, Undo2, Users, X } from "lucide-react";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
@@ -48,7 +48,13 @@ type Step = {
   alterado: boolean;
   excluirAoPublicar: boolean;
   testeAB?: boolean;
+  spoiler: boolean;
+  protegerConteudo: boolean;
+  apagarAposSegundos: number | null;
 };
+
+/** Tempo sugerido quando liga "Apagar após". */
+const APAGAR_PADRAO_S = 25;
 
 type Plan = { id: string; name: string; priceCents: number; isActive: boolean };
 /** Resultado da etapa nos últimos 30 dias (vem de /api/flow-insights). */
@@ -208,6 +214,11 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
       audioUrl: draft.audioUrl,
       ordem: draft.ordem,
       ativo: draft.ativo,
+      spoiler: draft.spoiler,
+      protegerConteudo: draft.protegerConteudo,
+      apagarAposSegundos: draft.apagarAposSegundos !== null
+        ? Math.min(3600, Math.max(5, Math.round(draft.apagarAposSegundos)))
+        : null,
     };
     const d = await call(
       `/api/bots/${botId}/flow-steps/${draft.id}`,
@@ -459,6 +470,21 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                             <span className="max-w-[120px] truncate">{m ? m.nome : "mídia"}</span>
                           </span>
                         ) : null}
+                        {s.midiaId && s.spoiler ? (
+                          <span className="inline-flex items-center gap-1" title="Spoiler (faíscas)">
+                            <Sparkles className="h-3 w-3" />
+                          </span>
+                        ) : null}
+                        {s.midiaId && s.protegerConteudo ? (
+                          <span className="inline-flex items-center gap-1" title="Conteúdo protegido">
+                            <Lock className="h-3 w-3" />
+                          </span>
+                        ) : null}
+                        {s.midiaId && s.apagarAposSegundos != null ? (
+                          <span className="inline-flex items-center gap-1" title="Apaga a mídia sozinha">
+                            <Timer className="h-3 w-3" /> {s.apagarAposSegundos}s
+                          </span>
+                        ) : null}
                         {s.audioUrl ? (
                           <span className="inline-flex items-center gap-1">
                             <Mic className="h-3 w-3" /> áudio
@@ -620,6 +646,44 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                       )}
                     </div>
                   </section>
+
+                  {draft.midiaId ? (
+                    <section>
+                      <Label>Proteção da mídia</Label>
+                      <div className="grid gap-3 rounded-lg border border-line px-3 py-3 sm:grid-cols-3">
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
+                          <Switch checked={draft.spoiler} onChange={(v) => setDraft({ ...draft, spoiler: v })} />
+                          <Sparkles className="h-3.5 w-3.5 text-fg-3" /> Spoiler (faíscas)
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
+                          <Switch checked={draft.protegerConteudo} onChange={(v) => setDraft({ ...draft, protegerConteudo: v })} />
+                          <Lock className="h-3.5 w-3.5 text-fg-3" /> Proteger conteúdo
+                        </label>
+                        <div className="flex items-center gap-2 text-xs text-fg-2">
+                          <Switch
+                            checked={draft.apagarAposSegundos !== null}
+                            onChange={(v) => setDraft({ ...draft, apagarAposSegundos: v ? APAGAR_PADRAO_S : null })}
+                          />
+                          <Timer className="h-3.5 w-3.5 text-fg-3" /> Apagar após
+                          <Input
+                            type="number"
+                            min={5}
+                            max={3600}
+                            className="w-20 px-2 text-xs"
+                            disabled={draft.apagarAposSegundos === null}
+                            value={draft.apagarAposSegundos === null ? APAGAR_PADRAO_S : draft.apagarAposSegundos || ""}
+                            onChange={(e) => setDraft({ ...draft, apagarAposSegundos: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+                            aria-label="Segundos até apagar"
+                          />
+                          s
+                        </div>
+                      </div>
+                      <p className="mt-1.5 text-2xs text-fg-4">
+                        Spoiler vale para foto e vídeo. Proteger bloqueia encaminhar e salvar (e o print na maioria dos celulares).
+                        Apagar conta a partir do envio (5 s a 1 h) e tira só a mídia com a legenda; botões e planos continuam no chat.
+                      </p>
+                    </section>
+                  ) : null}
 
                   <section>
                     <Label>Planos mostrados depois</Label>

@@ -37,6 +37,10 @@ import {
   publishFlow,
   stepInputSchema,
   stepPatchSchema,
+  apagarSchema,
+  DESC_APAGAR,
+  DESC_PROTEGER,
+  DESC_SPOILER,
   testFlow,
   updateStep,
 } from "@/lib/flow-steps";
@@ -148,6 +152,9 @@ export const tools: McpTool[] = [
         where: { id: botId },
         select: {
           startMediaId: true,
+          startSpoiler: true,
+          startProtegerConteudo: true,
+          startApagarAposSegundos: true,
           ctaUrl: true,
           quietEnabled: true,
           quietStart: true,
@@ -177,6 +184,9 @@ export const tools: McpTool[] = [
         webhook: b.webhook ?? b.webhookInfo ?? null,
         cofre: v.definido ? { titulo: v.titulo, chatId: v.chatId, status: v.status } : { status: "nao_definido" },
         midiaStartId: extra?.startMediaId ?? null,
+        spoilerStart: extra?.startSpoiler ?? false,
+        protegerConteudoStart: extra?.startProtegerConteudo ?? false,
+        apagarStartAposSegundos: extra?.startApagarAposSegundos ?? null,
         midiasNaBiblioteca: extra?._count.media ?? 0,
         etapasDeFluxo: extra?._count.flowSteps ?? 0,
       };
@@ -426,7 +436,8 @@ export const tools: McpTool[] = [
     description:
       "Altera um bot: mensagem do /start, mídia do /start (midiaStartId da biblioteca; null remove), ativar/pausar e o botão " +
       "do /start: textoBotaoPlanos, botaoPlanosAtivo:false (sem botão — use em bot sem planos) ou urlBotao (o botão vira link; " +
-      "null volta a mostrar os planos). Pausar desliga as vendas desse bot.",
+      "null volta a mostrar os planos). Pausar desliga as vendas desse bot. Mídia do /start: spoilerStart (faíscas), " +
+      "protegerConteudoStart (sem encaminhar/salvar) e apagarStartAposSegundos (5–3600, null não apaga; o botão fica no chat).",
     input: z.object({
       botId: id,
       mensagemStart: z.string().optional(),
@@ -435,14 +446,34 @@ export const tools: McpTool[] = [
       textoBotaoPlanos: z.string().optional(),
       botaoPlanosAtivo: z.boolean().optional().describe("ctaEnabled: false = /start sem botão"),
       urlBotao: z.string().url().nullable().optional().describe("ctaUrl: botão do /start abre este link em vez dos planos"),
+      spoilerStart: z.boolean().optional().describe(DESC_SPOILER),
+      protegerConteudoStart: z.boolean().optional().describe(DESC_PROTEGER),
+      apagarStartAposSegundos: apagarSchema.optional().describe(DESC_APAGAR),
     }),
     annotations: { destructiveHint: false, idempotentHint: true },
-    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao }) => {
-      if (midiaStartId !== undefined) {
+    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao, spoilerStart, protegerConteudoStart, apagarStartAposSegundos }) => {
+      const midiaData = {
+        ...(midiaStartId !== undefined ? { startMediaId: midiaStartId } : {}),
+        ...(spoilerStart !== undefined ? { startSpoiler: spoilerStart } : {}),
+        ...(protegerConteudoStart !== undefined ? { startProtegerConteudo: protegerConteudoStart } : {}),
+        ...(apagarStartAposSegundos !== undefined ? { startApagarAposSegundos: apagarStartAposSegundos } : {}),
+      };
+      if (Object.keys(midiaData).length) {
         if (midiaStartId) await resolveLibraryMedia(botId, [midiaStartId]);
-        await prisma.bot.update({ where: { id: botId }, data: { startMediaId: midiaStartId } });
+        const b = await prisma.bot.update({
+          where: { id: botId },
+          data: midiaData,
+          select: { startMediaId: true, startSpoiler: true, startProtegerConteudo: true, startApagarAposSegundos: true },
+        });
         if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined && botaoPlanosAtivo === undefined && urlBotao === undefined) {
-          return { ok: true, botId, midiaStartId };
+          return {
+            ok: true,
+            botId,
+            midiaStartId: b.startMediaId,
+            spoilerStart: b.startSpoiler,
+            protegerConteudoStart: b.startProtegerConteudo,
+            apagarStartAposSegundos: b.startApagarAposSegundos,
+          };
         }
       }
       return call(botRoute.PATCH as Handler, {
@@ -1254,7 +1285,9 @@ export const tools: McpTool[] = [
       "substitui as boas-vindas), apos_start, sem_compra (cancelada se comprar), apos_compra, vencendo (X min ANTES do acesso " +
       "acabar), vencido (X min depois). Texto em HTML. midiaId = item pronto da Biblioteca do bot. planos = planIds mostrados " +
       'logo depois da mensagem. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?}. ' +
-      "Entra PUBLICADA (já vale para os próximos leads); publicar:false cria como rascunho (só vale depois de publicar_fluxo).",
+      "Com mídia: spoiler (faíscas), protegerConteudo (sem encaminhar/salvar) e apagarAposSegundos (5–3600, a mídia some " +
+      "sozinha; botões e planos ficam). Entra PUBLICADA (já vale para os próximos leads); publicar:false cria como rascunho " +
+      "(só vale depois de publicar_fluxo).",
     input: stepInputSchema.extend({ botId: id, publicar: z.boolean().default(true) }),
     run: async ({ botId, publicar, ...step }) => (await createSteps(botId, [step], { publicar }))[0],
   }),
@@ -1278,7 +1311,8 @@ export const tools: McpTool[] = [
   tool({
     name: "atualizar_etapa_fluxo",
     description:
-      "Altera uma etapa do fluxo (gatilho, atraso, texto, mídia, botões, planos, ordem, ativo). Vale na hora para os próximos " +
+      "Altera uma etapa do fluxo (gatilho, atraso, texto, mídia, botões, planos, ordem, ativo, spoiler, protegerConteudo, " +
+      "apagarAposSegundos — null desliga). Vale na hora para os próximos " +
       "agendamentos (inclusive se a etapa for publicada).",
     input: stepPatchSchema.omit({ audioUrl: true }).extend({ stepId: id }),
     annotations: { idempotentHint: true },
@@ -1288,7 +1322,8 @@ export const tools: McpTool[] = [
   tool({
     name: "listar_fluxo",
     description:
-      "Lista as etapas do fluxo de um bot, na ordem dos gatilhos (inclui publicado/rascunho, temAudio e planos).",
+      "Lista as etapas do fluxo de um bot, na ordem dos gatilhos (inclui publicado/rascunho, temAudio, planos, spoiler, " +
+      "protegerConteudo e apagarAposSegundos).",
     input: z.object({ botId: id }),
     annotations: { readOnlyHint: true },
     run: ({ botId }) => listFlow(botId),

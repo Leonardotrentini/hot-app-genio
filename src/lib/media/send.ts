@@ -7,40 +7,60 @@ type Item = { tipo: MediaTipo; fileId: string };
 
 const CAPTION_MAX = 1024;
 
+export type MediaOpts = {
+  text?: string;
+  replyMarkup?: InlineKeyboard;
+  parseMode?: "HTML";
+  /** recebe os ids de todas as mensagens enviadas */
+  messageIds?: number[];
+  /** recebe só os ids das mensagens da mídia (com a legenda dela), sem a mensagem de texto/botões */
+  mediaMessageIds?: number[];
+  /** efeito de faíscas (has_spoiler) em foto e vídeo; documento não aceita */
+  spoiler?: boolean;
+  /** protect_content só nas mensagens da mídia */
+  proteger?: boolean;
+  /** botões numa mensagem separada (para continuarem no chat se a mídia for apagada) */
+  botoesSeparados?: boolean;
+};
+
 /**
  * Envia 1 mídia (com legenda e botões) ou um álbum (legenda no 1º item).
- * Se a legenda passar de 1024 caracteres ou houver botões num álbum, o texto vai numa
+ * Se a legenda passar de 1024 caracteres, houver botões num álbum ou botoesSeparados, o texto/botões vão numa
  * mensagem separada logo depois. Retorna quantas mensagens foram enviadas.
  */
-export async function sendLibraryMedia(
-  api: Api,
-  chatId: number | string,
-  items: Item[],
-  opts: { text?: string; replyMarkup?: InlineKeyboard; parseMode?: "HTML"; messageIds?: number[] } = {},
-) {
-  const keep = (m: unknown) => {
+export async function sendLibraryMedia(api: Api, chatId: number | string, items: Item[], opts: MediaOpts = {}) {
+  const keep = (m: unknown, media: boolean) => {
     for (const x of Array.isArray(m) ? m : [m]) {
       const id = (x as { message_id?: number } | null)?.message_id;
-      if (opts.messageIds && typeof id === "number") opts.messageIds.push(id);
+      if (typeof id !== "number") continue;
+      opts.messageIds?.push(id);
+      if (media) opts.mediaMessageIds?.push(id);
     }
   };
   const text = opts.text || "";
   const parse_mode = opts.parseMode ?? "HTML";
   const captionFits = text.length <= CAPTION_MAX;
+  const spoiler = (tipo: MediaTipo) => (opts.spoiler && tipo !== "document" ? { has_spoiler: true } : {});
+  const protect = opts.proteger ? { protect_content: true } : {};
+  const kbJunto = opts.replyMarkup && !opts.botoesSeparados ? opts.replyMarkup : undefined;
   let sent = 0;
 
   if (items.length === 1) {
     const it = items[0];
     const extra = {
       ...(captionFits && text ? { caption: text, parse_mode } : {}),
-      ...(captionFits && opts.replyMarkup ? { reply_markup: opts.replyMarkup } : {}),
+      ...(captionFits && kbJunto ? { reply_markup: kbJunto } : {}),
+      ...protect,
+      ...spoiler(it.tipo),
     };
-    if (it.tipo === "photo") keep(await api.sendPhoto(chatId, it.fileId, extra));
-    else if (it.tipo === "video") keep(await api.sendVideo(chatId, it.fileId, { ...extra, supports_streaming: true }));
-    else keep(await api.sendDocument(chatId, it.fileId, extra));
+    if (it.tipo === "photo") keep(await api.sendPhoto(chatId, it.fileId, extra), true);
+    else if (it.tipo === "video") keep(await api.sendVideo(chatId, it.fileId, { ...extra, supports_streaming: true }), true);
+    else keep(await api.sendDocument(chatId, it.fileId, extra), true);
     sent += 1;
-    if (!captionFits && (text || opts.replyMarkup)) {
-      keep(await api.sendMessage(chatId, text || "👇", { parse_mode, reply_markup: opts.replyMarkup }));
+    const textoSobra = !captionFits ? text : "";
+    const botoesSobra = opts.replyMarkup && (!captionFits || opts.botoesSeparados) ? opts.replyMarkup : undefined;
+    if (textoSobra || botoesSobra) {
+      keep(await api.sendMessage(chatId, textoSobra || "👇", { parse_mode, reply_markup: botoesSobra }), false);
       sent += 1;
     }
     return sent;
@@ -48,14 +68,15 @@ export async function sendLibraryMedia(
 
   const group = items.map((it, i) => {
     const caption = i === 0 && captionFits && text ? { caption: text, parse_mode } : {};
-    if (it.tipo === "photo") return { type: "photo", media: it.fileId, ...caption } as InputMediaPhoto;
-    if (it.tipo === "video") return { type: "video", media: it.fileId, ...caption } as InputMediaVideo;
+    const extra = { ...caption, ...spoiler(it.tipo) };
+    if (it.tipo === "photo") return { type: "photo", media: it.fileId, ...extra } as InputMediaPhoto;
+    if (it.tipo === "video") return { type: "video", media: it.fileId, ...extra } as InputMediaVideo;
     return { type: "document", media: it.fileId, ...caption } as InputMediaDocument;
   });
-  keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[]));
+  keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[], protect), true);
   sent += 1;
   if ((!captionFits && text) || opts.replyMarkup) {
-    keep(await api.sendMessage(chatId, (!captionFits && text) || "👇", { parse_mode, reply_markup: opts.replyMarkup }));
+    keep(await api.sendMessage(chatId, (!captionFits && text) || "👇", { parse_mode, reply_markup: opts.replyMarkup }), false);
     sent += 1;
   }
   return sent;

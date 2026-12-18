@@ -29,6 +29,19 @@ Login: `admin@local.dev` / `admin123`
 6. PIX expirou → downsell  
 7. Mock: lead envia `/paguei` ou marque pago em **Transações**
 
+## Mídia protegida nas etapas (Cadência)
+
+Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP, e para a mídia do /start em `atualizar_bot`):
+
+- **Spoiler (faíscas):** a foto ou o vídeo chega coberto e só aparece quando o lead toca.
+- **Proteger conteúdo:** bloqueia encaminhar e salvar a mídia (e o print na maioria dos celulares).
+- **Apagar após X segundos** (5 a 3600, sugestão 25): conta a partir do envio e apaga só a mídia com a legenda.
+  Os botões vão numa mensagem separada ("👇") e os planos continuam no chat.
+
+A exclusão fica gravada em `pending_deletions`. Até 40 s ela é feita logo depois do envio (`after()`). O cron
+`/api/cron/pending-deletions`, que roda a cada minuto, apaga o que tiver sobrado. Ela não respeita o horário de silêncio.
+Para testar só o cron, defina `APAGAR_SO_PELO_CRON=1`.
+
 ## Webhook Telegram em local
 
 Use ngrok/cloudflared, defina `APP_URL` e registre webhook no bot.
