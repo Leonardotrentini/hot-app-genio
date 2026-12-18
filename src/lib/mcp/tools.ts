@@ -93,11 +93,10 @@ async function call(
     // resposta não-JSON
   }
   if (!res.ok) {
-    const err =
-      data && typeof data === "object" && "error" in data
-        ? String((data as { error: unknown }).error)
-        : `HTTP ${res.status}`;
-    throw new Error(err);
+    const d = data && typeof data === "object" ? (data as { error?: unknown; detail?: unknown }) : null;
+    const err = d && "error" in d ? String(d.error) : `HTTP ${res.status}`;
+    // "detail" traz o motivo real (ex.: o erro do Telegram em "Falha ao publicar")
+    throw new Error(d?.detail ? `${err}: ${String(d.detail)}` : err);
   }
   return data;
 }

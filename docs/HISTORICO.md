@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-18: motivo das falhas de post de canal no MCP e no log
+- **O que mudou:** quando uma rota devolve `error` + `detail` (ex.: "Falha ao publicar" no post de canal), o MCP passa a mostrar os dois (`src/lib/mcp/tools.ts`, função `call`). A falha de envio de post de canal agora vai para o log da Vercel (`[post] envio falhou`, com os ids das mensagens que já tinham saído). Se não der para gravar a falha, isso também vai para o log, sem esconder o erro original (`src/lib/channel-posts.ts`).
+- **Por quê:** no teste dos botões, o post `cmxsbwtlv0001k007f7ndfsfl` no canal "previas - teste" voltou só "Falha ao publicar" e ficou em `processing`, sem erro gravado. A mensagem saiu no canal com o botão, mas nada foi gravado depois: nem o "enviado", nem o "falhou", nem o evento. O log da Vercel não mostrou o motivo.
+- **Testes:** `npm test` (208 passando) e `npx tsc --noEmit` sem erros.
+- **Pendente:** descobrir a causa da falha. Esse post ficou preso em `processing` e não sai sozinho. Sem migração nem variável nova.
+
 ## 2026-12-18: botões nos posts de canal
 - **O que mudou:** os posts de canal ganharam botões de link (até 8, um por linha). `ChannelPost.botoesJson` aceita `null` (usa os botões padrão do canal), `"[]"` (sem botões) ou uma lista própria. O canal ganhou `botoesPadraoJson` e `textoBotoesAlbum`. O padrão do canal é aplicado na hora do envio, então vale também para posts já agendados e para os do lote de pasta. Em álbum, o Telegram não aceita botão: o álbum sai e, logo depois, vai uma mensagem com os botões, cujo texto é configurado por canal (padrão "👇"). Links `t.me/…?start=` nos botões ganham o código do post. No painel, a tela de Canais mostra os botões no post novo, em Editar, em Reprogramar e na edição do canal, e o histórico indica quantos botões cada post tem. No MCP: `agendar_post_canal`, `agendar_lote_pasta`, `editar_post_canal`, `reprogramar_post` (copia os botões do original), `editar_canal`, `listar_canais` e `listar_posts_canal`. Principais arquivos: `src/lib/channel-buttons.ts`, `src/lib/channel-posts.ts`, `src/components/botoes-url-editor.tsx`, `src/app/(dashboard)/channels/page.tsx`, `src/lib/mcp/tools.ts`.
 - **Por quê:** levar quem vê a prévia direto para o bot de venda.

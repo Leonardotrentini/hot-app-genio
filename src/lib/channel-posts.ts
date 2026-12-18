@@ -120,8 +120,8 @@ export async function publishChannelPost(postId: string) {
   // botões do post (ou os padrão do canal), um por linha
   const reply_markup = tecladoDoPost(botoesEfetivos(post, post.channel), post.id);
 
+  const messageIds: number[] = [];
   try {
-    const messageIds: number[] = [];
     const keep = (m: { message_id?: number } | undefined) => {
       if (typeof m?.message_id === "number") messageIds.push(m.message_id);
     };
@@ -170,10 +170,14 @@ export async function publishChannelPost(postId: string) {
     return sent;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
-    await prisma.channelPost.update({
-      where: { id: postId },
-      data: { status: "failed", error: error.slice(0, 500) },
-    });
+    // sem isto o motivo não aparece no log da Vercel (o MCP/painel só recebe "Falha ao publicar")
+    console.error("[post] envio falhou", postId, `mensagens já enviadas: ${JSON.stringify(messageIds)}`, e);
+    await prisma.channelPost
+      .update({
+        where: { id: postId },
+        data: { status: "failed", error: error.slice(0, 500) },
+      })
+      .catch((e2) => console.error("[post] não gravou a falha", postId, e2));
     await registrarEvento({ tipo: "post_falhou", botId: post.botId, channelId: post.channelId, postId: post.id, meta: { erro: error.slice(0, 200) } });
     throw e;
   }
