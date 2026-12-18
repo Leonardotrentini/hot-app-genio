@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-18: vídeo sem esticar e mídia postada direto no cofre
+- **O que mudou:** (1) o upload de vídeo para o cofre (`uploadToVault`, usado na importação e no worker) agora manda `width`, `height` e `duration` no `sendVideo`, lidos do próprio MP4 sem ffmpeg (`src/lib/media/mp4-info.ts`, considera a rotação de vídeo de celular). (2) Foto/vídeo postado à mão no canal-cofre entra sozinho na Biblioteca do bot como mídia pronta (`source = "cofre"`, `sourceRef = chatId:messageId`). A 1ª hashtag da legenda vira a pasta (`#vip`); sem hashtag, pasta `cofre`. Ignora o que já está na Biblioteca (mesmo file_id). Arquivos: `src/lib/media/cofre-captura.ts`, `src/lib/funnel.ts` (channel_post do cofre), `README.md`, instruções do MCP (versão 1.10.0).
+- **Por quê:** os vídeos da Tamires saíam "esticados" no Telegram. A Bot API não lê as dimensões do arquivo; sem width/height o Telegram usa uma proporção padrão e o file_id guardado herda o erro. Reencodar o arquivo (faststart) não resolveu; o mesmo vídeo enviado pelo app do Telegram fica certo. Postar no cofre também evita o limite de download do Drive.
+- **Testes:** 9 testes novos em `tests/video-dimensoes.test.ts` (com 3 MP4 pequenos em `tests/fixtures/`) passando. Neste ambiente o `npx prisma generate` não roda (sem acesso a binaries.prisma.sh), então 6 arquivos de teste antigos que importam o cliente Prisma e o `npx tsc --noEmit` não puderam ser conferidos aqui. Não testado com o Telegram de verdade.
+- **Pendente:** vídeos já importados continuam com o file_id "esticado": reenviar postando no cofre (com #pasta) ou importando de novo. Não se sabe se o Telegram entrega ao webhook o channel_post das mensagens que o próprio bot manda no cofre; se entregar, o filtro pelo file_id evita duplicar (o upload grava o file_id logo depois, então pode haver uma corrida rara). Sem migração nem variável nova.
+
 ## 2026-12-18: canal de venda pelo MCP
 - **O que mudou:** a ferramenta `vincular_canal_venda` do MCP (versão 1.9.0) cadastra um canal detectado como canal de venda do bot, igual ao "Adicionar canal" do painel. Ela exige o bot admin com "convidar usuários" e recusa cofres (`src/lib/vault.ts`, `vincularCanalVenda`). Também foram corrigidos os tipos de `tests/flow-audio.test.ts`: o commit anterior passou nos testes, mas falhava no `tsc`.
 - **Por quê:** ligar o canal Thayna | VIP 🔥 ao bot de teste @ThaynaMonteiroVIP_bot sem abrir o painel.

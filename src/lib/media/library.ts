@@ -6,6 +6,7 @@
 import { Bot as GrammyBot, GrammyError, InputFile } from "grammy";
 import { prisma } from "@/lib/prisma";
 import { decrypt } from "@/lib/crypto";
+import { videoInfo } from "./mp4-info";
 
 import {
   type FetchLike,
@@ -296,11 +297,16 @@ export async function uploadToVault(
     return { fileId: msg.photo[msg.photo.length - 1].file_id };
   }
   if (tipo === "video") {
+    // a Bot API não lê as dimensões do arquivo: sem width/height o vídeo aparece "esticado" no Telegram
+    const info = extra.width && extra.height ? null : await videoInfo(data);
+    const width = extra.width || info?.width;
+    const height = extra.height || info?.height;
+    const duration = extra.duration || info?.duration;
     const msg = await tg.api.sendVideo(vaultChatId, file, {
       ...opts,
       supports_streaming: true,
-      ...(extra.duration ? { duration: extra.duration } : {}),
-      ...(extra.width && extra.height ? { width: extra.width, height: extra.height } : {}),
+      ...(duration ? { duration } : {}),
+      ...(width && height ? { width, height } : {}),
     });
     const anyMsg = msg as unknown as { video?: { file_id: string; duration?: number }; document?: { file_id: string } };
     const id = anyMsg.video?.file_id || anyMsg.document?.file_id;

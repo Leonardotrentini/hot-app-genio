@@ -491,6 +491,17 @@ export async function handleBotUpdate(botId: string, update: any) {
     }
   }
 
+  // foto/vídeo postado à mão no canal-cofre entra na Biblioteca do bot (#pasta na legenda)
+  if (update.channel_post && bot.vaultChatId && String(update.channel_post.chat?.id) === bot.vaultChatId) {
+    try {
+      const { capturarPostDoCofre } = await import("./media/cofre-captura");
+      await capturarPostDoCofre(bot, update.channel_post);
+    } catch (e) {
+      console.error("[cofre] captura", e);
+    }
+    return;
+  }
+
   // /vincular em grupo vem em message; em canal vem em channel_post
   const vincularMsg = update.message || update.channel_post;
   if (vincularMsg?.text?.startsWith("/vincular") && vincularMsg.chat) {

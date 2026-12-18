@@ -15,7 +15,7 @@ export const maxDuration = 60;
 
 const server = createMcpServer({
   name: "hot-ops",
-  version: "1.9.0",
+  version: "1.10.0",
   instructions:
     "HOT Ops: painel de bots do Telegram que vendem acesso a canais via PIX. " +
     "Use listar_* para descobrir ids antes de alterar algo. Preços sempre em centavos (R$ 15,90 = 1590). " +
@@ -23,6 +23,7 @@ const server = createMcpServer({
     "Cofre: peça ao usuário para criar um canal privado e adicionar o bot como admin → listar_chats_detectados → " +
     "definir_canal_cofre (por título ou chatId) → ver_cofre. Depois: importar_pasta_midia → status_importacao → listar_midias → " +
     "agendar_lote_pasta (dryRun primeiro) / criar_etapa_fluxo. Nunca use um canal de venda como cofre; com cofre quebrado a importação fica bloqueada (verificar_cofres). " +
+    "Outra forma de subir mídia: o usuário posta fotos/vídeos à mão no canal-cofre (pelo app do Telegram) com #pasta na legenda; elas entram sozinhas na Biblioteca (source cofre; sem hashtag vão para a pasta cofre). Prefira isso para vídeos: o app do Telegram grava as dimensões certas. " +
     "Mídias só valem no bot que importou. As ferramentas nunca devolvem URLs, file_ids ou conteúdo de mídia, só metadados. " +
     "Fluxos: uma fonte só — as etapas (flow_steps) são as mesmas do editor de Cadência do painel. Gatilhos: start, apos_start, " +
     "sem_compra, apos_compra, vencendo, vencido; atraso em minutos; mídia = midiaId pronto da Biblioteca do bot; planos = planIds " +

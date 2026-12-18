@@ -107,6 +107,12 @@ chave principal. Os logs da Vercel mostram quem usou cada ferramenta (linhas `[m
 Dashboard · Estatísticas · Transações · Conversas · Bots · Canais · Planos · Funil · Membros · Disparos · Segmentos · Links · Pagamentos · Lojinha · Códigos
 
 
+## Subir mídia direto no cofre
+Fotos e vídeos postados à mão no canal-cofre de um bot (pelo app do Telegram, no PC ou no celular) entram sozinhos na
+Biblioteca desse bot, já prontos. A 1ª hashtag da legenda vira a pasta (`#vip`, `#previas/canal`); sem hashtag, a mídia vai
+para a pasta `cofre`. Mande o vídeo como vídeo, não como arquivo. É o jeito mais seguro para vídeos (o app do Telegram grava
+largura e altura certas) e não depende do limite de download do Drive.
+
 ## Vídeos grandes (> 49 MB): worker de compressão
 A Vercel envia direto ao cofre só arquivos até 49 MB. Vídeos maiores ficam com status
 `compress` e são processados por um worker separado (Node + ffmpeg, Docker) no Railway, que
