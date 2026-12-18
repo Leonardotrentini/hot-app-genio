@@ -1224,10 +1224,12 @@ function EditPostSheet({
   }
   if (!post && loadedId) setLoadedId(null);
 
-  // mídia da biblioteca (ou recuperada do canal ao reprogramar) só funciona no bot que a importou
+  // mídia da biblioteca só funciona no bot que a importou; ao reprogramar o servidor copia
+  // a mídia para o bot do canal novo (menos álbum)
   const midiaPorLink = Boolean(post?.mediaUrl && /^https?:\/\//i.test(post.mediaUrl));
-  const usaBiblioteca =
-    Boolean(post?.midias?.length) || (reprogramar && Boolean(post) && post!.mediaType !== "none" && !midiaPorLink);
+  const ehAlbum = (post?.midias?.length ?? 0) > 1 || post?.mediaType === "album";
+  const temMidiaTelegram = Boolean(post) && post!.mediaType !== "none" && !midiaPorLink;
+  const usaBiblioteca = reprogramar ? temMidiaTelegram && ehAlbum : Boolean(post?.midias?.length);
   const destinos = post
     ? channels.filter(
         (c) =>
@@ -1365,7 +1367,14 @@ function EditPostSheet({
               ))}
             </Select>
             {usaBiblioteca ? (
-              <p className="text-2xs text-fg-3">A mídia é do Telegram deste bot: só aparecem canais do mesmo bot.</p>
+              <p className="text-2xs text-fg-3">
+                {reprogramar ? "Álbum só pode ir para canais do mesmo bot." : "A mídia é da biblioteca: só aparecem canais do mesmo bot."}
+              </p>
+            ) : null}
+            {trocaDeBot && reprogramar && temMidiaTelegram ? (
+              <p className="text-2xs text-fg-3">
+                A mídia vai ser copiada para o cofre do bot {canalNovo?.bot.name} (até 20 MB; o bot precisa ter cofre).
+              </p>
             ) : null}
             {trocaDeBot ? (
               <p className="text-xs text-amber-300">

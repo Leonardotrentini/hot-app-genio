@@ -87,9 +87,43 @@ describe("reprogramar post já enviado", () => {
 
     db.channelPost.findUnique.mockResolvedValue(enviado());
     db.media.findMany.mockResolvedValue([{ id: "m1" }]);
-    db.channel.findUnique.mockResolvedValue({ id: "c9", botId: "b2", chatId: "-100outro", title: "Outro" });
-    await expect(reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { api })).rejects.toThrow(/outro bot/);
+    db.channel.findUnique.mockResolvedValue({ id: "c9", botId: "b2", chatId: "-100outro", title: "Outro", bot: { tokenEnc: "y", vaultChatId: null } });
+    await expect(reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { api })).rejects.toThrow(/canal-cofre/);
     expect(db.channelPost.create).not.toHaveBeenCalled();
+  });
+
+  it("canal de outro bot: copia a mídia para o cofre do bot novo", async () => {
+    db.media.findMany.mockResolvedValue([{ id: "m1", telegramFileId: "FILE_B1" }]);
+    db.channel.findUnique.mockResolvedValue({
+      id: "c9", botId: "b2", chatId: "-100outro", title: "Outro", bot: { tokenEnc: "tok2", vaultChatId: "-100cofre2" },
+    });
+    const transfer = vi.fn(async () => "FILE_B2");
+    const r = await reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { api: apiFalsa(), transfer });
+    expect(transfer).toHaveBeenCalledWith({ fromTokenEnc: "x", toTokenEnc: "tok2", toVaultChatId: "-100cofre2", fileId: "FILE_B1", tipo: "video" });
+    expect(db.channelPost.create.mock.calls[0][0].data).toMatchObject({
+      botId: "b2", channelId: "c9", mediaUrl: "FILE_B2", mediaType: "video", mediaIdsJson: "[]",
+    });
+    expect(r.novo.midia).toMatch(/copiada/);
+
+    // erro da cópia (arquivo acima de 20 MB) chega ao usuário e nada é criado
+    db.channelPost.create.mockClear();
+    const falha = vi.fn(async () => {
+      throw new Error("O Telegram só deixa o bot baixar arquivos de até 20 MB");
+    });
+    await expect(reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { transfer: falha })).rejects.toThrow(/20 MB/);
+    expect(db.channelPost.create).not.toHaveBeenCalled();
+  });
+
+  it("post com link já enviado usa o link (vale em qualquer bot), sem recuperar do canal", async () => {
+    const link = "https://abc.supabase.co/storage/v1/object/public/previas-media/x.mp4";
+    db.channelPost.findUnique.mockResolvedValue(enviado({ mediaIdsJson: "[]", mediaUrl: link }));
+    db.channel.findUnique.mockResolvedValue({ id: "c9", botId: "b2", chatId: "-100outro", title: "Outro", bot: { tokenEnc: "y", vaultChatId: null } });
+    const api = apiFalsa();
+    const transfer = vi.fn();
+    await reschedulePost({ postId: "p1", quando: amanha(), channelId: "c9" }, { api, transfer });
+    expect(api.forwardMessage).not.toHaveBeenCalled();
+    expect(transfer).not.toHaveBeenCalled();
+    expect(db.channelPost.create.mock.calls[0][0].data).toMatchObject({ botId: "b2", mediaUrl: link, mediaType: "video" });
   });
 
   it("post só de texto vai para outro canal (inclusive de outro bot)", async () => {

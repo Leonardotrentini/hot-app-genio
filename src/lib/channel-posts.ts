@@ -304,6 +304,43 @@ async function midiaDoCanal(api: ForwardApi, vaultChatId: string, channelChatId:
   return null;
 }
 
+/** Por download o Telegram só entrega ao bot arquivos de até 20 MB. */
+const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+
+/** Copia um arquivo do Telegram de um bot para outro e devolve o file_id que vale no bot de destino. */
+export type TransferFn = (a: {
+  fromTokenEnc: string;
+  toTokenEnc: string;
+  toVaultChatId: string;
+  fileId: string;
+  tipo: "photo" | "video" | "document";
+}) => Promise<string>;
+
+const GRANDE_DEMAIS =
+  "O Telegram só deixa o bot baixar arquivos de até 20 MB, e esta mídia é maior: envie o arquivo na Biblioteca do bot do canal novo e agende um post com ela";
+
+/** O bot de origem baixa o arquivo e o bot de destino o envia ao próprio cofre (a cópia fica guardada lá). */
+export const transferirArquivo: TransferFn = async ({ fromTokenEnc, toTokenEnc, toVaultChatId, fileId, tipo }) => {
+  const src = createTelegramClient(fromTokenEnc);
+  let file: { file_path?: string; file_size?: number };
+  try {
+    file = await src.api.getFile(fileId);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/file is too big/i.test(msg)) throw new Error(GRANDE_DEMAIS);
+    throw new Error(`Não consegui pegar a mídia no bot de origem: ${msg.slice(0, 160)}`);
+  }
+  if ((file.file_size ?? 0) > MAX_DOWNLOAD_BYTES) throw new Error(GRANDE_DEMAIS);
+  if (!file.file_path) throw new Error("O Telegram não devolveu o arquivo da mídia");
+  const res = await fetch(`https://api.telegram.org/file/bot${src.token}/${file.file_path}`);
+  if (!res.ok) throw new Error(`Não consegui baixar a mídia do Telegram (HTTP ${res.status})`);
+  const data = new Uint8Array(await res.arrayBuffer());
+  const nome = file.file_path.split("/").pop() || "midia";
+  const { uploadToVault } = await import("./media/library");
+  const up = await uploadToVault(createTelegramClient(toTokenEnc), toVaultChatId, tipo, data, nome);
+  return up.fileId;
+};
+
 /**
  * Cria um post agendado novo com o conteúdo de um post que já saiu (ou falhou/foi cancelado).
  * O post original fica como está, no canal e no histórico (o Telegram não deixa mudar a data de uma mensagem).
@@ -311,7 +348,7 @@ async function midiaDoCanal(api: ForwardApi, vaultChatId: string, channelChatId:
  */
 export async function reschedulePost(
   input: { postId: string; quando: Date; texto?: string; channelId?: string },
-  opts: { api?: ForwardApi } = {},
+  opts: { api?: ForwardApi; transfer?: TransferFn } = {},
 ) {
   if (Number.isNaN(input.quando.getTime())) throw new Error("Data/hora inválida");
   if (input.quando.getTime() < Date.now() - 60_000) throw new Error("Esse horário já passou: escolha um horário futuro");
@@ -328,15 +365,19 @@ export async function reschedulePost(
     throw new Error("Esse post ainda não saiu: use editar_post_canal para mudar a data");
   }
 
-  let destino = { id: post.channelId, botId: post.botId, title: post.channel.title };
+  let destino: { id: string; botId: string; title: string; bot?: { tokenEnc: string; vaultChatId: string | null } } = {
+    id: post.channelId,
+    botId: post.botId,
+    title: post.channel.title,
+  };
   if (input.channelId && input.channelId !== post.channelId) {
     const canal = await prisma.channel.findUnique({
       where: { id: input.channelId },
-      select: { id: true, botId: true, chatId: true, title: true },
+      select: { id: true, botId: true, chatId: true, title: true, bot: { select: { tokenEnc: true, vaultChatId: true } } },
     });
     if (!canal) throw new Error("Canal não encontrado");
     if (canal.chatId.startsWith("pending:")) throw new Error("Esse canal ainda não foi vinculado: envie /vincular nele primeiro");
-    destino = { id: canal.id, botId: canal.botId, title: canal.title };
+    destino = { id: canal.id, botId: canal.botId, title: canal.title, bot: canal.bot };
   }
   const outroBot = destino.botId !== post.botId;
 
@@ -354,8 +395,12 @@ export async function reschedulePost(
       ? await prisma.media.findMany({ where: { botId: post.botId, id: { in: libraryIds }, status: "ready" }, select: { id: true } })
       : [];
     const msgIds = msgIdsOf(post.telegramMessageIdsJson);
+    const porLink = Boolean(post.mediaUrl && /^https?:\/\//i.test(post.mediaUrl) && post.mediaType !== "album");
     if (libraryIds.length && naBiblioteca.length === libraryIds.length) {
       midia = { mediaIdsJson: post.mediaIdsJson, mediaType: post.mediaType, mediaUrl: null, origem: "Biblioteca" };
+    } else if (porLink) {
+      // o link vale para qualquer bot; se o Telegram não baixar, o envio baixa e manda o arquivo
+      midia = { mediaIdsJson: "[]", mediaType: post.mediaType, mediaUrl: post.mediaUrl, origem: "link original" };
     } else if (post.status === "sent" && msgIds.length === 1 && post.bot.vaultChatId) {
       const api = opts.api ?? (createTelegramClient(post.bot.tokenEnc).api as unknown as ForwardApi);
       const rec = await midiaDoCanal(api, post.bot.vaultChatId, post.channel.chatId, msgIds[0]);
@@ -364,8 +409,6 @@ export async function reschedulePost(
       } else if (!post.message.trim()) {
         throw new Error("Não achei mídia na mensagem original do canal");
       }
-    } else if (post.mediaUrl && /^https?:\/\//i.test(post.mediaUrl) && post.mediaType !== "album") {
-      midia = { mediaIdsJson: "[]", mediaType: post.mediaType, mediaUrl: post.mediaUrl, origem: "link original" };
     } else if (post.mediaType === "album" || msgIds.length > 1) {
       throw new Error("Álbum com mídia apagada da Biblioteca: não dá para reprogramar. Envie as mídias de novo e agende um post novo");
     } else if (post.status === "sent" && msgIds.length === 1 && !post.bot.vaultChatId) {
@@ -373,9 +416,29 @@ export async function reschedulePost(
     } else {
       throw new Error("A mídia deste post foi apagada da Biblioteca e não há mensagem no canal para recuperá-la");
     }
-    // file_id do Telegram (Biblioteca ou recuperado) só vale no bot de origem
-    if (outroBot && midia.origem !== "link original") {
-      throw new Error("A mídia deste post é do Telegram de outro bot: escolha um canal do mesmo bot");
+    // file_id do Telegram (Biblioteca ou recuperado) só vale no bot de origem: passa o arquivo para o bot do canal novo
+    if (outroBot && midia.origem !== "link original" && midia.mediaType !== "none") {
+      if (midia.mediaType === "album") {
+        throw new Error("Álbum não pode ir para canal de outro bot: envie as mídias na Biblioteca do bot do canal novo");
+      }
+      if (!destino.bot?.vaultChatId) {
+        throw new Error("O bot do canal novo não tem canal-cofre: defina o cofre dele para receber a mídia");
+      }
+      let fileId = midia.mediaUrl;
+      if (midia.origem === "Biblioteca") {
+        const [item] = await prisma.media.findMany({ where: { id: libraryIds[0] }, select: { telegramFileId: true } });
+        fileId = item?.telegramFileId ?? null;
+      }
+      if (!fileId) throw new Error("Não achei o arquivo da mídia no Telegram");
+      const tipo = midia.mediaType as "photo" | "video" | "document";
+      const novoFileId = await (opts.transfer ?? transferirArquivo)({
+        fromTokenEnc: post.bot.tokenEnc,
+        toTokenEnc: destino.bot.tokenEnc,
+        toVaultChatId: destino.bot.vaultChatId,
+        fileId,
+        tipo,
+      });
+      midia = { mediaIdsJson: "[]", mediaType: tipo, mediaUrl: novoFileId, origem: `${midia.origem}, copiada para o outro bot` };
     }
   }
 

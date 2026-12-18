@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-17: reprogramar para canal de outro bot
+- **O que mudou:** ao reprogramar para um canal de outro bot, a mídia do Telegram (da Biblioteca ou recuperada do canal) é copiada: o bot de origem baixa o arquivo e o bot do canal novo o envia ao próprio cofre, e o post novo usa esse arquivo. Post enviado com mídia por link agora reusa o link (vale para qualquer bot) em vez de recuperar a mídia do canal. No painel, a lista de canais do Reprogramar mostra os de outros bots (menos para álbum) e avisa da cópia. Principais arquivos: `src/lib/channel-posts.ts` (`transferirArquivo`, `reschedulePost`), `src/app/(dashboard)/channels/page.tsx`, `src/lib/mcp/tools.ts`.
+- **Por quê:** aparecia "A mídia deste post é do Telegram de outro bot" ao trocar o canal para outro bot. Cada bot só consegue enviar arquivos que ele mesmo guardou no Telegram.
+- **Limites:** o Telegram só deixa o bot baixar até 20 MB; acima disso aparece um aviso para enviar o arquivo na Biblioteca do outro bot. Álbum não muda de bot. O bot do canal novo precisa ter cofre.
+- **Testes:** `npm test` (181 testes), `npx tsc --noEmit` sem erros e lint só com os 3 avisos antigos. Não testado com o Telegram; tela não aberta no navegador por falta do `.env`.
+- **Pendente:** conferir em produção com um post real. Sem migração nem variável nova.
+
 ## 2026-12-17: Postar agora no Reprogramar
 - **O que mudou:** o painel Reprogramar ganhou o botão **Postar agora**, ao lado de "Agendar de novo". Ele pede confirmação, cria a cópia e envia na hora. A rota `POST /api/channel-posts/reprogramar` aceita `sendNow` (dispensa a data) e tem 60 s de limite. Se o envio falha, a cópia fica no histórico com status de falha e o motivo aparece no painel. Principais arquivos: `src/app/(dashboard)/channels/page.tsx`, `src/app/api/channel-posts/reprogramar/route.ts`.
 - **Por quê:** pedido para repostar na hora sem escolher data.
