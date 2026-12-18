@@ -6,6 +6,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 const { reschedulePost } = await import("@/lib/channel-posts");
 const { tools } = await import("@/lib/mcp/tools");
 const { createMcpServer } = await import("@/lib/mcp/protocol");
+const reprogramarRoute = await import("@/app/api/channel-posts/reprogramar/route");
 
 const amanha = () => new Date(Date.now() + 86_400_000);
 
@@ -115,5 +116,29 @@ describe("reprogramar post já enviado", () => {
     })) as { result: { isError?: boolean } };
     expect(r.result.isError).toBeFalsy();
     expect(db.channelPost.create.mock.calls[0][0].data.scheduledAt).toEqual(new Date(`${ano}-01-03T00:00:00Z`));
+  });
+
+  it("rota do painel: reprograma, e recusa post ou canal fora do alcance", async () => {
+    const ano = new Date().getFullYear() + 1;
+    const req = (body: object) =>
+      new Request("http://x/api/channel-posts/reprogramar", { method: "POST", body: JSON.stringify(body) });
+
+    db.channelPost.findFirst.mockResolvedValue({ id: "p1" });
+    const ok = await reprogramarRoute.POST(req({ id: "p1", scheduledAt: `${ano}-01-02T21:00` }));
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).novo.id).toBe("novo");
+    expect(db.channelPost.create.mock.calls[0][0].data.scheduledAt).toEqual(new Date(`${ano}-01-03T00:00:00Z`));
+
+    db.channel.findFirst.mockResolvedValue(null);
+    expect((await reprogramarRoute.POST(req({ id: "p1", scheduledAt: `${ano}-01-02T21:00`, channelId: "x" }))).status).toBe(404);
+
+    db.channelPost.findFirst.mockResolvedValue(null);
+    expect((await reprogramarRoute.POST(req({ id: "p1", scheduledAt: `${ano}-01-02T21:00` }))).status).toBe(404);
+    expect((await reprogramarRoute.POST(req({ id: "p1" }))).status).toBe(400);
+
+    db.channelPost.findFirst.mockResolvedValue({ id: "p1" });
+    const passado = await reprogramarRoute.POST(req({ id: "p1", scheduledAt: "2020-01-01T10:00" }));
+    expect(passado.status).toBe(400);
+    expect((await passado.json()).error).toMatch(/já passou/);
   });
 });

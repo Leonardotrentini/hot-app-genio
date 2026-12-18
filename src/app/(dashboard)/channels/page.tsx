@@ -11,7 +11,7 @@ import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
 import { ActionMenu, Sheet } from "@/components/overlays";
-import { Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
+import { CalendarClock, Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
 import { texto } from "@/lib/labels";
 
 type Bot = { id: string; name: string; username: string | null };
@@ -1062,6 +1062,17 @@ function PostHistory({
                       <Pencil className="h-3 w-3" /> Editar
                     </button>
                   ) : null}
+                  {p.status === "sent" || p.status === "failed" || p.status === "cancelled" ? (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-xs text-accent hover:underline disabled:opacity-40"
+                      disabled={busy}
+                      onClick={() => setEditing(p)}
+                      title="Agenda de novo este post (mesmo texto e mídia) em outra data; o original continua no canal"
+                    >
+                      <CalendarClock className="h-3 w-3" /> Reprogramar
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="shrink-0 text-xs text-red-300 hover:text-red-200 disabled:opacity-40"
@@ -1200,18 +1211,23 @@ function EditPostSheet({
   const [err, setErr] = useState<string | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
 
+  // post que já saiu (ou falhou/foi cancelado): cria uma cópia agendada em vez de editar
+  const reprogramar = Boolean(post && post.status !== "scheduled" && post.status !== "draft");
+
   // carrega os valores do post ao abrir (sem efeito: compara o id durante a renderização)
   if (post && post.id !== loadedId) {
     setLoadedId(post.id);
     setChannelId(post.channelId);
     setMessage(post.message);
-    setWhen(toSaoPauloInput(post.scheduledAt));
+    setWhen(reprogramar ? "" : toSaoPauloInput(post.scheduledAt));
     setErr(null);
   }
   if (!post && loadedId) setLoadedId(null);
 
-  // mídia da biblioteca só funciona no bot que a importou
-  const usaBiblioteca = Boolean(post?.midias?.length);
+  // mídia da biblioteca (ou recuperada do canal ao reprogramar) só funciona no bot que a importou
+  const midiaPorLink = Boolean(post?.mediaUrl && /^https?:\/\//i.test(post.mediaUrl));
+  const usaBiblioteca =
+    Boolean(post?.midias?.length) || (reprogramar && Boolean(post) && post!.mediaType !== "none" && !midiaPorLink);
   const destinos = post
     ? channels.filter(
         (c) =>
@@ -1227,6 +1243,7 @@ function EditPostSheet({
 
   async function save() {
     if (!post) return;
+    if (reprogramar) return reschedule();
     setSaving(true);
     setErr(null);
     try {
@@ -1256,19 +1273,56 @@ function EditPostSheet({
     }
   }
 
+  async function reschedule() {
+    if (!post) return;
+    if (!when) {
+      setErr("Escolha a nova data e hora");
+      return;
+    }
+    setSaving(true);
+    setErr(null);
+    try {
+      const body: Record<string, string> = { id: post.id, scheduledAt: when };
+      if (message !== post.message) body.message = message;
+      if (channelId !== post.channelId) body.channelId = channelId;
+      const r = await fetch("/api/channel-posts/reprogramar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(d.error || "Falha ao reprogramar");
+        return;
+      }
+      toast.success("Post reprogramado", {
+        descricao: `${d.novo?.canal || post.channel?.title || ""} · ${new Date(d.novo?.agendadoPara || Date.now()).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+      });
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Sheet
       open={Boolean(post)}
       onClose={onClose}
-      title="Editar post agendado"
-      description={post ? `${post.channel?.title || "Canal"} · canal, texto e horário (a mídia continua a mesma)` : undefined}
+      title={reprogramar ? "Reprogramar post" : "Editar post agendado"}
+      description={
+        post
+          ? reprogramar
+            ? `${post.channel?.title || "Canal"} · cria uma cópia agendada com a mesma mídia; o post original continua no canal`
+            : `${post.channel?.title || "Canal"} · canal, texto e horário (a mídia continua a mesma)`
+          : undefined
+      }
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
           <Button onClick={() => void save()} disabled={saving}>
-            {saving ? "Salvando…" : "Salvar"}
+            {saving ? (reprogramar ? "Agendando…" : "Salvando…") : reprogramar ? "Agendar de novo" : "Salvar"}
           </Button>
         </div>
       }
@@ -1290,7 +1344,7 @@ function EditPostSheet({
               ))}
             </Select>
             {usaBiblioteca ? (
-              <p className="text-2xs text-fg-3">A mídia é da biblioteca: só aparecem canais do mesmo bot.</p>
+              <p className="text-2xs text-fg-3">A mídia é do Telegram deste bot: só aparecem canais do mesmo bot.</p>
             ) : null}
             {trocaDeBot ? (
               <p className="text-xs text-amber-300">
@@ -1303,7 +1357,7 @@ function EditPostSheet({
             <EmojiTextArea rows={7} value={message} onChange={(e) => setMessage(e.target.value)} />
           </div>
           <div className="space-y-1.5">
-            <Label>Data e hora (São Paulo)</Label>
+            <Label>{reprogramar ? "Nova data e hora (São Paulo)" : "Data e hora (São Paulo)"}</Label>
             <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           </div>
           {err ? <p className="text-sm text-red-300">{err}</p> : null}

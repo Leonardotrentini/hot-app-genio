@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-17: botão Reprogramar no histórico de envios
+- **O que mudou:** em Canais → Histórico de envios, posts enviados, com falha ou cancelados ganharam o botão **Reprogramar**, ao lado de Apagar. Ele abre o mesmo painel lateral do Editar, para escolher nova data e hora e, se quiser, mudar texto e canal. "Agendar de novo" cria um post agendado novo com a mesma mídia; o original continua no canal. Nova rota `POST /api/channel-posts/reprogramar`, que usa o mesmo `reschedulePost` do MCP e respeita o filtro por modelo. Principais arquivos: `src/app/(dashboard)/channels/page.tsx`, `src/app/api/channel-posts/reprogramar/route.ts`.
+- **Por quê:** pedido para reprogramar pelo painel, não só pelo MCP. Mídia da Biblioteca ou recuperada do canal só vai para canais do mesmo bot; mídia por link vai para qualquer canal.
+- **Testes:** `npm test` (178 testes, incluindo a rota em `tests/reprogramar-post.test.ts`), `npx tsc --noEmit` sem erros e lint só com os 3 avisos antigos. Tela não aberta no navegador por falta do `.env`.
+- **Pendente:** conferir o botão em produção com um post real. Sem migração nem variável nova.
+
 ## 2026-12-17: vídeo acima de 20 MB no post de canal
 - **O que mudou:** quando o post leva mídia por link (upload feito no próprio post, fora da Biblioteca) e o Telegram responde "failed to get HTTP URL content", o servidor baixa o arquivo (só https público, até 50 MB) e o envia direto ao Telegram. A rota `/api/channel-posts` ganhou 60 s de limite para o "Publicar agora". Principais arquivos: `src/lib/channel-posts.ts` (`sendSingleMedia`, `downloadForUpload`), `src/app/api/channel-posts/route.ts`.
 - **Por quê:** por link o Telegram só baixa até 20 MB (foto: 5 MB), mas o painel aceita upload de até 50 MB. Vídeos entre 20 e 50 MB falhavam. O link continua sendo a primeira tentativa, que é mais rápida.
