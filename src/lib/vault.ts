@@ -400,3 +400,34 @@ export async function assertNotVaultChannels(channelIds: (string | null | undefi
   const hit = channels.find((c) => vaults.has(c.chatId));
   if (hit) throw new Error(`"${hit.title}": ${VAULT_DELIVERY_BLOCK_MESSAGE}`);
 }
+
+// ───────────────────────── Canal de venda (entrega) ─────────────────────────
+
+/**
+ * Cadastra um canal/grupo detectado como canal de venda do bot (onde quem paga é convidado).
+ * Exige o bot admin com "convidar usuários"; recusa o cofre de qualquer bot. Idempotente.
+ */
+export async function vincularCanalVenda(input: { botId: string; chatId?: string; titulo?: string }) {
+  const bot = await prisma.bot.findUnique({ where: { id: input.botId }, select: { id: true } });
+  if (!bot) throw new Error("Bot não encontrado");
+  let chatId = input.chatId?.trim();
+  if (!chatId) {
+    if (!input.titulo) throw new Error("Informe chatId ou titulo");
+    chatId = (await resolveChatByTitle(input.botId, input.titulo)).chatId;
+  }
+  const det = await prisma.detectedChat.findUnique({ where: { botId_chatId: { botId: input.botId, chatId } } });
+  if (!det) throw new Error("O bot ainda não foi detectado nesse canal: adicione o bot como administrador e veja listar_chats_detectados");
+  if (det.botStatus !== "administrator" && det.botStatus !== "creator") throw new Error("O bot não é administrador desse canal");
+  if (!det.canInviteUsers) throw new Error('Falta ligar "convidar usuários" (Invite Users) para o bot nesse canal: sem isso ele não entrega o acesso');
+  if ((await vaultChatIdSet()).has(chatId)) throw new Error("Esse canal é cofre de mídias: não pode ser canal de venda");
+
+  const canal = await prisma.channel.upsert({
+    where: { botId_chatId: { botId: input.botId, chatId } },
+    update: { title: det.title, type: det.type, isActive: true },
+    create: { botId: input.botId, chatId, title: det.title, type: det.type },
+  });
+  await prisma.auditLog.create({
+    data: { botId: input.botId, action: "channel.linked", meta: JSON.stringify({ channelId: canal.id, chatId, via: "mcp" }) },
+  });
+  return { ok: true, canal: { id: canal.id, titulo: canal.title, chatId: canal.chatId, botId: canal.botId } };
+}

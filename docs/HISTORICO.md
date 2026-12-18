@@ -14,6 +14,11 @@ Formato:
 
 ---
 
+## 2026-12-18: canal de venda pelo MCP
+- **O que mudou:** a ferramenta `vincular_canal_venda` do MCP (versão 1.9.0) cadastra um canal detectado como canal de venda do bot, igual ao "Adicionar canal" do painel. Ela exige o bot admin com "convidar usuários" e recusa cofres (`src/lib/vault.ts`, `vincularCanalVenda`). Também foram corrigidos os tipos de `tests/flow-audio.test.ts`: o commit anterior passou nos testes, mas falhava no `tsc`.
+- **Por quê:** ligar o canal Thayna | VIP 🔥 ao bot de teste @ThaynaMonteiroVIP_bot sem abrir o painel.
+- **Testes:** `npm test` e `npx tsc --noEmit` sem erros, com 2 testes novos em `tests/canal-venda.test.ts`.
+
 ## 2026-12-18: áudio das etapas pelo MCP
 - **O que mudou:** duas ferramentas novas no MCP (versão 1.8.0). `preparar_upload_audio` devolve uma URL assinada do Supabase Storage (bucket `previas-media`, pasta `audios/`) para subir o arquivo do computador por PUT. `anexar_audio_etapa` liga o áudio à etapa: aceita o link do Storage (confere com HEAD se o arquivo chegou), um link do Drive/Dropbox/https (o servidor baixa até 20 MB, confere se é áudio e guarda no Storage) ou `null` para tirar. A lógica fica em `src/lib/flow-audio.ts`, e o README explica o uso.
 - **Por quê:** o Claude (ou quem usa o MCP) consegue colocar os áudios no fluxo sozinho, sem abrir o painel.

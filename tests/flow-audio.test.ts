@@ -7,7 +7,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 const PUB = "https://sb.supabase.co/storage/v1/object/public/previas-media/";
 const storage = {
   createSignedUploadUrl: vi.fn(async (path: string) => ({ data: { signedUrl: `https://sb/upload/${path}?token=t`, path }, error: null })),
-  upload: vi.fn(async () => ({ error: null })),
+  upload: vi.fn(async (_path: string, _body: unknown, _opts?: unknown) => ({ error: null })),
   getPublicUrl: (path: string) => ({ data: { publicUrl: `${PUB}${path}` } }),
 };
 vi.mock("@/utils/supabase/admin", () => ({ createAdminClient: () => ({ storage: { from: () => storage } }) }));
@@ -47,7 +47,7 @@ describe("áudio da etapa pelo MCP", () => {
   });
 
   it("link externo: baixa, guarda no Storage e liga; tira com null", async () => {
-    const fetcher = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } }));
+    const fetcher = vi.fn(async (_u: string) => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mpeg" } }));
     const r = await a.anexarAudioEtapa({ stepId: "S1", audio: "https://www.dropbox.com/s/abc/oi.mp3?dl=0" }, fetcher as never);
     expect(String(fetcher.mock.calls[0][0])).toContain("dl=1");
     expect(storage.upload.mock.calls[0][0]).toMatch(/^audios\/.+\.mp3$/);

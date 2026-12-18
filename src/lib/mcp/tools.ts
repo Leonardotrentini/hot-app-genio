@@ -807,6 +807,21 @@ export const tools: McpTool[] = [
   }),
 
   tool({
+    name: "vincular_canal_venda",
+    description:
+      "Cadastra um canal/grupo como canal de VENDA do bot (onde quem paga é convidado), por chatId ou pelo título entre os " +
+      "chats detectados. O mesmo canal pode ser de vários bots. Exige o bot admin com \"convidar usuários\"; não aceita cofre. " +
+      "Depois use o id devolvido em criar_plano (channelId).",
+    input: z.object({
+      botId: id,
+      chatId: z.string().optional().describe("Chat ID, ex.: -1001234567890"),
+      titulo: z.string().optional().describe("Título do canal (de listar_chats_detectados)"),
+    }),
+    annotations: { idempotentHint: true },
+    run: async ({ botId, chatId, titulo }) => (await import("@/lib/vault")).vincularCanalVenda({ botId, chatId, titulo }),
+  }),
+
+  tool({
     name: "ver_cofre",
     description: "Cofre do bot: título, chatId, status (ok | quebrado | nao_verificado | nao_definido), última verificação e mídias guardadas.",
     input: z.object({ botId: id }),
