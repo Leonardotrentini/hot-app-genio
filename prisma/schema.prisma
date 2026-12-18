@@ -249,6 +249,10 @@ model Channel {
   type       String   @default("channel")
   inviteLink String?
   isActive   Boolean  @default(true)
+  /// Botões de URL usados nos posts sem botões próprios (JSON [{texto,url}])
+  botoesPadraoJson String @default("[]")
+  /// Texto da mensagem que leva os botões depois de um álbum (álbum não aceita botões)
+  textoBotoesAlbum String @default("👇")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -390,6 +394,8 @@ model ChannelPost {
   mediaIdsJson String   @default("[]") // ids da tabela media (1 = mídia única, 2..10 = álbum)
   /// message_id(s) no canal depois de enviado (para poder apagar no Telegram)
   telegramMessageIdsJson String @default("[]")
+  /// Botões de URL do post (JSON [{texto,url}]). null = usa os botões padrão do canal; "[]" = sem botões
+  botoesJson  String?
   status      String    @default("draft") // draft | scheduled | sent | failed | cancelled
   scheduledAt DateTime?
   sentAt      DateTime?

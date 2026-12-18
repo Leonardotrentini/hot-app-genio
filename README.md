@@ -42,6 +42,21 @@ A exclusão fica gravada em `pending_deletions`. Até 40 s ela é feita logo dep
 `/api/cron/pending-deletions`, que roda a cada minuto, apaga o que tiver sobrado. Ela não respeita o horário de silêncio.
 Para testar só o cron, defina `APAGAR_SO_PELO_CRON=1`.
 
+## Botões nos posts de canal
+
+Os posts de canal podem ter botões de link abaixo da mensagem: até 8, um por linha, texto com até 64 caracteres, link
+`https://` ou `tg://`.
+
+- **No post** (Canais → Cadência, Editar ou Reprogramar): escolha "Botões padrão do canal", "Botões só deste post" ou
+  "Sem botões".
+- **No canal** (Canais → Editar): os **botões padrão** saem em todo post sem botões próprios, inclusive nos já agendados
+  e nos criados pelo lote de pasta.
+- **Álbum:** o Telegram não aceita botão em álbum. O álbum sai e, logo depois, vai uma mensagem curta com os botões.
+  O texto dela é configurado no canal (padrão "👇").
+- **Rastreamento:** link `t.me/bot?start=…` no botão ganha o código do post, como acontece com os links do texto.
+- **No MCP:** `botoes` em `agendar_post_canal`, `agendar_lote_pasta`, `editar_post_canal` e `reprogramar_post`;
+  `botoesPadrao` e `textoBotoesAlbum` em `editar_canal`.
+
 ## Webhook Telegram em local
 
 Use ngrok/cloudflared, defina `APP_URL` e registre webhook no bot.

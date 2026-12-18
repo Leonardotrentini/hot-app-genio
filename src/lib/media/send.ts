@@ -1,6 +1,6 @@
 /** Envio de mídias da biblioteca (por file_id) para um chat. */
 import type { Api, InlineKeyboard } from "grammy";
-import type { InputMediaDocument, InputMediaPhoto, InputMediaVideo } from "grammy/types";
+import type { InlineKeyboardMarkup, InputMediaDocument, InputMediaPhoto, InputMediaVideo } from "grammy/types";
 import type { MediaTipo } from "./library";
 
 type Item = { tipo: MediaTipo; fileId: string };
@@ -9,7 +9,9 @@ const CAPTION_MAX = 1024;
 
 export type MediaOpts = {
   text?: string;
-  replyMarkup?: InlineKeyboard;
+  replyMarkup?: InlineKeyboard | InlineKeyboardMarkup;
+  /** texto da mensagem que leva os botões quando eles não vão na mídia (padrão "👇") */
+  textoBotoes?: string;
   parseMode?: "HTML";
   /** recebe os ids de todas as mensagens enviadas */
   messageIds?: number[];
@@ -60,7 +62,7 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
     const textoSobra = !captionFits ? text : "";
     const botoesSobra = opts.replyMarkup && (!captionFits || opts.botoesSeparados) ? opts.replyMarkup : undefined;
     if (textoSobra || botoesSobra) {
-      keep(await api.sendMessage(chatId, textoSobra || "👇", { parse_mode, reply_markup: botoesSobra }), false);
+      keep(await api.sendMessage(chatId, textoSobra || opts.textoBotoes || "👇", { parse_mode, reply_markup: botoesSobra }), false);
       sent += 1;
     }
     return sent;
@@ -76,7 +78,7 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
   keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[], protect), true);
   sent += 1;
   if ((!captionFits && text) || opts.replyMarkup) {
-    keep(await api.sendMessage(chatId, (!captionFits && text) || "👇", { parse_mode, reply_markup: opts.replyMarkup }), false);
+    keep(await api.sendMessage(chatId, (!captionFits && text) || opts.textoBotoes || "👇", { parse_mode, reply_markup: opts.replyMarkup }), false);
     sent += 1;
   }
   return sent;

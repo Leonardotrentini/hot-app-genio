@@ -1,5 +1,6 @@
 /** Distribuição automática das mídias de uma pasta em horários (fuso de Brasília, UTC-3). */
 import { prisma } from "@/lib/prisma";
+import { botoesParaGravar, type BotaoUrl } from "@/lib/channel-buttons";
 
 const BR_OFFSET_MS = 3 * 60 * 60 * 1000;
 
@@ -73,6 +74,8 @@ export async function scheduleFolderBatch(input: {
   legendas?: string[];
   /** pula mídias que já foram postadas (ou estão agendadas) neste canal */
   pularUsadas?: boolean;
+  /** botões de todos os posts do lote; omitido = usa os botões padrão do canal */
+  botoes?: BotaoUrl[] | null;
   dryRun: boolean;
 }) {
   const channel = await prisma.channel.findUnique({ where: { id: input.channelId } });
@@ -128,6 +131,7 @@ export async function scheduleFolderBatch(input: {
         message: c.legenda,
         mediaType: "library",
         mediaIdsJson: JSON.stringify([c.midiaId]),
+        botoesJson: botoesParaGravar(input.botoes) ?? null,
         status: "scheduled",
         scheduledAt: new Date(c.quando),
       })),

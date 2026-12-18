@@ -1,4 +1,6 @@
 import { InputFile } from "grammy";
+import type { InlineKeyboardMarkup } from "grammy/types";
+import { botoesEfetivos, botoesParaGravar, type BotaoUrl, tecladoDoPost } from "./channel-buttons";
 import { prisma } from "./prisma";
 import { assertSafeExternalUrl } from "./security";
 import { createTelegramClient } from "./telegram";
@@ -20,7 +22,7 @@ export function ensureBotStartMention(message: string, botUsername: string | nul
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 type MediaInput = string | InputFile;
-type SendOpts = { caption?: string; parse_mode: "HTML" };
+type SendOpts = { caption?: string; parse_mode: "HTML"; reply_markup?: InlineKeyboardMarkup };
 /** Parte da API do Telegram usada para mandar uma mídia única. */
 export type SingleMediaApi = {
   sendPhoto(chatId: string, m: MediaInput, o: SendOpts): Promise<{ message_id?: number }>;
@@ -115,6 +117,8 @@ export async function publishChannelPost(postId: string) {
   // links do bot no post levam o código do próprio post (?start=p_<id>) → /starts por post
   const message = tagPostLinks(ensureBotStartMention(post.message || "", post.bot.username), post.id);
   const caption = message || undefined;
+  // botões do post (ou os padrão do canal), um por linha
+  const reply_markup = tecladoDoPost(botoesEfetivos(post, post.channel), post.id);
 
   try {
     const messageIds: number[] = [];
@@ -126,15 +130,21 @@ export async function publishChannelPost(postId: string) {
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(post.botId, libraryIds);
-      await sendLibraryMedia(tg.api, chatId, items, { text: message, messageIds });
+      await sendLibraryMedia(tg.api, chatId, items, {
+        text: message,
+        messageIds,
+        replyMarkup: reply_markup,
+        textoBotoes: post.channel.textoBotoesAlbum || "👇",
+      });
     } else if ((post.mediaType === "photo" || post.mediaType === "video" || post.mediaType === "document") && post.mediaUrl) {
-      keep(await sendSingleMedia(tg.api as unknown as SingleMediaApi, chatId, post.mediaType, post.mediaUrl, { caption, parse_mode: "HTML" }));
+      keep(await sendSingleMedia(tg.api as unknown as SingleMediaApi, chatId, post.mediaType, post.mediaUrl, { caption, parse_mode: "HTML", ...(reply_markup ? { reply_markup } : {}) }));
     } else {
       if (!message) throw new Error("Mensagem vazia");
       keep(
         await tg.api.sendMessage(chatId, message, {
           parse_mode: "HTML",
           link_preview_options: { is_disabled: false },
+          ...(reply_markup ? { reply_markup } : {}),
         }),
       );
     }
@@ -154,6 +164,7 @@ export async function publishChannelPost(postId: string) {
         mensagens: messageIds.length,
         caracteres: (post.message || "").length,
         temLink: /t\.me\//.test(message),
+        botoes: reply_markup?.inline_keyboard.length ?? 0,
       },
     });
     return sent;
@@ -347,7 +358,7 @@ export const transferirArquivo: TransferFn = async ({ fromTokenEnc, toTokenEnc, 
  * Mídia: a mesma da Biblioteca, se ainda existir; senão é recuperada da própria mensagem no canal.
  */
 export async function reschedulePost(
-  input: { postId: string; quando: Date; texto?: string; channelId?: string },
+  input: { postId: string; quando: Date; texto?: string; channelId?: string; botoes?: BotaoUrl[] | null },
   opts: { api?: ForwardApi; transfer?: TransferFn } = {},
 ) {
   if (Number.isNaN(input.quando.getTime())) throw new Error("Data/hora inválida");
@@ -453,6 +464,8 @@ export async function reschedulePost(
       mediaUrl: midia.mediaUrl,
       mediaType: midia.mediaType,
       mediaIdsJson: midia.mediaIdsJson,
+      // mesmos botões do original (null continua usando o padrão do canal de destino)
+      botoesJson: input.botoes !== undefined ? botoesParaGravar(input.botoes) : post.botoesJson,
       status: "scheduled",
       scheduledAt: input.quando,
     },

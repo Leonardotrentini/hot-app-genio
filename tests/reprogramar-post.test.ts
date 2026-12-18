@@ -140,7 +140,7 @@ describe("reprogramar post já enviado", () => {
       result: { tools: { name: string; inputSchema: { properties: object; required?: string[] } }[] };
     };
     const t = lista.result.tools.find((x) => x.name === "reprogramar_post");
-    expect(Object.keys(t!.inputSchema.properties)).toEqual(["postId", "agendarPara", "texto", "channelId"]);
+    expect(Object.keys(t!.inputSchema.properties)).toEqual(["postId", "agendarPara", "texto", "channelId", "botoes"]);
     expect(t!.inputSchema.required).toEqual(["postId", "agendarPara"]);
 
     const ano = new Date().getFullYear() + 1;

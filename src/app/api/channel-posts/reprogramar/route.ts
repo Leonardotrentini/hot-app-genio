@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { publishChannelPost, reschedulePost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
+import { botoesSchema } from "@/lib/channel-buttons";
 
 export const runtime = "nodejs";
 /** postar agora pode baixar e reenviar vídeo de até 50 MB */
@@ -17,6 +18,8 @@ const schema = z.object({
   sendNow: z.boolean().optional(),
   message: z.string().max(4096).optional(),
   channelId: z.string().min(1).optional(),
+  /** botões do post novo (null = padrão do canal; omitido = os do original) */
+  botoes: botoesSchema.nullable().optional(),
 });
 
 /**
@@ -25,8 +28,11 @@ const schema = z.object({
  */
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Informe o post e a nova data" }, { status: 400 });
-  const { id, scheduledAt, message, channelId, sendNow } = parsed.data;
+  if (!parsed.success) {
+    const botao = parsed.error.issues.find((i) => i.path[0] === "botoes");
+    return NextResponse.json({ error: botao ? `Botões: ${botao.message}` : "Informe o post e a nova data" }, { status: 400 });
+  }
+  const { id, scheduledAt, message, channelId, sendNow, botoes } = parsed.data;
   if (!sendNow && !scheduledAt) return NextResponse.json({ error: "Informe a nova data ou poste agora" }, { status: 400 });
 
   const modelo = modeloDaReq(req);
@@ -39,7 +45,7 @@ export async function POST(req: Request) {
 
   try {
     const quando = sendNow ? new Date() : parseBrazilLocalDateTime(String(scheduledAt));
-    const r = await reschedulePost({ postId: id, quando, texto: message, channelId });
+    const r = await reschedulePost({ postId: id, quando, texto: message, channelId, botoes });
     if (!sendNow) return NextResponse.json(r);
     try {
       const enviado = await publishChannelPost(r.novo.id);

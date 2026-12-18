@@ -6,6 +6,7 @@ import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { deleteChannelPosts, publishChannelPost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
 import { resolveLibraryMedia, validateAlbum } from "@/lib/media/library";
+import { botoesParaGravar, botoesSchema, parseBotoes } from "@/lib/channel-buttons";
 
 export const runtime = "nodejs";
 /** envio na hora pode baixar e reenviar vídeo de até 50 MB */
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
   const posts = await prisma.channelPost.findMany({
     where: { ...(channelId ? { channelId } : {}), ...viaBot(modeloDaReq(req)) },
     include: {
-      channel: { select: { id: true, title: true } },
+      channel: { select: { id: true, title: true, botoesPadraoJson: true } },
       bot: { select: { id: true, name: true, username: true } },
     },
     orderBy: [{ scheduledAt: "desc" }, { createdAt: "desc" }],
@@ -42,8 +43,12 @@ export async function GET(req: Request) {
     : [];
   const mediaById = new Map(medias.map((m) => [m.id, m]));
   return NextResponse.json(
-    posts.map(({ telegramMessageIdsJson, ...p }) => ({
+    posts.map(({ telegramMessageIdsJson, channel: { botoesPadraoJson, ...channel }, ...p }) => ({
       ...p,
+      channel,
+      /** null = usa os botões padrão do canal */
+      botoes: p.botoesJson === null ? null : parseBotoes(p.botoesJson),
+      botoesQueSaem: parseBotoes(p.botoesJson ?? botoesPadraoJson),
       midias: idsOf(p.mediaIdsJson).map((id) => mediaById.get(id) ?? { id, nomeArquivo: "(mídia excluída)", pasta: "", tipo: "none" }),
       podeApagarNoCanal: p.status === "sent" && telegramMessageIdsJson !== "[]",
     })),
@@ -70,14 +75,19 @@ const patchSchema = z
     scheduledAt: z.string().min(1).optional(),
     /** canal de destino */
     channelId: z.string().min(1).optional(),
+    /** botões do post: null = volta ao padrão do canal; [] = sem botões */
+    botoes: botoesSchema.nullable().optional(),
   })
-  .refine((v) => v.message !== undefined || v.scheduledAt !== undefined || v.channelId !== undefined);
+  .refine((v) => v.message !== undefined || v.scheduledAt !== undefined || v.channelId !== undefined || v.botoes !== undefined);
 
 /** Edita texto, horário e/ou canal de um post que ainda não saiu (agendado ou rascunho). */
 export async function PATCH(req: Request) {
   const parsed = patchSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Nada para alterar" }, { status: 400 });
-  const { id, message, scheduledAt, channelId } = parsed.data;
+  if (!parsed.success) {
+    const botao = parsed.error.issues.find((i) => i.path[0] === "botoes");
+    return NextResponse.json({ error: botao ? `Botões: ${botao.message}` : "Nada para alterar" }, { status: 400 });
+  }
+  const { id, message, scheduledAt, channelId, botoes } = parsed.data;
 
   const post = await prisma.channelPost.findFirst({
     where: { id, ...viaBot(modeloDaReq(req)) },
@@ -130,6 +140,7 @@ export async function PATCH(req: Request) {
     data: {
       ...(message !== undefined ? { message } : {}),
       ...(quando ? { scheduledAt: quando } : {}),
+      ...(botoes !== undefined ? { botoesJson: botoesParaGravar(botoes) } : {}),
       // o post sai pelo bot do canal: os dois mudam juntos
       ...(destino ? { channelId: destino.id, botId: destino.botId } : {}),
     },
@@ -148,6 +159,8 @@ const postItemSchema = z.object({
   mediaIds: z.array(z.string().min(1)).max(10).optional(),
   scheduledAt: z.string().optional().nullable(),
   sendNow: z.boolean().optional(),
+  /** botões do post; omitido/null = usa os botões padrão do canal; [] = sem botões */
+  botoes: botoesSchema.nullable().optional(),
 });
 
 const schema = z.union([
@@ -194,6 +207,7 @@ async function createOnePost(input: {
       mediaUrl: library ? null : item.mediaUrl || null,
       mediaType: library ? library.mediaType : item.mediaUrl ? item.mediaType : "none",
       mediaIdsJson: JSON.stringify(library ? library.ids : []),
+      botoesJson: botoesParaGravar(item.botoes) ?? null,
       status: "scheduled",
       scheduledAt,
     },
@@ -217,7 +231,11 @@ async function createOnePost(input: {
 export async function POST(req: Request) {
   const parsed = schema.safeParse(await req.json());
   if (!parsed.success) {
-    return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
+    const botao = parsed.error.issues.find((i) => i.path.includes("botoes"));
+    return NextResponse.json(
+      { error: botao ? `Botões: ${botao.message}` : "Dados inválidos", details: parsed.error.flatten() },
+      { status: 400 },
+    );
   }
   const data = parsed.data;
 
@@ -237,6 +255,7 @@ export async function POST(req: Request) {
             mediaIds: data.mediaIds,
             scheduledAt: data.scheduledAt,
             sendNow: data.sendNow,
+            botoes: data.botoes,
           },
         ];
 

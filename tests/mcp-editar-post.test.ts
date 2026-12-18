@@ -67,6 +67,6 @@ describe("MCP: editar_post_canal", () => {
       result: { tools: { name: string; inputSchema: { properties: object } }[] };
     };
     const t = r.result.tools.find((x) => x.name === "editar_post_canal");
-    expect(Object.keys(t!.inputSchema.properties)).toEqual(["postId", "texto", "agendarPara", "channelId"]);
+    expect(Object.keys(t!.inputSchema.properties)).toEqual(["postId", "texto", "agendarPara", "channelId", "botoes"]);
   });
 });

@@ -3,6 +3,7 @@
  * então validações e regras de negócio ficam num lugar só.
  */
 import { z } from "zod";
+import { botoesSchema, botoesView, DESC_BOTOES, parseBotoes } from "@/lib/channel-buttons";
 import { tool, type McpTool } from "./protocol";
 import { hiddenBotLinkHtml } from "@/lib/tg-html";
 import { prisma } from "@/lib/prisma";
@@ -213,6 +214,8 @@ export const tools: McpTool[] = [
           linkConvite: c.inviteLink,
           membros: count.memberships,
           cofre: Boolean(c.isVault),
+          botoesPadrao: parseBotoes(c.botoesPadraoJson as string | null),
+          textoBotoesAlbum: c.textoBotoesAlbum ?? "👇",
         };
       }),
   }),
@@ -309,7 +312,8 @@ export const tools: McpTool[] = [
     name: "listar_posts_canal",
     description:
       "Fila de posts de canal (agendados, enviados, com falha, cancelados). Filtre por canal e status (ex.: scheduled para ver o que ainda vai sair). " +
-      "O texto vem inteiro nos agendados e rascunhos; nos demais, só os primeiros 200 caracteres.",
+      "O texto vem inteiro nos agendados e rascunhos; nos demais, só os primeiros 200 caracteres. botoes = botões próprios " +
+      "(null = usa os botões padrão do canal); botoesQueSaem = os que aparecem de fato.",
     input: z.object({
       channelId: z.string().optional(),
       status: z.enum(["scheduled", "processing", "sent", "failed", "cancelled", "draft"]).optional(),
@@ -320,7 +324,7 @@ export const tools: McpTool[] = [
       (
         await prisma.channelPost.findMany({
           where: { ...(channelId ? { channelId } : {}), ...(status ? { status } : {}) },
-          include: { channel: { select: { title: true } } },
+          include: { channel: { select: { title: true, botoesPadraoJson: true } } },
           orderBy: status === "scheduled" ? { scheduledAt: "asc" } : { createdAt: "desc" },
           take: limite,
         })
@@ -336,6 +340,7 @@ export const tools: McpTool[] = [
           // inteiro no que ainda dá para editar: reescrever a partir de um texto cortado perderia o final
           texto: p.status === "scheduled" || p.status === "draft" ? p.message : String(p.message || "").slice(0, 200),
           erro: p.error || null,
+          ...botoesView(p, p.channel),
         })),
   }),
 
@@ -380,6 +385,10 @@ export const tools: McpTool[] = [
             tipoMidia: z.enum(["photo", "video", "document"]).optional(),
             agendarPara: z.string().optional().describe("ISO 8601 com fuso; omita se enviarAgora"),
             enviarAgora: z.boolean().default(false),
+            botoes: botoesSchema
+              .nullable()
+              .optional()
+              .describe(`${DESC_BOTOES} Omitido = botões padrão do canal; [] = sem botões.`),
           }),
         )
         .min(1)
@@ -409,6 +418,7 @@ export const tools: McpTool[] = [
             quando: p.enviarAgora ? "agora" : p.agendarPara,
             texto: p.texto.slice(0, 200),
             midias: p.midiaIds?.length || (p.midiaId || p.midiaUrl ? 1 : 0),
+            botoes: p.botoes === undefined || p.botoes === null ? "padrão do canal" : p.botoes,
           })),
         };
       }
@@ -424,6 +434,7 @@ export const tools: McpTool[] = [
             ...(p.midiaIds || p.midiaId ? { mediaIds: p.midiaIds || [p.midiaId] } : {}),
             scheduledAt: p.enviarAgora ? null : p.agendarPara,
             sendNow: p.enviarAgora,
+            botoes: p.botoes ?? null,
           })),
         },
       });
@@ -741,20 +752,26 @@ export const tools: McpTool[] = [
 
   tool({
     name: "editar_canal",
-    description: "Altera título interno, link de convite ou Chat ID de um canal no painel.",
+    description:
+      "Altera título interno, link de convite, botões padrão (usados nos posts sem botões próprios, inclusive os já " +
+      "agendados e os do agendar_lote_pasta; [] tira) e o texto da mensagem que leva os botões depois de um álbum.",
     input: z.object({
       channelId: id,
       titulo: z.string().optional(),
       linkConvite: z.string().optional(),
+      botoesPadrao: botoesSchema.optional().describe(DESC_BOTOES),
+      textoBotoesAlbum: z.string().min(1).max(200).optional().describe('Padrão "👇"'),
     }),
     annotations: { idempotentHint: true },
-    run: ({ channelId, titulo, linkConvite }) =>
+    run: ({ channelId, titulo, linkConvite, botoesPadrao, textoBotoesAlbum }) =>
       call(channelRoute.PATCH as Handler, {
         method: "PATCH",
         params: { id: channelId },
         body: {
           ...(titulo !== undefined ? { title: titulo } : {}),
           ...(linkConvite !== undefined ? { inviteLink: linkConvite } : {}),
+          ...(botoesPadrao !== undefined ? { botoesPadrao } : {}),
+          ...(textoBotoesAlbum !== undefined ? { textoBotoesAlbum } : {}),
         },
       }),
   }),
@@ -1208,6 +1225,10 @@ export const tools: McpTool[] = [
       horarios: z.array(z.string()).min(1).max(48).describe('Horários HH:MM, ex.: ["09:00","14:00","21:00"]'),
       legendas: z.array(z.string()).optional().describe("Legendas (HTML) usadas em rodízio"),
       pularUsadas: z.boolean().default(false).describe("Pula mídias já postadas ou agendadas neste canal (anti-repetição)"),
+      botoes: botoesSchema
+        .nullable()
+        .optional()
+        .describe(`${DESC_BOTOES} Vale para todos os posts do lote. Omitido = botões padrão do canal; [] = sem botões.`),
       dryRun: z.boolean().default(true),
     }),
     annotations: { openWorldHint: true },
@@ -1217,7 +1238,7 @@ export const tools: McpTool[] = [
   tool({
     name: "editar_post_canal",
     description:
-      "Altera um post de canal que ainda não saiu (agendado ou rascunho): texto, horário e/ou canal. Só muda o que for informado; " +
+      "Altera um post de canal que ainda não saiu (agendado ou rascunho): texto, horário, canal e/ou botões. Só muda o que for informado; " +
       "a mídia continua a mesma (para trocá-la, cancelar_post e agendar_post_canal). O texto informado substitui o texto inteiro: " +
       "parta do texto atual de listar_posts_canal. Ao ir para um canal de outro bot, o post passa a sair por esse bot e os links do " +
       "texto não mudam; mídia da biblioteca só vai para canal do mesmo bot. Devolve como o post ficou.",
@@ -1227,23 +1248,35 @@ export const tools: McpTool[] = [
         texto: z.string().max(4096).optional().describe("Texto completo novo, em HTML do Telegram"),
         agendarPara: z.string().min(1).optional().describe("ISO 8601, ex.: 2026-12-12T20:00:00-03:00 (sem fuso = Brasília)"),
         channelId: id.optional().describe("id do canal de destino (de listar_canais)"),
+        botoes: botoesSchema
+          .nullable()
+          .optional()
+          .describe(`${DESC_BOTOES} null = volta aos botões padrão do canal; [] = sem botões.`),
       })
-      .refine((v) => v.texto !== undefined || v.agendarPara !== undefined || v.channelId !== undefined, {
-        message: "Informe texto, agendarPara ou channelId",
+      .refine((v) => v.texto !== undefined || v.agendarPara !== undefined || v.channelId !== undefined || v.botoes !== undefined, {
+        message: "Informe texto, agendarPara, channelId ou botoes",
       }),
     annotations: { destructiveHint: false, idempotentHint: true, title: "Editar post agendado" },
-    run: async ({ postId, texto, agendarPara, channelId }) => {
+    run: async ({ postId, texto, agendarPara, channelId, botoes }) => {
       const r = (await call(channelPostsRoute.PATCH as Handler, {
         method: "PATCH",
-        body: { id: postId, message: texto, scheduledAt: agendarPara, channelId },
+        body: { id: postId, message: texto, scheduledAt: agendarPara, channelId, botoes },
       })) as { avisos?: string[] };
       const p = await prisma.channelPost.findUnique({
         where: { id: postId },
-        include: { channel: { select: { title: true } }, bot: { select: { name: true } } },
+        include: { channel: { select: { title: true, botoesPadraoJson: true } }, bot: { select: { name: true } } },
       });
       return {
         ok: true,
-        post: p && { id: p.id, canal: p.channel.title, bot: p.bot.name, status: p.status, agendadoPara: p.scheduledAt, texto: p.message },
+        post: p && {
+          id: p.id,
+          canal: p.channel.title,
+          bot: p.bot.name,
+          status: p.status,
+          agendadoPara: p.scheduledAt,
+          texto: p.message,
+          ...botoesView(p, p.channel),
+        },
         ...(r.avisos?.length ? { avisos: r.avisos } : {}),
       };
     },
@@ -1263,10 +1296,14 @@ export const tools: McpTool[] = [
       agendarPara: z.string().min(1).describe("ISO 8601, ex.: 2026-12-20T20:00:00-03:00 (sem fuso = Brasília)"),
       texto: z.string().max(4096).optional().describe("Texto completo novo, em HTML do Telegram (omita para manter o original)"),
       channelId: id.optional().describe("id do canal de destino (omita para o mesmo canal)"),
+      botoes: botoesSchema
+        .nullable()
+        .optional()
+        .describe(`${DESC_BOTOES} Omitido = os mesmos do original; null = padrão do canal; [] = sem botões.`),
     }),
     annotations: { destructiveHint: false, title: "Reprogramar post já enviado" },
-    run: ({ postId, agendarPara, texto, channelId }) =>
-      reschedulePost({ postId, quando: parseBrazilLocalDateTime(agendarPara), texto, channelId }),
+    run: ({ postId, agendarPara, texto, channelId, botoes }) =>
+      reschedulePost({ postId, quando: parseBrazilLocalDateTime(agendarPara), texto, channelId, botoes }),
   }),
 
   tool({

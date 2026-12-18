@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { botoesSchema } from "@/lib/channel-buttons";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -9,6 +10,10 @@ const patchSchema = z.object({
   inviteLink: z.string().url().optional().nullable().or(z.literal("")),
   chatId: z.string().min(1).optional(),
   isActive: z.boolean().optional(),
+  /** botões dos posts sem botões próprios */
+  botoesPadrao: botoesSchema.optional(),
+  /** texto da mensagem com os botões depois de um álbum */
+  textoBotoesAlbum: z.string().trim().min(1).max(200).optional(),
 });
 
 function normalizeInvite(link?: string | null) {
@@ -27,7 +32,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const parsed = patchSchema.safeParse(await req.json());
   if (!parsed.success) {
-    return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
+    const botao = parsed.error.issues.find((i) => i.path[0] === "botoesPadrao");
+    return NextResponse.json(
+      { error: botao ? `Botões padrão: ${botao.message}` : "Dados inválidos", details: parsed.error.flatten() },
+      { status: 400 },
+    );
   }
 
   const existing = await prisma.channel.findUnique({ where: { id } });
@@ -53,6 +62,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
       ...(data.inviteLink !== undefined ? { inviteLink: normalizeInvite(data.inviteLink) } : {}),
       ...(nextChatId ? { chatId: nextChatId } : {}),
       ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
+      ...(data.botoesPadrao !== undefined ? { botoesPadraoJson: JSON.stringify(data.botoesPadrao) } : {}),
+      ...(data.textoBotoesAlbum !== undefined ? { textoBotoesAlbum: data.textoBotoesAlbum } : {}),
     },
     include: {
       bot: { select: { id: true, name: true, username: true } },

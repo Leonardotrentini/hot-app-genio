@@ -13,6 +13,16 @@ import { FileDrop } from "@/components/file-drop";
 import { ActionMenu, Sheet } from "@/components/overlays";
 import { CalendarClock, Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
 import { texto } from "@/lib/labels";
+import {
+  type BotaoUrl,
+  type BotoesDoPost,
+  BotoesDoPostEditor,
+  BotoesUrlEditor,
+  botoesDoPostDe,
+  botoesParaApi,
+  erroBotoes,
+  limparBotoes,
+} from "@/components/botoes-url-editor";
 
 type Bot = { id: string; name: string; username: string | null };
 type Channel = {
@@ -22,6 +32,9 @@ type Channel = {
   type: string;
   inviteLink?: string | null;
   isVault?: boolean;
+  /** JSON [{texto,url}] dos botões padrão */
+  botoesPadraoJson?: string;
+  textoBotoesAlbum?: string;
   bot: Bot & { id: string };
   _count: { memberships: number };
 };
@@ -38,7 +51,18 @@ type CadenceItem = {
   linkBot: string;
   /** texto que aparece no lugar do @bot */
   linkText: string;
+  /** botões do post (padrão do canal, próprios ou nenhum) */
+  botoes: BotoesDoPost;
 };
+
+function botoesPadraoDe(ch: Channel | undefined): BotaoUrl[] {
+  try {
+    const v = JSON.parse(ch?.botoesPadraoJson || "[]");
+    return Array.isArray(v) ? (v as BotaoUrl[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 function newCadenceItem(partial?: Partial<CadenceItem>): CadenceItem {
   return {
@@ -51,6 +75,7 @@ function newCadenceItem(partial?: Partial<CadenceItem>): CadenceItem {
     uploadName: "",
     linkBot: "",
     linkText: "",
+    botoes: { modo: "padrao", lista: [] },
     ...partial,
   };
 }
@@ -69,6 +94,10 @@ type PostRow = {
   mediaUrl?: string | null;
   midias?: PostMedia[];
   podeApagarNoCanal?: boolean;
+  /** botões próprios (null = usa os padrão do canal) */
+  botoes?: BotaoUrl[] | null;
+  /** botões que aparecem de fato */
+  botoesQueSaem?: BotaoUrl[];
 };
 
 type PostMedia = {
@@ -175,7 +204,13 @@ export default function ChannelsPage() {
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [savingCadence, setSavingCadence] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ title: "", inviteLink: "", chatId: "" });
+  const [editForm, setEditForm] = useState({
+    title: "",
+    inviteLink: "",
+    chatId: "",
+    botoesPadrao: [] as BotaoUrl[],
+    textoBotoesAlbum: "👇",
+  });
   const [savingEdit, setSavingEdit] = useState(false);
   const cadenceRef = useRef<HTMLDivElement>(null);
   const messageRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
@@ -361,10 +396,17 @@ export default function ChannelsPage() {
       title: ch.title || "",
       inviteLink: ch.inviteLink || "",
       chatId: ch.chatId.startsWith("pending:") ? "" : ch.chatId,
+      botoesPadrao: botoesPadraoDe(ch),
+      textoBotoesAlbum: ch.textoBotoesAlbum || "👇",
     });
   }
 
   async function saveEdit(id: string) {
+    const erro = erroBotoes(editForm.botoesPadrao);
+    if (erro) {
+      setMsg(`Botões padrão: ${erro}`);
+      return;
+    }
     setSavingEdit(true);
     setMsg("");
     try {
@@ -375,6 +417,8 @@ export default function ChannelsPage() {
           title: editForm.title.trim() || undefined,
           inviteLink: editForm.inviteLink.trim() || null,
           chatId: editForm.chatId.trim() || undefined,
+          botoesPadrao: limparBotoes(editForm.botoesPadrao),
+          textoBotoesAlbum: editForm.textoBotoesAlbum.trim() || "👇",
         }),
       });
       const data = await res.json();
@@ -534,6 +578,25 @@ export default function ChannelsPage() {
                         placeholder="-1001234567890"
                       />
                     </div>
+                    <div>
+                      <Label>Botões padrão dos posts</Label>
+                      <BotoesUrlEditor
+                        value={editForm.botoesPadrao}
+                        onChange={(botoesPadrao) => setEditForm({ ...editForm, botoesPadrao })}
+                      />
+                      <p className="mt-1.5 text-2xs text-fg-3">
+                        Saem em todo post deste canal sem botões próprios, inclusive os já agendados e os do lote de pasta.
+                      </p>
+                    </div>
+                    <div>
+                      <Label>Texto da mensagem com os botões depois de um álbum</Label>
+                      <Input
+                        value={editForm.textoBotoesAlbum}
+                        maxLength={200}
+                        onChange={(e) => setEditForm({ ...editForm, textoBotoesAlbum: e.target.value })}
+                        placeholder="👇"
+                      />
+                    </div>
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
@@ -602,6 +665,11 @@ export default function ChannelsPage() {
                   setMsg("Defina data/hora ou marque Enviar agora em cada mensagem");
                   return;
                 }
+                const erroB = item.botoes.modo === "proprios" ? erroBotoes(item.botoes.lista) : null;
+                if (erroB) {
+                  setMsg(`Botões: ${erroB}`);
+                  return;
+                }
               }
 
               setSavingCadence(true);
@@ -619,6 +687,7 @@ export default function ChannelsPage() {
                       mediaType: item.mediaUrl ? item.mediaType : "none",
                       scheduledAt: item.sendNow ? null : item.scheduledAt,
                       sendNow: item.sendNow,
+                      botoes: botoesParaApi(item.botoes),
                     })),
                   }),
                 });
@@ -822,6 +891,15 @@ export default function ChannelsPage() {
                         <option value="video">Vídeo</option>
                         <option value="document">Documento</option>
                       </Select>
+                    </div>
+
+                    <div className="rounded-lg border border-line bg-field p-3 space-y-2">
+                      <Label>Botões</Label>
+                      <BotoesDoPostEditor
+                        value={item.botoes}
+                        onChange={(botoes) => patchCadenceItem(item.key, { botoes })}
+                        padraoDoCanal={botoesPadraoDe(channels.find((c) => c.id === cadenceChannelId))}
+                      />
                     </div>
 
                     <div className="rounded-lg border border-line bg-field p-3 space-y-3">
@@ -1098,6 +1176,12 @@ function PostHistory({
                       : MEDIA_LABEL[p.mediaType] || p.mediaType}
                   </span>
                   {at ? <span>· {new Date(at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</span> : null}
+                  {p.botoesQueSaem?.length ? (
+                    <span title={p.botoesQueSaem.map((b) => b.texto).join(" · ")}>
+                      · {p.botoesQueSaem.length} botão{p.botoesQueSaem.length > 1 ? "ões" : ""}
+                      {p.botoes === null ? " (padrão do canal)" : ""}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-fg-2">
                   {p.message.replace(/<[^>]+>/g, "") || "(só mídia)"}
@@ -1213,6 +1297,7 @@ function EditPostSheet({
   /** bot do link camuflado ("" = o bot do canal escolhido) */
   const [linkBot, setLinkBot] = useState("");
   const [linkText, setLinkText] = useState("Clique aqui 🔥");
+  const [botoes, setBotoes] = useState<BotoesDoPost>({ modo: "padrao", lista: [] });
 
   // post que já saiu (ou falhou/foi cancelado): cria uma cópia agendada em vez de editar
   const reprogramar = Boolean(post && post.status !== "scheduled" && post.status !== "draft");
@@ -1225,6 +1310,7 @@ function EditPostSheet({
     setWhen(reprogramar ? "" : toSaoPauloInput(post.scheduledAt));
     setErr(null);
     setLinkBot("");
+    setBotoes(botoesDoPostDe(post.botoes));
   }
   if (!post && loadedId) setLoadedId(null);
 
@@ -1272,16 +1358,24 @@ function EditPostSheet({
     toast.success(`Link camuflado para @${botDoLink} colocado no final do texto`);
   }
 
+  const botoesMudaram = JSON.stringify(botoesParaApi(botoes)) !== JSON.stringify(post?.botoes ?? null);
+  const erroDosBotoes = botoes.modo === "proprios" ? erroBotoes(botoes.lista) : null;
+
   async function save() {
     if (!post) return;
+    if (erroDosBotoes) {
+      setErr(`Botões: ${erroDosBotoes}`);
+      return;
+    }
     if (reprogramar) return reschedule();
     setSaving(true);
     setErr(null);
     try {
-      const body: Record<string, string> = { id: post.id };
+      const body: Record<string, unknown> = { id: post.id };
       if (message !== post.message) body.message = message;
       if (when && when !== toSaoPauloInput(post.scheduledAt)) body.scheduledAt = when;
       if (channelId !== post.channelId) body.channelId = channelId;
+      if (botoesMudaram) body.botoes = botoesParaApi(botoes);
       if (Object.keys(body).length === 1) {
         onClose();
         return;
@@ -1306,6 +1400,10 @@ function EditPostSheet({
 
   async function reschedule(agora = false) {
     if (!post) return;
+    if (erroDosBotoes) {
+      setErr(`Botões: ${erroDosBotoes}`);
+      return;
+    }
     if (!agora && !when) {
       setErr("Escolha a nova data e hora ou clique em Postar agora");
       return;
@@ -1322,9 +1420,10 @@ function EditPostSheet({
     setSaving(true);
     setErr(null);
     try {
-      const body: Record<string, string | boolean> = agora ? { id: post.id, sendNow: true } : { id: post.id, scheduledAt: when };
+      const body: Record<string, unknown> = agora ? { id: post.id, sendNow: true } : { id: post.id, scheduledAt: when };
       if (message !== post.message) body.message = message;
       if (channelId !== post.channelId) body.channelId = channelId;
+      if (botoesMudaram) body.botoes = botoesParaApi(botoes);
       const r = await fetch("/api/channel-posts/reprogramar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1360,7 +1459,7 @@ function EditPostSheet({
         post
           ? reprogramar
             ? `${post.channel?.title || "Canal"} · cria uma cópia agendada com a mesma mídia; o post original continua no canal`
-            : `${post.channel?.title || "Canal"} · canal, texto e horário (a mídia continua a mesma)`
+            : `${post.channel?.title || "Canal"} · canal, texto, botões e horário (a mídia continua a mesma)`
           : undefined
       }
       footer={
@@ -1445,6 +1544,14 @@ function EditPostSheet({
               Troca os links de bot do texto para o bot escolhido (o texto do link não muda). Se o texto não tiver link, coloca um
               novo no final com o “Texto do link”.
             </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Botões</Label>
+            <BotoesDoPostEditor
+              value={botoes}
+              onChange={setBotoes}
+              padraoDoCanal={botoesPadraoDe(channels.find((c) => c.id === channelId) || canalAtual)}
+            />
           </div>
           <div className="space-y-1.5">
             <Label>{reprogramar ? "Nova data e hora (São Paulo)" : "Data e hora (São Paulo)"}</Label>
