@@ -141,4 +141,24 @@ describe("reprogramar post já enviado", () => {
     expect(passado.status).toBe(400);
     expect((await passado.json()).error).toMatch(/já passou/);
   });
+
+  it("rota do painel: postar agora cria a cópia e envia na hora", async () => {
+    const req = (body: object) =>
+      new Request("http://x/api/channel-posts/reprogramar", { method: "POST", body: JSON.stringify(body) });
+    db.channelPost.findFirst.mockResolvedValue({ id: "p1" });
+    // envio simulado: a cópia "novo" já consta como enviada
+    db.channelPost.updateMany.mockResolvedValue({ count: 0 });
+    db.channelPost.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === "novo" ? { id: "novo", status: "sent", sentAt: new Date() } : enviado(),
+    );
+    const r = await reprogramarRoute.POST(req({ id: "p1", sendNow: true }));
+    expect(r.status).toBe(200);
+    const d = await r.json();
+    expect(d.enviadoAgora).toBe(true);
+    expect(d.novo.status).toBe("sent");
+    const criado = db.channelPost.create.mock.calls[0][0].data.scheduledAt as Date;
+    expect(Math.abs(criado.getTime() - Date.now())).toBeLessThan(5000);
+
+    expect((await reprogramarRoute.POST(req({ id: "p1" }))).status).toBe(400);
+  });
 });

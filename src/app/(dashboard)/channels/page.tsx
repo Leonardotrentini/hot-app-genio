@@ -1273,16 +1273,25 @@ function EditPostSheet({
     }
   }
 
-  async function reschedule() {
+  async function reschedule(agora = false) {
     if (!post) return;
-    if (!when) {
-      setErr("Escolha a nova data e hora");
+    if (!agora && !when) {
+      setErr("Escolha a nova data e hora ou clique em Postar agora");
       return;
+    }
+    const destino = channels.find((c) => c.id === channelId)?.title || post.channel?.title || "canal";
+    if (agora) {
+      const ok = await confirmar({
+        titulo: "Postar agora?",
+        descricao: `O post sai agora no canal “${destino}”, com a mesma mídia. O original continua no canal.`,
+        acao: "Postar agora",
+      });
+      if (!ok) return;
     }
     setSaving(true);
     setErr(null);
     try {
-      const body: Record<string, string> = { id: post.id, scheduledAt: when };
+      const body: Record<string, string | boolean> = agora ? { id: post.id, sendNow: true } : { id: post.id, scheduledAt: when };
       if (message !== post.message) body.message = message;
       if (channelId !== post.channelId) body.channelId = channelId;
       const r = await fetch("/api/channel-posts/reprogramar", {
@@ -1293,6 +1302,13 @@ function EditPostSheet({
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
         setErr(d.error || "Falha ao reprogramar");
+        // envio na hora que falhou ainda cria a cópia (com falha) no histórico
+        if (d.novo) onSaved();
+        return;
+      }
+      if (agora) {
+        toast.success("Post enviado", { descricao: d.novo?.canal || destino });
+        onSaved();
         return;
       }
       toast.success("Post reprogramado", {
@@ -1321,6 +1337,11 @@ function EditPostSheet({
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
           </Button>
+          {reprogramar ? (
+            <Button variant="secondary" onClick={() => void reschedule(true)} disabled={saving}>
+              <Send className="h-3.5 w-3.5" /> Postar agora
+            </Button>
+          ) : null}
           <Button onClick={() => void save()} disabled={saving}>
             {saving ? (reprogramar ? "Agendando…" : "Salvando…") : reprogramar ? "Agendar de novo" : "Salvar"}
           </Button>
@@ -1359,6 +1380,7 @@ function EditPostSheet({
           <div className="space-y-1.5">
             <Label>{reprogramar ? "Nova data e hora (São Paulo)" : "Data e hora (São Paulo)"}</Label>
             <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+            {reprogramar ? <p className="text-2xs text-fg-3">Ou use “Postar agora”, embaixo, para enviar na hora.</p> : null}
           </div>
           {err ? <p className="text-sm text-red-300">{err}</p> : null}
         </div>

@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-17: Postar agora no Reprogramar
+- **O que mudou:** o painel Reprogramar ganhou o botão **Postar agora**, ao lado de "Agendar de novo". Ele pede confirmação, cria a cópia e envia na hora. A rota `POST /api/channel-posts/reprogramar` aceita `sendNow` (dispensa a data) e tem 60 s de limite. Se o envio falha, a cópia fica no histórico com status de falha e o motivo aparece no painel. Principais arquivos: `src/app/(dashboard)/channels/page.tsx`, `src/app/api/channel-posts/reprogramar/route.ts`.
+- **Por quê:** pedido para repostar na hora sem escolher data.
+- **Testes:** `npm test` (179 testes), `npx tsc --noEmit` sem erros e lint só com os 3 avisos antigos. Tela não aberta no navegador por falta do `.env`.
+- **Pendente:** conferir em produção. Sem migração nem variável nova.
+
 ## 2026-12-17: botão Reprogramar no histórico de envios
 - **O que mudou:** em Canais → Histórico de envios, posts enviados, com falha ou cancelados ganharam o botão **Reprogramar**, ao lado de Apagar. Ele abre o mesmo painel lateral do Editar, para escolher nova data e hora e, se quiser, mudar texto e canal. "Agendar de novo" cria um post agendado novo com a mesma mídia; o original continua no canal. Nova rota `POST /api/channel-posts/reprogramar`, que usa o mesmo `reschedulePost` do MCP e respeita o filtro por modelo. Principais arquivos: `src/app/(dashboard)/channels/page.tsx`, `src/app/api/channel-posts/reprogramar/route.ts`.
 - **Por quê:** pedido para reprogramar pelo painel, não só pelo MCP. Mídia da Biblioteca ou recuperada do canal só vai para canais do mesmo bot; mídia por link vai para qualquer canal.
