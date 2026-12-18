@@ -16,7 +16,7 @@ import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
 
-const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
+const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 type Gatilho = (typeof GATILHOS)[number];
 
 const GATILHO_INFO: Record<Gatilho, { label: string; ajuda: string; base: string }> = {
@@ -26,6 +26,13 @@ const GATILHO_INFO: Record<Gatilho, { label: string; ajuda: string; base: string
   apos_compra: { label: "Depois da compra", ajuda: "Conta a partir do pagamento.", base: "depois do pagamento" },
   vencendo: { label: "Acesso vencendo", ajuda: "Sai ANTES do fim do acesso.", base: "antes de vencer" },
   vencido: { label: "Acesso vencido", ajuda: "Cancelada se renovar.", base: "depois de vencer" },
+  x1: {
+    label: "No x1",
+    ajuda:
+      "Sai pela conta pessoal conectada ao bot, para quem chamou pelo link do anúncio de x1. Atraso até 23 h. " +
+      "Links do bot e botões de plano abrem o bot, que mostra os planos e gera o PIX. Para se a pessoa comprar ou se você responder à mão.",
+    base: "depois da 1ª mensagem",
+  },
 };
 
 type Botao =

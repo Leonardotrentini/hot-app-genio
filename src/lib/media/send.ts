@@ -23,6 +23,8 @@ export type MediaOpts = {
   proteger?: boolean;
   /** botões numa mensagem separada (para continuarem no chat se a mídia for apagada) */
   botoesSeparados?: boolean;
+  /** x1: envia pela conta pessoal conectada ao bot (Telegram Business) */
+  businessConnectionId?: string;
 };
 
 /**
@@ -44,12 +46,14 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
   const captionFits = text.length <= CAPTION_MAX;
   const spoiler = (tipo: MediaTipo) => (opts.spoiler && tipo !== "document" ? { has_spoiler: true } : {});
   const protect = opts.proteger ? { protect_content: true } : {};
+  const biz = opts.businessConnectionId ? { business_connection_id: opts.businessConnectionId } : {};
   const kbJunto = opts.replyMarkup && !opts.botoesSeparados ? opts.replyMarkup : undefined;
   let sent = 0;
 
   if (items.length === 1) {
     const it = items[0];
     const extra = {
+      ...biz,
       ...(captionFits && text ? { caption: text, parse_mode } : {}),
       ...(captionFits && kbJunto ? { reply_markup: kbJunto } : {}),
       ...protect,
@@ -62,7 +66,7 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
     const textoSobra = !captionFits ? text : "";
     const botoesSobra = opts.replyMarkup && (!captionFits || opts.botoesSeparados) ? opts.replyMarkup : undefined;
     if (textoSobra || botoesSobra) {
-      keep(await api.sendMessage(chatId, textoSobra || opts.textoBotoes || "👇", { parse_mode, reply_markup: botoesSobra }), false);
+      keep(await api.sendMessage(chatId, textoSobra || opts.textoBotoes || "👇", { ...biz, parse_mode, reply_markup: botoesSobra }), false);
       sent += 1;
     }
     return sent;
@@ -75,10 +79,10 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
     if (it.tipo === "video") return { type: "video", media: it.fileId, ...extra } as InputMediaVideo;
     return { type: "document", media: it.fileId, ...caption } as InputMediaDocument;
   });
-  keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[], protect), true);
+  keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[], { ...biz, ...protect }), true);
   sent += 1;
   if ((!captionFits && text) || opts.replyMarkup) {
-    keep(await api.sendMessage(chatId, (!captionFits && text) || opts.textoBotoes || "👇", { parse_mode, reply_markup: opts.replyMarkup }), false);
+    keep(await api.sendMessage(chatId, (!captionFits && text) || opts.textoBotoes || "👇", { ...biz, parse_mode, reply_markup: opts.replyMarkup }), false);
     sent += 1;
   }
   return sent;

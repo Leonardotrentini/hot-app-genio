@@ -524,6 +524,15 @@ export async function handleBotUpdate(botId: string, update: any) {
 
     if (msg.text?.startsWith("/start")) {
       await registrarStart({ botId, telegramUserId: String(chatId), text: msg.text });
+      // veio de um link do x1: a pessoa clicou para comprar → planos na hora, e o fluxo do bot segue agendado
+      const { parseStartPayload } = await import("./events");
+      const { startDoX1 } = await import("./x1");
+      if (await startDoX1(parseStartPayload(msg.text)).catch(() => false)) {
+        await sendPlans(botId, chatId);
+        const { onStartFlow } = await import("./flow-steps");
+        await onStartFlow(botId, chatId, { sendImmediate: false, semBoasVindas: true }).catch((e) => console.error("[flow_steps] start x1", e));
+        return;
+      }
       const { startBotFlow } = await import("./flow-runtime");
       const ran = await startBotFlow(botId, chatId, username);
       const { onStartFlow } = await import("./flow-steps");

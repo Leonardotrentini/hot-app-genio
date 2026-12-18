@@ -42,6 +42,24 @@ A exclusão fica gravada em `pending_deletions`. Até 40 s ela é feita logo dep
 `/api/cron/pending-deletions`, que roda a cada minuto, apaga o que tiver sobrado. Ela não respeita o horário de silêncio.
 Para testar só o cron, defina `APAGAR_SO_PELO_CRON=1`.
 
+## x1 automático (venda no privado)
+
+O anúncio leva ao link `/go` de uma conta x1 (Marketing → Rastreamento), que abre a conversa privada com a mensagem
+já escrita e o código do clique. Com o bot conectado à conta pelo **Telegram Business**, tudo é automático:
+
+1. **Conectar:** na conta do x1 (precisa de Telegram Premium), Configurações → Telegram Business → Chatbots →
+   escolher o bot e liberar para quem não é contato. A conta tem que estar cadastrada no painel no mesmo bot.
+2. **Montar o fluxo:** no editor de Cadência do bot, etapas com o gatilho **"No x1"** (ou `gatilho: "x1"` no MCP).
+   Usam as mídias da Biblioteca do bot. Atraso até 23 h, porque o Telegram só deixa o bot escrever pela conta até
+   24 h depois da última mensagem recebida.
+3. **Na conversa:** a 1ª mensagem com o código do anúncio dispara as etapas, que saem pela própria conta. Links
+   `t.me/<bot>` do texto (use o link camuflado) e botões de plano abrem o bot com o código do clique.
+4. **No bot:** quem chega por esse link vê os planos na hora (sem boas-vindas) e paga o PIX normal. O bot entrega o
+   acesso do canal do plano e segue o fluxo "Depois da compra". A venda fica atribuída ao anúncio do x1.
+
+As etapas do x1 param quando a pessoa compra (neste bot ou em outro do funil) ou quando o dono da conta responde à mão.
+Quem escreve sem o código, como um contato antigo, não recebe nada.
+
 ## Botões nos posts de canal
 
 Os posts de canal podem ter botões de link abaixo da mensagem: até 8, um por linha, texto com até 64 caracteres, link

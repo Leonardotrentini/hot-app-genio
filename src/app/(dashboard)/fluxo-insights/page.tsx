@@ -62,6 +62,7 @@ const GATILHO_LABEL: Record<string, string> = {
   apos_compra: "Depois da compra",
   vencendo: "Acesso vencendo",
   vencido: "Acesso vencido",
+  x1: "No x1",
 };
 function atrasoTxt(min: number) {
   if (min === 0) return "na hora";

@@ -872,7 +872,7 @@ export const tools: McpTool[] = [
       dias: z.number().int().min(1).max(366).optional(),
       desde: z.string().optional(),
       ate: z.string().optional(),
-      gatilho: z.enum(["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"]).optional(),
+      gatilho: z.enum(GATILHOS).optional(),
       todasEtapas: z.boolean().default(false).describe("true = inclui etapas sem nenhum movimento no período"),
     }),
     annotations: { readOnlyHint: true },
@@ -1319,7 +1319,10 @@ export const tools: McpTool[] = [
     description:
       "Cria uma etapa do fluxo do bot (a mesma que aparece no editor de Cadência do painel). gatilho: start (no /start; atraso 0 " +
       "substitui as boas-vindas), apos_start, sem_compra (cancelada se comprar), apos_compra, vencendo (X min ANTES do acesso " +
-      "acabar), vencido (X min depois). Texto em HTML. midiaId = item pronto da Biblioteca do bot. planos = planIds mostrados " +
+      "acabar), vencido (X min depois), x1 (no privado da conta pessoal conectada ao bot pelo Telegram Business, para quem " +
+      "chamou pelo link /go de uma conta x1; atraso até 1380 min; links t.me do bot ganham o código do clique e botões de " +
+      "plano viram link para o bot; para se comprar ou se o dono responder à mão). Texto em HTML. midiaId = item pronto da " +
+      "Biblioteca do bot. planos = planIds mostrados " +
       'logo depois da mensagem. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?}. ' +
       "Com mídia: spoiler (faíscas), protegerConteudo (sem encaminhar/salvar) e apagarAposSegundos (5–3600, a mídia some " +
       "sozinha; botões e planos ficam). Entra PUBLICADA (já vale para os próximos leads); publicar:false cria como rascunho " +

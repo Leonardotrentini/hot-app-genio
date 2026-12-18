@@ -23,12 +23,17 @@ import { registrarEvento } from "./events";
 import { APAGAR_MAX_S, APAGAR_MIN_S } from "./pending-deletions";
 import { QUIET_GAP_MS, quietEndFor, shiftQuiet, type QuietCfg } from "./quiet-hours";
 
-export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido"] as const;
+export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 export type Gatilho = (typeof GATILHOS)[number];
 export const FLOW_TYPE = "flow_v2";
 /** Distância mínima entre duas etapas para o mesmo lead. */
 export const MIN_GAP_MS = 60_000;
 export const MAX_ATRASO_MIN = 60 * 24 * 60; // 60 dias
+/**
+ * x1: o bot só pode escrever pela conta conectada em conversas com mensagem recebida nas últimas 24 h
+ * (regra do Telegram). As etapas contam da 1ª mensagem da pessoa; 23 h deixa margem.
+ */
+export const X1_MAX_ATRASO_MIN = 23 * 60;
 
 export const botaoSchema = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("mostrar_planos"), texto: z.string().max(64).optional() }),
@@ -283,8 +288,9 @@ async function schedule(
  * Chamado no /start. Reinicia a sequência do lead. Envia na hora só a PRIMEIRA etapa "start" com atraso 0
  * (as outras são agendadas, 1 por minuto). Retorna true se enviou (aí as boas-vindas padrão não vão).
  */
-export async function onStartFlow(botId: string, chatId: number, opts: { sendImmediate?: boolean } = {}) {
-  const steps = await activeSteps(botId, ["start", "apos_start", "sem_compra"]);
+export async function onStartFlow(botId: string, chatId: number, opts: { sendImmediate?: boolean; semBoasVindas?: boolean } = {}) {
+  // semBoasVindas: a pessoa já conversou no x1 e viu os planos; só a recuperação (apos_start/sem_compra) segue
+  const steps = await activeSteps(botId, opts.semBoasVindas ? ["apos_start", "sem_compra"] : ["start", "apos_start", "sem_compra"]);
   if (!steps.length) return false;
   const userId = String(chatId);
   await cancelPending({ botId, telegramUserId: userId, gatilhos: ["start", "apos_start", "sem_compra"] });
@@ -305,14 +311,56 @@ export async function onStartFlow(botId: string, chatId: number, opts: { sendImm
 
 /** Chamado quando um pedido é pago: cancela "sem_compra" e agenda "apos_compra". */
 export async function onPaidFlow(botId: string, telegramUserId: string) {
-  const cancelled = await cancelPending({ botId, telegramUserId, gatilhos: ["sem_compra"] });
+  const cancelled = await cancelPending({ botId, telegramUserId, gatilhos: ["sem_compra", "x1"] });
   let cancelledFunnel = 0;
   for (const other of await funnelSiblings(botId)) {
-    cancelledFunnel += await cancelPending({ botId: other, telegramUserId, gatilhos: ["apos_start", "sem_compra"] });
+    cancelledFunnel += await cancelPending({ botId: other, telegramUserId, gatilhos: ["apos_start", "sem_compra", "x1"] });
   }
   const steps = await activeSteps(botId, ["apos_compra"]);
   const scheduled = await schedule(botId, telegramUserId, steps, new Date());
   return { cancelled, cancelledFunnel, scheduled };
+}
+
+/** Conversa do x1 que dispara as etapas: conta conectada (Telegram Business) e a pessoa que escreveu. */
+export type X1Ctx = {
+  /** business_connection_id da conta */
+  conexao: string;
+  /** @ do bot (sem arroba): links t.me para ele ganham o código desta conversa */
+  botUsername: string;
+  /** código do /start no bot: c_<clique> (atribui a venda ao anúncio) ou "x1" */
+  payload: string;
+};
+
+/**
+ * 1ª mensagem de alguém no x1 (conta conectada ao bot): agenda as etapas "x1" do bot e manda na hora a
+ * primeira com atraso 0. As mensagens saem pela conta da pessoa (Telegram Business).
+ */
+export async function onX1Flow(botId: string, telegramUserId: string, ctx: X1Ctx) {
+  const steps = await activeSteps(botId, ["x1"]);
+  if (!steps.length) return { agendadas: 0, enviadaNaHora: false };
+  await cancelPending({ botId, telegramUserId, gatilhos: ["x1"] });
+  const first = steps.find((s) => s.atrasoMinutos === 0);
+  const later = steps.filter((s) => s !== first);
+  await schedule(botId, telegramUserId, later, new Date(), { x1: ctx }, 1, first ? [Date.now()] : []);
+  if (!first) return { agendadas: later.length, enviadaNaHora: false };
+  const bot = await prisma.bot.findUnique({ where: { id: botId } });
+  if (!bot) return { agendadas: later.length, enviadaNaHora: false };
+  const { createTelegramClient } = await import("./telegram");
+  await sendStep(createTelegramClient(bot.tokenEnc).api, botId, Number(telegramUserId), first, { x1: ctx });
+  return { agendadas: later.length, enviadaNaHora: true };
+}
+
+/** O dono da conta respondeu à mão no x1: o bot para de mandar as etapas para essa pessoa. */
+export async function stopX1Flow(botId: string, telegramUserId: string) {
+  return cancelPending({ botId, telegramUserId, gatilhos: ["x1"] });
+}
+
+/** Links t.me para o bot do x1 passam a abrir o bot com o código da conversa (`?start=<payload>`). */
+export function tagX1Links(texto: string, botUsername: string, payload: string) {
+  const u = botUsername.replace(/^@/, "").trim();
+  if (!u) return texto;
+  const esc = u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return texto.replace(new RegExp(`(https?://t\\.me/${esc})(\\?start=[A-Za-z0-9_-]*)?(?=["'&\\s<]|$)`, "gi"), `$1?start=${payload}`);
 }
 
 /** Outros bots do mesmo funil (vazio se o bot não está em funil). */
@@ -344,14 +392,22 @@ export async function onMembershipFlow(m: { id: string; botId: string; telegramU
 
 // ───────────────────────── Envio ─────────────────────────
 
-function keyboard(botoesJson: string) {
+/** Link que abre o bot com o código da conversa do x1. */
+const x1BotLink = (x1: X1Ctx) => `https://t.me/${x1.botUsername.replace(/^@/, "")}?start=${x1.payload}`;
+
+/**
+ * Botões da etapa. No x1 a conversa é da conta pessoal: botão de plano/planos não pode gerar o PIX ali,
+ * então vira link para o bot (que mostra os planos e gera o PIX).
+ */
+function keyboard(botoesJson: string, x1?: X1Ctx) {
   const parsed = z.array(botaoSchema).safeParse(parseJson<unknown[]>(botoesJson, []));
   const botoes = parsed.success ? parsed.data : [];
   if (!botoes.length) return undefined;
   const kb = new InlineKeyboard();
   for (const b of botoes) {
-    if (b.tipo === "mostrar_planos") kb.text(b.texto || "Ver planos", "show_plans").row();
-    else if (b.tipo === "url") kb.url(b.texto, b.url).row();
+    if (b.tipo === "url") kb.url(b.texto, x1 ? tagX1Links(b.url, x1.botUsername, x1.payload) : b.url).row();
+    else if (x1) kb.url(b.texto || (b.tipo === "mostrar_planos" ? "Ver planos" : "Quero esse"), x1BotLink(x1)).row();
+    else if (b.tipo === "mostrar_planos") kb.text(b.texto || "Ver planos", "show_plans").row();
     else kb.text(b.texto || "Quero esse", `buy:${b.planId}:0`).row();
   }
   return kb;
@@ -370,15 +426,22 @@ export async function markBlocked(botId: string, telegramUserId: string) {
   });
 }
 
-async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[]) {
+async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[], x1?: X1Ctx) {
   const plans = await prisma.plan.findMany({ where: { id: { in: planIds }, botId, isActive: true } });
   if (!plans.length) return;
   const { formatBRL } = await import("./amplopay");
   const ordered = planIds.map((id) => plans.find((p) => p.id === id)).filter(Boolean) as typeof plans;
   const kb = new InlineKeyboard();
-  for (const p of ordered) kb.text(`${p.name} — ${formatBRL(p.priceCents)}`, `buy:${p.id}:0`).row();
+  for (const p of ordered) {
+    const rotulo = `${p.name} — ${formatBRL(p.priceCents)}`;
+    if (x1) kb.url(rotulo, x1BotLink(x1)).row();
+    else kb.text(rotulo, `buy:${p.id}:0`).row();
+  }
   await throttleSend(chatId);
-  await api.sendMessage(chatId, "Escolha um plano:", { reply_markup: kb });
+  await api.sendMessage(chatId, "Escolha um plano:", {
+    reply_markup: kb,
+    ...(x1 ? { business_connection_id: x1.conexao } : {}),
+  });
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -426,8 +489,10 @@ export async function sendStep(
   botId: string,
   chatId: number,
   etapa: StepRow,
-  ctx: { membershipId?: string; teste?: boolean } = {},
+  ctx: { membershipId?: string; teste?: boolean; x1?: X1Ctx } = {},
 ) {
+  const x1 = ctx.x1;
+  const biz = x1 ? { business_connection_id: x1.conexao } : {};
   // teste A/B: metade dos leads recebe a versão B (o evento guarda qual foi)
   const { step, variante } = conteudoParaLead(etapa, String(chatId));
   const evento = (tipo: "flow_enviado" | "flow_falhou", meta: Record<string, unknown> = {}) =>
@@ -438,20 +503,22 @@ export async function sendStep(
           botId,
           telegramUserId: String(chatId),
           stepId: step.id,
-          meta: { gatilho: step.gatilho, ...(variante ? { variante } : {}), ...meta },
+          meta: { gatilho: step.gatilho, ...(variante ? { variante } : {}), ...(x1 ? { x1: true } : {}), ...meta },
         });
-  const reply_markup = keyboard(step.botoesJson);
+  const reply_markup = keyboard(step.botoesJson, x1);
   try {
-    const texto = VAR_RE.test(step.texto)
+    const comVars = VAR_RE.test(step.texto)
       ? fillVars(step.texto, await varsFor(botId, String(chatId), ctx))
       : step.texto;
     VAR_RE.lastIndex = 0;
+    const texto = x1 ? tagX1Links(comVars, x1.botUsername, x1.payload) : comVars;
     await throttleSend(chatId);
     if (step.midiaId) {
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(botId, [step.midiaId]);
-      const apagar = step.apagarAposSegundos ?? null;
+      // no x1 a mídia sai pela conta pessoal: apagar depois não se aplica
+      const apagar = x1 ? null : (step.apagarAposSegundos ?? null);
       const mediaMessageIds: number[] = [];
       await sendLibraryMedia(api, chatId, items, {
         text: texto,
@@ -461,20 +528,21 @@ export async function sendStep(
         // com "apagar", os botões vão à parte para continuarem no chat
         botoesSeparados: Boolean(apagar),
         mediaMessageIds,
+        businessConnectionId: x1?.conexao,
       });
       if (apagar) {
         const { agendarApagar } = await import("./pending-deletions");
         await agendarApagar({ botId, chatId, messageIds: mediaMessageIds, segundos: apagar, api });
       }
     } else if (texto) {
-      await api.sendMessage(chatId, texto, { parse_mode: "HTML", reply_markup });
+      await api.sendMessage(chatId, texto, { ...biz, parse_mode: "HTML", reply_markup });
     }
     if (step.audioUrl) {
       await throttleSend(chatId);
-      await api.sendAudio(chatId, step.audioUrl);
+      await api.sendAudio(chatId, step.audioUrl, biz);
     }
     const planIds = parseJson<string[]>(step.planIdsJson, []);
-    if (planIds.length) await sendProducts(api, botId, chatId, planIds);
+    if (planIds.length) await sendProducts(api, botId, chatId, planIds, x1);
     await evento("flow_enviado");
     return true;
   } catch (e) {
@@ -494,7 +562,7 @@ export async function sendStep(
  *  rescheduled = horário de silêncio, o próprio job já foi reagendado).
  */
 export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date }) {
-  const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean }>(
+  const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean; x1?: X1Ctx }>(
     job.payloadJson,
     {},
   );
@@ -502,13 +570,13 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   const step = await prisma.flowStep.findUnique({ where: { id: payload.stepId } });
   if (!step || !step.ativo || !step.publicado) return "skipped" as const;
 
-  if (!payload.teste && payload.gatilho === "sem_compra") {
+  if (!payload.teste && (payload.gatilho === "sem_compra" || payload.gatilho === "x1")) {
     const paid = await prisma.order.count({
       where: { botId: job.botId, telegramUserId: job.telegramUserId, status: "paid", paidAt: { gte: job.createdAt } },
     });
     if (paid) return "skipped" as const;
   }
-  if (!payload.teste && (payload.gatilho === "sem_compra" || payload.gatilho === "apos_start")) {
+  if (!payload.teste && (payload.gatilho === "sem_compra" || payload.gatilho === "apos_start" || payload.gatilho === "x1")) {
     // comprou em outro bot do mesmo funil depois de entrar neste
     const siblings = await funnelSiblings(job.botId);
     if (siblings.length) {
@@ -525,11 +593,21 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
     if (payload.gatilho === "vencendo" && m.status !== "active") return "skipped" as const;
   }
 
-  const lead = await prisma.lead.findFirst({
-    where: { botId: job.botId, telegramUserId: job.telegramUserId },
-    select: { status: true },
-  });
-  if (lead?.status === "blocked") return "skipped" as const;
+  if (payload.gatilho === "x1") {
+    // conta desconectada (ou trocou de conexão) depois do agendamento: não dá mais para escrever por ela
+    if (!payload.x1?.conexao) return "skipped" as const;
+    const conta = await prisma.x1Account.findFirst({
+      where: { botId: job.botId, businessConnectionId: payload.x1.conexao },
+      select: { id: true },
+    });
+    if (!conta) return "skipped" as const;
+  } else {
+    const lead = await prisma.lead.findFirst({
+      where: { botId: job.botId, telegramUserId: job.telegramUserId },
+      select: { status: true },
+    });
+    if (lead?.status === "blocked") return "skipped" as const;
+  }
 
   // horário de silêncio: reagenda para o fim dele (1 a cada 5 min por lead)
   if (!payload.teste) {
@@ -573,6 +651,7 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   const ok = await sendStep(tg.api, job.botId, Number(job.telegramUserId), step, {
     membershipId: payload.membershipId,
     teste: payload.teste,
+    ...(payload.gatilho === "x1" && payload.x1 ? { x1: payload.x1 } : {}),
   });
   return ok ? ("sent" as const) : ("blocked" as const);
 }
@@ -613,9 +692,12 @@ export async function validateRefs(botId: string, steps: { midiaId?: string | nu
     if (bad.length) throw new Error(`Plano(s) que não são deste bot: ${bad.join(", ")}`);
   }
   steps.forEach((s, i) => {
-    const t = s as { texto?: string; midiaId?: string | null };
+    const t = s as { texto?: string; midiaId?: string | null; gatilho?: string; atrasoMinutos?: number };
     if (!t.texto && !t.midiaId && !(s.planos || []).length) {
       throw new Error(`Etapa ${i + 1}: precisa de texto, mídia ou produtos`);
+    }
+    if (t.gatilho === "x1" && (t.atrasoMinutos ?? 0) > X1_MAX_ATRASO_MIN) {
+      throw new Error(`Etapa ${i + 1}: no x1 o atraso vai até ${X1_MAX_ATRASO_MIN / 60} h (o Telegram só deixa escrever até 24 h depois da última mensagem da pessoa)`);
     }
   });
 }
@@ -666,7 +748,12 @@ export async function updateStep(stepId: string, patch: StepPatch) {
   if (!cur) throw new Error("Etapa não encontrada");
   const p = stepPatchSchema.parse(patch);
   await validateRefs(cur.botId, [
-    { midiaId: p.midiaId ?? cur.midiaId, planos: p.planos, botoes: p.botoes, ...{ texto: p.texto ?? cur.texto } },
+    {
+      midiaId: p.midiaId ?? cur.midiaId,
+      planos: p.planos,
+      botoes: p.botoes,
+      ...{ texto: p.texto ?? cur.texto, gatilho: p.gatilho ?? cur.gatilho, atrasoMinutos: p.atrasoMinutos ?? cur.atrasoMinutos },
+    },
   ]);
   const step = await prisma.flowStep.update({ where: { id: stepId }, data: patchToData(p) });
   return stepView(step);
@@ -695,7 +782,14 @@ export async function saveDraftEdit(botId: string, stepId: string, patch: StepPa
   if (!cur) throw new Error("Etapa não encontrada");
   const p = stepPatchSchema.parse(patch);
   const merged = { ...editorView(cur), ...p };
-  await validateRefs(botId, [{ midiaId: merged.midiaId, planos: merged.planos, botoes: merged.botoes, ...{ texto: merged.texto } }]);
+  await validateRefs(botId, [
+    {
+      midiaId: merged.midiaId,
+      planos: merged.planos,
+      botoes: merged.botoes,
+      ...{ texto: merged.texto, gatilho: merged.gatilho, atrasoMinutos: merged.atrasoMinutos },
+    },
+  ]);
   if (!cur.publicado) {
     return editorView(await prisma.flowStep.update({ where: { id: stepId }, data: patchToData(p) }));
   }

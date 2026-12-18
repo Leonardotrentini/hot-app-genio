@@ -5,6 +5,11 @@
  *  - conta com o bot conectado (Telegram Business): o bot vê a mensagem, lê o código e liga o clique sozinho;
  *  - conta sem o bot conectado: o atendente cola o código no painel.
  * PIX e venda do x1 são marcados no painel. O texto das conversas nunca é gravado.
+ *
+ * x1 automático: com a conta conectada, a 1ª mensagem com o código do anúncio dispara as etapas "x1" do bot
+ * (enviadas pela própria conta). Os links para o bot levam o código do clique: a pessoa abre o bot, vê os
+ * planos, paga o PIX e o bot entrega o acesso e segue o fluxo de pós-compra. Se o dono da conta responder
+ * à mão, as etapas pendentes param.
  */
 import { prisma } from "./prisma";
 import { clickIdFromPayload, clickPayload, dispararConversao, vincularClique } from "./tracking";
@@ -15,6 +20,8 @@ type BusinessMessage = {
   business_connection_id?: string;
   chat?: { id: number; type?: string };
   from?: TgUser;
+  /** preenchido quando a mensagem foi enviada por um bot em nome da conta */
+  sender_business_bot?: TgUser;
   text?: string;
   caption?: string;
 };
@@ -49,20 +56,20 @@ type Pessoa = { telegramUserId: string; username?: string | null; firstName?: st
  * Registra a conversa (uma por pessoa e conta). A conversão só sai quando há um clique novo ligado:
  * sem código não dá para separar lead novo de contato antigo da conta.
  */
-async function registrarConversa(conta: Conta, pessoa: Pessoa, codigo: string | null) {
+async function registrarConversa(conta: Conta, pessoa: Pessoa, codigo: string | null): Promise<string | null> {
   const chave = { accountId: conta.id, telegramUserId: pessoa.telegramUserId };
   await prisma.x1Conversa.createMany({
     data: [{ ...chave, username: pessoa.username ?? null, firstName: pessoa.firstName ?? null, lastName: pessoa.lastName ?? null }],
     skipDuplicates: true,
   });
-  if (!codigo || !(await cliqueDaConta(codigo, conta.id))) return;
+  if (!codigo || !(await cliqueDaConta(codigo, conta.id))) return null;
   const click = await vincularClique(codigo, { telegramUserId: pessoa.telegramUserId, botId: conta.botId });
-  if (!click) return;
+  if (!click) return null;
   const novo = await prisma.x1Conversa.updateMany({
     where: { ...chave, OR: [{ clickId: null }, { clickId: { not: click.id } }] },
     data: { clickId: click.id },
   });
-  if (!novo.count) return;
+  if (!novo.count) return null;
   await dispararConversao({
     tipo: "x1_conversa",
     botId: conta.botId,
@@ -70,6 +77,17 @@ async function registrarConversa(conta: Conta, pessoa: Pessoa, codigo: string | 
     clickId: click.id,
     x1: { accountId: conta.id, conta: conta.nome, firstName: pessoa.firstName, lastName: pessoa.lastName },
   });
+  return click.id;
+}
+
+/** Começa as etapas "x1" do bot para quem chegou de um anúncio (clique novo ligado à conversa). */
+async function iniciarFluxoX1(conta: Conta, conexao: string, telegramUserId: string, clickId: string) {
+  const bot = await prisma.bot.findUnique({ where: { id: conta.botId }, select: { username: true } });
+  if (!bot?.username) return;
+  const { onX1Flow } = await import("./flow-steps");
+  await onX1Flow(conta.botId, telegramUserId, { conexao, botUsername: bot.username, payload: clickPayload(clickId) }).catch((e) =>
+    console.error("[x1] fluxo", e instanceof Error ? e.message : e),
+  );
 }
 
 /** Bot conectado/desconectado da conta. Só vale para contas cadastradas: qualquer pessoa pode conectar o bot à própria conta. */
@@ -116,9 +134,16 @@ export async function tratarUpdateX1(
   }
   if (!conta || conta.botId !== botId) return true;
   // mensagem enviada pela própria conta (no privado, chat.id = cliente)
-  if (m.from.id !== m.chat.id) return true;
+  if (m.from.id !== m.chat.id) {
+    // o dono respondeu à mão (não foi o bot em nome dele): para as etapas automáticas dessa pessoa
+    if (!m.sender_business_bot) {
+      const { stopX1Flow } = await import("./flow-steps");
+      await stopX1Flow(botId, String(m.chat.id)).catch(() => 0);
+    }
+    return true;
+  }
 
-  await registrarConversa(
+  const clickNovo = await registrarConversa(
     conta,
     {
       telegramUserId: String(m.from.id),
@@ -128,6 +153,8 @@ export async function tratarUpdateX1(
     },
     clickIdDoTexto(m.text || m.caption),
   );
+  // só quem chegou de um anúncio (código novo) entra no fluxo: contatos antigos da conta não recebem nada
+  if (clickNovo) await iniciarFluxoX1(conta, conexao, String(m.from.id), clickNovo);
   return true;
 }
 
@@ -157,6 +184,21 @@ async function dispararVenda(tipo: "pix_gerado" | "compra", vendaId: string) {
     valorCents: v.valorCents,
     x1: { accountId: conversa.accountId, conta: conversa.account.nome, firstName: conversa.firstName, lastName: conversa.lastName },
   });
+}
+
+/**
+ * O /start veio de um link enviado no x1? ("x1" ou o código de um clique de link de conta x1.)
+ * Aí o bot mostra os planos na hora: a pessoa clicou para comprar.
+ */
+export async function startDoX1(payload: string | null | undefined) {
+  if (!payload) return false;
+  if (payload === "x1") return true;
+  const clickId = clickIdFromPayload(payload);
+  if (!clickId) return false;
+  const click = await prisma.trackingClick.findUnique({ where: { id: clickId }, select: { linkId: true } });
+  if (!click?.linkId) return false;
+  const link = await prisma.smartLink.findUnique({ where: { id: click.linkId }, select: { x1AccountId: true } });
+  return Boolean(link?.x1AccountId);
 }
 
 /** PIX enviado no x1 (fica pendente até marcar como pago). */
