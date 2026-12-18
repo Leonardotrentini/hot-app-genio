@@ -1360,6 +1360,30 @@ export const tools: McpTool[] = [
   }),
 
   tool({
+    name: "preparar_upload_audio",
+    description:
+      "Prepara o upload de um áudio do computador para uma etapa do fluxo. Devolve uploadUrl (assinada, vale 2 h) e " +
+      "audioUrl. Suba o arquivo com PUT no uploadUrl (comando em comoSubir; Content-Type igual a contentType) e depois " +
+      "chame anexar_audio_etapa com o audioUrl. Formatos: OGG/Opus (sai como mensagem de voz, a bolinha com a onda — " +
+      "prefira; converta com ffmpeg -c:a libopus -ac 1 -b:a 48k), MP3, M4A ou WAV (saem como arquivo de áudio). " +
+      "Até 20 MB. Áudio num link (Drive/Dropbox/https)? Use direto anexar_audio_etapa com o link.",
+    input: z.object({ nome: z.string().min(1).max(200).describe("Nome do arquivo com extensão, ex.: audio 01.ogg") }),
+    run: async ({ nome }) => (await import("@/lib/flow-audio")).prepararUploadAudio({ nome }),
+  }),
+
+  tool({
+    name: "anexar_audio_etapa",
+    description:
+      "Liga um áudio a uma etapa do fluxo (sai logo depois do texto/mídia da etapa). audio = audioUrl de " +
+      "preparar_upload_audio (depois do PUT), ou um link de arquivo do Google Drive/Dropbox/https público (o servidor " +
+      "baixa e guarda), ou null para tirar o áudio. .ogg sai como mensagem de voz; MP3/M4A/WAV, como arquivo de áudio. " +
+      "Vale na hora, inclusive em etapa publicada.",
+    input: z.object({ stepId: id, audio: z.string().url().nullable() }),
+    annotations: { idempotentHint: true },
+    run: async ({ stepId, audio }) => (await import("@/lib/flow-audio")).anexarAudioEtapa({ stepId, audio }),
+  }),
+
+  tool({
     name: "listar_fluxo",
     description:
       "Lista as etapas do fluxo de um bot, na ordem dos gatilhos (inclui publicado/rascunho, temAudio, planos, spoiler, " +

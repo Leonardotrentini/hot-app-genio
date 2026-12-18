@@ -14,6 +14,11 @@ Formato:
 
 ---
 
+## 2026-12-18: áudio das etapas pelo MCP
+- **O que mudou:** duas ferramentas novas no MCP (versão 1.8.0). `preparar_upload_audio` devolve uma URL assinada do Supabase Storage (bucket `previas-media`, pasta `audios/`) para subir o arquivo do computador por PUT. `anexar_audio_etapa` liga o áudio à etapa: aceita o link do Storage (confere com HEAD se o arquivo chegou), um link do Drive/Dropbox/https (o servidor baixa até 20 MB, confere se é áudio e guarda no Storage) ou `null` para tirar. A lógica fica em `src/lib/flow-audio.ts`, e o README explica o uso.
+- **Por quê:** o Claude (ou quem usa o MCP) consegue colocar os áudios no fluxo sozinho, sem abrir o painel.
+- **Testes:** `npm test` e `npx tsc --noEmit` sem erros, com 4 testes novos em `tests/flow-audio.test.ts`. Não testado contra o Supabase e o Telegram de verdade.
+
 ## 2026-12-18: áudio .ogg sai como mensagem de voz
 - **O que mudou:** o áudio da etapa do fluxo em `.ogg`/`.oga`/`.opus` agora sai com `sendVoice`, como a bolinha com a onda de quem grava no celular. Os outros formatos continuam como arquivo de áudio (`sendAudio`). Vale para as etapas (`src/lib/flow-steps.ts`, `ehAudioDeVoz`) e para o fluxo antigo (`src/lib/flow-runtime.ts`). No editor, um `.ogg` sem tipo informado pelo navegador sobe como `audio/ogg` (`src/components/flow-steps-editor.tsx`).
 - **Por quê:** os áudios da Thayna no fluxo do x1 precisam parecer gravados na hora, e não um arquivo de música.

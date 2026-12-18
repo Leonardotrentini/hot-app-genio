@@ -96,6 +96,12 @@ Cada pessoa usa a própria chave, sempre com **acesso total** (preços, posts, f
 Para tirar o acesso, apague o par da pessoa e publique de novo. A `MCP_API_KEY` continua valendo como
 chave principal. Os logs da Vercel mostram quem usou cada ferramenta (linhas `[mcp]`).
 
+**Áudio nas etapas do fluxo pelo MCP:**
+- **Arquivo no computador:** `preparar_upload_audio` devolve uma URL assinada (vale 2 h). Suba o arquivo com `curl -X PUT` e depois chame `anexar_audio_etapa` com o `audioUrl`.
+- **Arquivo num link (Drive, Dropbox ou https):** chame `anexar_audio_etapa` direto com o link.
+
+Áudio `.ogg` (Opus) sai como mensagem de voz. Para converter: `ffmpeg -i a.mp3 -c:a libopus -ac 1 -b:a 48k a.ogg`.
+
 ## Telas
 
 Dashboard · Estatísticas · Transações · Conversas · Bots · Canais · Planos · Funil · Membros · Disparos · Segmentos · Links · Pagamentos · Lojinha · Códigos
