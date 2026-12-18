@@ -14,6 +14,21 @@ Formato:
 
 ---
 
+## 2026-12-18: áudio .ogg sai como mensagem de voz
+- **O que mudou:** o áudio da etapa do fluxo em `.ogg`/`.oga`/`.opus` agora sai com `sendVoice`, como a bolinha com a onda de quem grava no celular. Os outros formatos continuam como arquivo de áudio (`sendAudio`). Vale para as etapas (`src/lib/flow-steps.ts`, `ehAudioDeVoz`) e para o fluxo antigo (`src/lib/flow-runtime.ts`). No editor, um `.ogg` sem tipo informado pelo navegador sobe como `audio/ogg` (`src/components/flow-steps-editor.tsx`).
+- **Por quê:** os áudios da Thayna no fluxo do x1 precisam parecer gravados na hora, e não um arquivo de música.
+- **Testes:** `npm test` (225 testes, 1 novo em `tests/x1-fluxo.test.ts`) e `npx tsc --noEmit` sem erros. O lint do `flow-runtime.ts` já tinha 3 erros de `any`, que não são desta mudança. Não testado com o Telegram de verdade.
+
+## 2026-12-18: copiar mídias enviadas do computador para outro bot
+- **O que mudou:** `copiar_midias` (e a cópia do painel) passa a copiar mídias enviadas do computador. Antes, elas eram puladas porque o arquivo original não fica guardado. Agora a mídia entra no destino com `source = "telegram"` e `sourceRef` = id da mídia de origem. Na fila, o bot de origem baixa o arquivo do próprio cofre (`getFile`) e o destino o envia ao cofre dele. Limite de 20 MB: o Telegram não deixa o bot baixar arquivos maiores. Acima disso, ou se a mídia não estiver pronta, ela é pulada com o motivo. Arquivos: `src/lib/media/acervo.ts` (`copiarMidias`), `src/lib/media/library.ts` (`downloadDoTelegram`, fila), `src/lib/mcp/tools.ts` (descrição).
+- **Por quê:** usar nos bots novos de teste (@ThaynaMonteiro_bot, @ThaynaMonteiroVIP_bot) as mesmas mídias já guardadas nos cofres dos bots da Thayna, sem subir tudo de novo. Sem mudança no banco (`source` é texto livre).
+- **Testes:** `npm test` (224 testes, novos em `tests/copiar-midia-telegram.test.ts` e `tests/acervo.test.ts`) e `npx tsc --noEmit` sem erros. Não testado com o Telegram de verdade.
+
+## 2026-12-18: bot novo entra na modelo selecionada
+- **O que mudou:** ao cadastrar um bot (`POST /api/bots`) com uma modelo escolhida no seletor do painel, o bot já é gravado nessa modelo. Em "Todas" ou "Sem modelo", ele continua sem modelo. Arquivo: `src/app/api/bots/route.ts`.
+- **Por quê:** os bots criados com a modelo "Thayna" selecionada eram salvos sem modelo e sumiam da lista filtrada, parecendo que não tinham sido salvos. Os dois bots de teste do x1 (@ThaynaMonteiro_bot e @ThaynaMonteiroVIP_bot) foram colocados na modelo Thayna pelo MCP.
+- **Testes:** `npm test` (222 testes, 2 novos em `tests/modelos.test.ts`) e `npx tsc --noEmit` sem erros. Não testado no navegador.
+
 ## 2026-12-18: x1 automático
 - **O que mudou:** novo gatilho de fluxo **"No x1"** (`x1`). Com a conta x1 conectada ao bot pelo Telegram Business, a 1ª mensagem com o código do anúncio dispara as etapas desse gatilho. Elas saem pela própria conta, com as mídias da Biblioteca do bot. Os links `t.me/<bot>` do texto e os botões de plano ou de planos levam ao bot com o código do clique (`?start=c_…`). No bot, quem chega por esse link vê os planos na hora, sem boas-vindas, e só a recuperação (apos_start/sem_compra) fica agendada. O PIX, a entrega do acesso do canal do plano e o fluxo "Depois da compra" são os de sempre. As etapas do x1 param na compra (no bot ou no funil), quando o dono responde à mão (mensagem da conta sem `sender_business_bot`) ou quando a conta é desconectada. Atraso máximo de 23 h: o Telegram só deixa o bot escrever pela conta até 24 h depois da última mensagem recebida. "Apagar após X s" não vale no x1. Editor de Cadência, Insights do fluxo e MCP (`criar_etapa_fluxo`, `insights_fluxo`) conhecem o gatilho. Principais arquivos: `src/lib/flow-steps.ts` (`onX1Flow`, `stopX1Flow`, `tagX1Links`, `sendStep` com `x1`), `src/lib/x1.ts` (`startDoX1`), `src/lib/funnel.ts`, `src/lib/media/send.ts`, `src/components/flow-steps-editor.tsx`, `README.md`.
 - **Por quê:** testar venda no x1 sem marcar nada à mão e comparar com o fluxo do bot. Quem escreve sem código (contato antigo da conta) não entra no fluxo.

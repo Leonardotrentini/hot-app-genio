@@ -1154,7 +1154,8 @@ export const tools: McpTool[] = [
     description:
       "Copia mídias para outro bot (ex.: outro bot da mesma modelo): baixa de novo o arquivo original do Drive/Dropbox e envia ao cofre do " +
       "bot destino (o file_id do Telegram só vale no bot que importou). Vídeos grandes são comprimidos/divididos de novo. Envios do computador " +
-      "não podem ser copiados. Mídias que já estão no destino são puladas. Acompanhe com status_importacao(jobId).",
+      "(e outras mídias sem arquivo original) prontas e de até 20 MB são copiados pelo Telegram: o bot de origem baixa do " +
+      "próprio cofre e o destino envia ao dele. Mídias que já estão no destino são puladas. Acompanhe com status_importacao(jobId).",
     input: z.object({
       midiaIds: z.array(id).min(1).max(2000),
       destinoBotId: id,

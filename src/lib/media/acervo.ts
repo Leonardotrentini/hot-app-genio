@@ -4,7 +4,7 @@
  * Telegram só vale no bot que importou).
  */
 import { prisma } from "@/lib/prisma";
-import { ACTIVE_STATUSES, kickMediaQueue, maxOrdemPorPasta, mediaView } from "./library";
+import { ACTIVE_STATUSES, kickMediaQueue, maxOrdemPorPasta, mediaView, TELEGRAM_DOWNLOAD_LIMIT } from "./library";
 import { DIRECT_LIMIT_BYTES, MB } from "./sources";
 
 const TZ = "America/Sao_Paulo";
@@ -185,7 +185,8 @@ export function nomeOriginal(nome: string) {
 /**
  * Copia mídias para outro bot: cria as mesmas mídias no bot destino a partir do arquivo original
  * (Drive/Dropbox) e põe na fila do cofre dele. Vídeos divididos em partes viram um item só (o worker
- * divide de novo). Envios do computador não podem ser copiados (o arquivo não fica guardado).
+ * divide de novo). Envios do computador (e mídias já prontas de até 20 MB) são copiados pelo Telegram:
+ * o bot de origem baixa do próprio cofre e o destino envia ao dele (source "telegram").
  */
 export async function copiarMidias(input: { ids: string[]; destinoBotId: string; pasta?: string | null; canal?: "painel" | "mcp" }) {
   const ids = [...new Set(input.ids)].filter(Boolean);
@@ -206,7 +207,18 @@ export async function copiarMidias(input: { ids: string[]; destinoBotId: string;
       continue;
     }
     if (r.source !== "gdrive" && r.source !== "dropbox") {
-      ignoradas.push({ id: r.id, nome: r.nomeArquivo, motivo: "Enviada do computador: envie o arquivo de novo para o outro bot" });
+      // sem arquivo original guardado: copia pelo Telegram, a partir da mídia pronta no cofre de origem
+      if (r.status !== "ready" || !r.telegramFileId || r.parte) {
+        ignoradas.push({ id: r.id, nome: r.nomeArquivo, motivo: "Ainda não está pronta no bot de origem" });
+        continue;
+      }
+      if (Number(r.tamanhoBytes) > TELEGRAM_DOWNLOAD_LIMIT) {
+        ignoradas.push({ id: r.id, nome: r.nomeArquivo, motivo: "Maior que 20 MB: envie o arquivo de novo para o outro bot" });
+        continue;
+      }
+      const viaTg = { ...r, source: "telegram", sourceRef: r.id, comprimido: false };
+      const key = `telegram:${viaTg.sourceRef}`;
+      if (!porRef.has(key)) porRef.set(key, viaTg);
       continue;
     }
     const key = `${r.source}:${r.sourceRef}`;
@@ -232,6 +244,7 @@ export async function copiarMidias(input: { ids: string[]; destinoBotId: string;
 
   const pastaAlvo = (r: (typeof unicos)[number]) => (input.pasta?.trim() ? input.pasta.trim() : r.pasta);
   const statusPara = (r: (typeof unicos)[number]) => {
+    if (r.source === "telegram") return { status: "pending", erro: null };
     // partes e comprimidos: o original passava de 50 MB → o worker comprime/divide de novo
     if (r.parte || r.comprimido) return { status: "compress", erro: null };
     const bytes = Number(r.tamanhoOriginalBytes ?? r.tamanhoBytes);

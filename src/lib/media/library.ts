@@ -6,6 +6,7 @@
 import { Bot as GrammyBot, GrammyError, InputFile } from "grammy";
 import { prisma } from "@/lib/prisma";
 import { decrypt } from "@/lib/crypto";
+
 import {
   type FetchLike,
   SourceError,
@@ -23,6 +24,28 @@ import {
   normalizePasta,
   MB,
 } from "./sources";
+
+/** Por download o Telegram só entrega ao bot arquivos de até 20 MB. */
+export const TELEGRAM_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
+
+/**
+ * Cópia entre bots (source "telegram", sourceRef = id da mídia de origem): o bot de origem baixa o
+ * arquivo do próprio cofre pelo Telegram, e a fila envia ao cofre do bot de destino.
+ */
+export async function downloadDoTelegram(origemId: string): Promise<Response> {
+  const origem = await prisma.media.findUnique({ where: { id: origemId }, include: { bot: { select: { tokenEnc: true } } } });
+  if (!origem?.telegramFileId) throw new Error("A mídia de origem não existe mais ou não está pronta");
+  const token = decrypt(origem.bot.tokenEnc);
+  const r = await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(origem.telegramFileId)}`);
+  const j = (await r.json().catch(() => null)) as { ok?: boolean; description?: string; result?: { file_path?: string; file_size?: number } } | null;
+  if (!j?.ok || !j.result?.file_path) {
+    if (/too big/i.test(j?.description || "")) throw new Error("Arquivo maior que 20 MB: o Telegram não deixa o bot baixar. Envie de novo para este bot");
+    throw new Error(`Não consegui pegar a mídia no bot de origem: ${(j?.description || `HTTP ${r.status}`).slice(0, 160)}`);
+  }
+  const res = await fetch(`https://api.telegram.org/file/bot${token}/${j.result.file_path}`);
+  if (!res.ok) throw new Error(`Não consegui baixar a mídia do Telegram (HTTP ${res.status})`);
+  return res;
+}
 
 export type MediaTipo = "photo" | "video" | "document";
 
@@ -329,7 +352,9 @@ export async function processMediaQueue(opts: { budgetMs?: number; jobId?: strin
           ? await downloadDrive(next.sourceRef, fetchImpl)
           : next.source === "upload"
             ? await (await import("./uploads")).downloadUpload(next.sourceRef)
-            : await downloadDropbox(next.sourceRef, fetchImpl);
+            : next.source === "telegram"
+              ? await downloadDoTelegram(next.sourceRef)
+              : await downloadDropbox(next.sourceRef, fetchImpl);
       const ctype = (res.headers.get("content-type") || "").toLowerCase();
       if (/zip|text\/html/.test(ctype)) throw new Error("O link devolveu um ZIP/página em vez do arquivo de mídia");
       const declared = Number(res.headers.get("content-length") || 0);

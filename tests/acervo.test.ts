@@ -116,7 +116,7 @@ describe("copiar mídias para outro bot", () => {
     db.media.groupBy.mockResolvedValue([{ pasta: "videos", _max: { ordem: 7 } }]);
   });
 
-  it("cria no destino a partir do arquivo original, junta partes e pula envio do computador", async () => {
+  it("cria no destino a partir do arquivo original, junta partes e copia envio do computador pelo Telegram", async () => {
     db.media.findMany.mockImplementation(async (args: { where: { botId?: string } }) =>
       args.where.botId === "B2"
         ? []
@@ -124,17 +124,24 @@ describe("copiar mídias para outro bot", () => {
             midia("A"),
             midia("P1", { nomeArquivo: "grande (parte 1-2).mp4", parte: 1, partes: 2, sourceRef: "drive-G", comprimido: true, tamanhoOriginalBytes: BigInt(170 * MB) }),
             midia("P2", { nomeArquivo: "grande (parte 2-2).mp4", parte: 2, partes: 2, sourceRef: "drive-G" }),
-            midia("UP", { source: "upload", sourceRef: "tmp/x" }),
+            midia("UP", { source: "upload", sourceRef: "tmp/x", telegramFileId: "F" }),
+            midia("UPG", { source: "upload", sourceRef: "tmp/y", telegramFileId: "F2", tamanhoBytes: BigInt(30 * MB) }),
+            midia("UPE", { source: "upload", sourceRef: "tmp/z", status: "error" }),
           ],
     );
-    const r = await a.copiarMidias({ ids: ["A", "P1", "P2", "UP", "SUMIU"], destinoBotId: "B2" });
+    const r = await a.copiarMidias({ ids: ["A", "P1", "P2", "UP", "UPG", "UPE", "SUMIU"], destinoBotId: "B2" });
     expect(assertVaultUsable).toHaveBeenCalled();
-    expect(r).toMatchObject({ jobId: "JOB", copiadas: 2, paraComprimir: 1, jaNoDestino: 0, naoEncontradas: ["SUMIU"] });
-    expect(r.ignoradas).toEqual([{ id: "UP", nome: "UP.mp4", motivo: expect.stringContaining("computador") }]);
+    expect(r).toMatchObject({ jobId: "JOB", copiadas: 3, paraComprimir: 1, jaNoDestino: 0, naoEncontradas: ["SUMIU"] });
+    expect(r.ignoradas).toEqual([
+      { id: "UPG", nome: "UPG.mp4", motivo: expect.stringContaining("20 MB") },
+      { id: "UPE", nome: "UPE.mp4", motivo: expect.stringContaining("não está pronta") },
+    ]);
     const data = db.media.createMany.mock.calls[0][0].data;
     expect(data).toEqual([
       expect.objectContaining({ botId: "B2", jobId: "JOB", nomeArquivo: "A.mp4", ordem: 8, status: "pending", sourceRef: "drive-A" }),
       expect.objectContaining({ nomeArquivo: "grande.mp4", ordem: 9, status: "compress", tamanhoBytes: BigInt(170 * MB) }),
+      // envio do computador: o bot de origem baixa do próprio cofre (sourceRef = id da mídia de origem)
+      expect.objectContaining({ nomeArquivo: "UP.mp4", ordem: 10, status: "pending", source: "telegram", sourceRef: "UP" }),
     ]);
   });
 

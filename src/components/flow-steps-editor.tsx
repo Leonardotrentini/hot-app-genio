@@ -272,7 +272,8 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
   async function uploadAudio(file: File) {
     if (!draft) return;
-    const mime = file.type || "audio/mpeg";
+    // no Windows o .ogg às vezes vem sem tipo: sem isso ele subiria como .mp3 e sairia como arquivo, não como voz
+    const mime = file.type || (/\.(ogg|oga|opus)$/i.test(file.name) ? "audio/ogg" : "audio/mpeg");
     if (!mime.startsWith("audio/")) {
       avisar(false, "Áudio: use MP3, OGG, WAV ou M4A");
       return;

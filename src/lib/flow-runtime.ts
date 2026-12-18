@@ -83,7 +83,9 @@ async function sendMedia(
   }
 
   if (hasAudio && step.audioUrl) {
-    await tg.api.sendAudio(chatId, step.audioUrl, {
+    const { ehAudioDeVoz } = await import("./flow-steps");
+    const enviar = ehAudioDeVoz(step.audioUrl) ? tg.api.sendVoice.bind(tg.api) : tg.api.sendAudio.bind(tg.api);
+    await enviar(chatId, step.audioUrl, {
       caption: step.text || undefined,
       parse_mode: step.text ? "HTML" : undefined,
       reply_markup: hasButtons ? kb : undefined,

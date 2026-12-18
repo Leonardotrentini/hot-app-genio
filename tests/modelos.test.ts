@@ -3,6 +3,11 @@ import { fakePrisma } from "./helpers";
 
 const db = { ...fakePrisma(), modelo: fakePrisma().bot };
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
+vi.mock("@/lib/telegram", () => ({
+  validateBotToken: async () => ({ id: 77, username: "novo_bot" }),
+  setBotWebhook: async () => undefined,
+}));
+vi.mock("@/lib/crypto", () => ({ encrypt: (v: string) => v, decrypt: (v: string) => v, randomSecret: () => "s" }));
 const m = await import("@/lib/modelos");
 const channelsRoute = await import("@/app/api/channels/route");
 const botsRoute = await import("@/app/api/bots/route");
@@ -87,5 +92,28 @@ describe("visão geral", () => {
     (db.order as unknown as { aggregate: unknown }).aggregate = vi.fn().mockResolvedValue({ _sum: { amountCents: 0 }, _count: 0 });
     await m.visaoGeral("M1");
     expect(db.channel.findMany.mock.calls[0][0].where).toMatchObject({ botId: { in: ["b1"] }, chatId: { notIn: ["-100cofre"] } });
+  });
+});
+
+describe("bot novo entra na modelo selecionada", () => {
+  const post = (cookie?: string) =>
+    new Request("http://x/api/bots", {
+      method: "POST",
+      headers: cookie ? { cookie } : {},
+      body: JSON.stringify({ name: "Novo", token: "123456789:ABCDEFGHIJKLMNOPQRST" }),
+    });
+  beforeEach(() => {
+    db.bot.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "B9", ...data }));
+    db.auditLog.create.mockResolvedValue({});
+  });
+  it("com modelo no seletor: grava a modelo", async () => {
+    db.modelo.findUnique.mockResolvedValue({ id: "M1" });
+    await botsRoute.POST(post("hot_modelo=M1"));
+    expect(db.bot.create.mock.calls[0][0].data.modeloId).toBe("M1");
+  });
+  it("em 'todas' ou 'sem modelo': fica sem modelo", async () => {
+    await botsRoute.POST(post());
+    await botsRoute.POST(post("hot_modelo=sem"));
+    expect(db.bot.create.mock.calls.map((c) => c[0].data.modeloId)).toEqual([null, null]);
   });
 });

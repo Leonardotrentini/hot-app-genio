@@ -15,6 +15,7 @@ const fakeApi = () => ({
   sendMessage: vi.fn().mockResolvedValue({ message_id: 20 }),
   sendMediaGroup: vi.fn().mockResolvedValue([{ message_id: 31 }]),
   sendAudio: vi.fn(),
+  sendVoice: vi.fn(),
 });
 let tgApi = fakeApi();
 vi.mock("@/lib/telegram", () => ({ createTelegramClient: () => ({ api: tgApi }) }));
@@ -93,6 +94,19 @@ describe("etapa enviada no x1", () => {
     const opts = tgApi.sendMessage.mock.calls[0][2];
     expect(opts.business_connection_id).toBeUndefined();
     expect(opts.reply_markup.inline_keyboard[0][0]).toMatchObject({ callback_data: "show_plans" });
+  });
+});
+
+describe("áudio da etapa", () => {
+  it(".ogg sai como mensagem de voz; .mp3 como arquivo de áudio", async () => {
+    const ogg = "https://x.supabase.co/storage/v1/object/public/previas-media/a/audio-01.ogg";
+    const mp3 = "https://x.supabase.co/storage/v1/object/public/previas-media/a/audio-01.mp3";
+    await flow.sendStep(tgApi as never, "B1", nextChat(), etapa({ gatilho: "apos_start", audioUrl: ogg }));
+    await flow.sendStep(tgApi as never, "B1", nextChat(), etapa({ gatilho: "apos_start", audioUrl: mp3 }));
+    expect(tgApi.sendVoice.mock.calls.map((c) => c[1])).toEqual([ogg]);
+    expect(tgApi.sendAudio.mock.calls.map((c) => c[1])).toEqual([mp3]);
+    expect(flow.ehAudioDeVoz(`${ogg}?token=1`)).toBe(true);
+    expect(flow.ehAudioDeVoz("não é url")).toBe(false);
   });
 });
 

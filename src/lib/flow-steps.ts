@@ -33,6 +33,15 @@ export const MAX_ATRASO_MIN = 60 * 24 * 60; // 60 dias
  * x1: o bot só pode escrever pela conta conectada em conversas com mensagem recebida nas últimas 24 h
  * (regra do Telegram). As etapas contam da 1ª mensagem da pessoa; 23 h deixa margem.
  */
+/** Áudio em OGG/Opus: o Telegram mostra como mensagem de voz gravada. */
+export function ehAudioDeVoz(url: string) {
+  try {
+    return /\.(ogg|oga|opus)$/i.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
 export const X1_MAX_ATRASO_MIN = 23 * 60;
 
 export const botaoSchema = z.discriminatedUnion("tipo", [
@@ -539,7 +548,9 @@ export async function sendStep(
     }
     if (step.audioUrl) {
       await throttleSend(chatId);
-      await api.sendAudio(chatId, step.audioUrl, biz);
+      // .ogg (Opus) sai como mensagem de voz (bolinha com a onda); o resto, como arquivo de áudio
+      if (ehAudioDeVoz(step.audioUrl)) await api.sendVoice(chatId, step.audioUrl, biz);
+      else await api.sendAudio(chatId, step.audioUrl, biz);
     }
     const planIds = parseJson<string[]>(step.planIdsJson, []);
     if (planIds.length) await sendProducts(api, botId, chatId, planIds, x1);

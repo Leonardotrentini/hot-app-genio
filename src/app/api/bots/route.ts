@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { botWhere, modeloDaReq } from "@/lib/modelos";
+import { botWhere, modeloDaReq, SEM_MODELO } from "@/lib/modelos";
 import { encrypt, randomSecret } from "@/lib/crypto";
 import { setBotWebhook, validateBotToken } from "@/lib/telegram";
 
@@ -53,6 +53,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Token do Telegram inválido" }, { status: 400 });
   }
 
+  // com uma modelo escolhida no seletor, o bot novo já entra nela (senão some da lista filtrada)
+  const modeloSel = modeloDaReq(req);
+  const modelo =
+    modeloSel && modeloSel !== SEM_MODELO
+      ? await prisma.modelo.findUnique({ where: { id: modeloSel }, select: { id: true } }).catch(() => null)
+      : null;
+
   const webhookSecret = randomSecret();
   const bot = await prisma.bot.create({
     data: {
@@ -62,6 +69,7 @@ export async function POST(req: Request) {
       username: me.username || null,
       webhookSecret,
       startMessage: parsed.data.startMessage,
+      modeloId: modelo?.id ?? null,
     },
   });
 
