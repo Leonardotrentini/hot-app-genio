@@ -11,23 +11,27 @@ import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Badge, Button, Card, EmptyState, Input, Label, Select, Skeleton } from "@/components/ui";
 import { TelegramPreview } from "@/components/telegram-preview";
 import { toast } from "@/components/feedback";
-import { BarChart3, Check, Film, Image as ImageIcon, Info, MessageSquareText, Mic, Lock, MousePointerClick, Plus, Rocket, ShoppingBag, Sparkles, Timer, Trash2, Undo2, Users, X } from "lucide-react";
+import { BarChart3, CalendarX, Check, CircleCheck, Clock, Film, Hourglass, Image as ImageIcon, Layers, MessageCircle, MessageSquareText, Mic, Lock, MousePointerClick, Play, Plus, Rocket, ShoppingBag, ShoppingCart, Sparkles, Timer, Trash2, Undo2, Users, X, type LucideIcon } from "lucide-react";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
+import { limitarApagar, ProtecaoMidia, Switch } from "@/components/midia-picker";
+import { ActionMenu } from "@/components/overlays";
+import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
 
 const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 type Gatilho = (typeof GATILHOS)[number];
 
-const GATILHO_INFO: Record<Gatilho, { label: string; ajuda: string; base: string }> = {
-  start: { label: "No /start", ajuda: "Atraso 0 sai na hora e substitui as boas-vindas.", base: "depois do /start" },
-  apos_start: { label: "Depois do /start", ajuda: "Para todo mundo que deu /start.", base: "depois do /start" },
-  sem_compra: { label: "Sem compra", ajuda: "Cancelada se a pessoa comprar antes.", base: "depois do /start" },
-  apos_compra: { label: "Depois da compra", ajuda: "Conta a partir do pagamento.", base: "depois do pagamento" },
-  vencendo: { label: "Acesso vencendo", ajuda: "Sai ANTES do fim do acesso.", base: "antes de vencer" },
-  vencido: { label: "Acesso vencido", ajuda: "Cancelada se renovar.", base: "depois de vencer" },
+const GATILHO_INFO: Record<Gatilho, { label: string; icone: LucideIcon; ajuda: string; base: string }> = {
+  start: { label: "No /start", icone: Play, ajuda: "Atraso 0 sai na hora e substitui as boas-vindas.", base: "depois do /start" },
+  apos_start: { label: "Depois do /start", icone: Clock, ajuda: "Para todo mundo que deu /start.", base: "depois do /start" },
+  sem_compra: { label: "Sem compra", icone: ShoppingCart, ajuda: "Cancelada se a pessoa comprar antes.", base: "depois do /start" },
+  apos_compra: { label: "Depois da compra", icone: CircleCheck, ajuda: "Conta a partir do pagamento.", base: "depois do pagamento" },
+  vencendo: { label: "Acesso vencendo", icone: Hourglass, ajuda: "Sai ANTES do fim do acesso.", base: "antes de vencer" },
+  vencido: { label: "Acesso vencido", icone: CalendarX, ajuda: "Cancelada se renovar.", base: "depois de vencer" },
   x1: {
     label: "No x1",
+    icone: MessageCircle,
     ajuda:
       "Sai pela conta pessoal conectada ao bot, para quem chamou pelo link do anúncio de x1. Atraso até 23 h. " +
       "Links do bot e botões de plano abrem o bot, que mostra os planos e gera o PIX. Para se a pessoa comprar ou se você responder à mão.",
@@ -60,15 +64,15 @@ type Step = {
   apagarAposSegundos: number | null;
 };
 
-/** Tempo sugerido quando liga "Apagar após". */
-const APAGAR_PADRAO_S = 25;
+/** Item selecionado quando a mensagem padrão do /start está aberta. */
+const START_PADRAO = "start-padrao";
 
 type Plan = { id: string; name: string; priceCents: number; isActive: boolean };
 /** Resultado da etapa nos últimos 30 dias (vem de /api/flow-insights). */
 type StepStats = { leads: number; aguardando: number; pix: number; vendas: number; bloqueios: number };
 type Midia = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
 type Data = {
-  bot: { id: string; name: string; username: string | null; startMessage: string };
+  bot: StartConfig & { id: string; name: string; username: string | null };
   steps: Step[];
   rascunhosPendentes: number;
   plans: Plan[];
@@ -146,6 +150,12 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     };
   }, [botId]);
 
+  const start = useStartMessage(botId, data?.bot ?? null, async () => {
+    await load();
+    onChanged?.();
+  });
+  const startAberto = selectedId === START_PADRAO;
+
   function select(step: Step | null) {
     setSelectedId(step?.id ?? null);
     setDraft(step ? { ...step, botoes: [...step.botoes], planos: [...step.planos] } : null);
@@ -195,8 +205,8 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     }
   }
 
-  async function addStep() {
-    const gatilho: Gatilho = filter === "todos" ? "sem_compra" : filter;
+  async function addStep(gatilho: Gatilho) {
+    if (!(await podeSair())) return;
     const d = await call(
       `/api/bots/${botId}/flow-steps`,
       { method: "POST", body: JSON.stringify({ gatilho, atrasoMinutos: 60, texto: "Nova mensagem" }) },
@@ -206,6 +216,33 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     const fresh = await load();
     const created = fresh?.steps.find((s) => s.id === d.id);
     if (created) select(created);
+  }
+
+  /** "Nova mensagem": com um momento filtrado cria direto; em "Todos" pergunta quando ela sai. */
+  function novaMensagem(className = "") {
+    if (filter !== "todos") {
+      return (
+        <Button variant="secondary" size="sm" className={className} onClick={() => void addStep(filter)} disabled={busy}>
+          <Plus className="h-3.5 w-3.5" /> Nova mensagem · {GATILHO_INFO[filter].label}
+        </Button>
+      );
+    }
+    return (
+      <ActionMenu
+        label="Nova mensagem: escolher quando ela sai"
+        align="start"
+        className={className}
+        trigger={
+          <span className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white/[0.04] px-3 text-xs font-medium text-fg transition-colors hover:bg-white/[0.08]">
+            <Plus className="h-3.5 w-3.5" /> Nova mensagem
+          </span>
+        }
+        items={GATILHOS.map((g) => {
+          const Icone = GATILHO_INFO[g].icone;
+          return { label: GATILHO_INFO[g].label, icon: <Icone className="h-3.5 w-3.5" />, onSelect: () => void addStep(g), disabled: busy };
+        })}
+      />
+    );
   }
 
   async function saveStep() {
@@ -223,9 +260,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
       ativo: draft.ativo,
       spoiler: draft.spoiler,
       protegerConteudo: draft.protegerConteudo,
-      apagarAposSegundos: draft.apagarAposSegundos !== null
-        ? Math.min(3600, Math.max(5, Math.round(draft.apagarAposSegundos)))
-        : null,
+      apagarAposSegundos: limitarApagar(draft.apagarAposSegundos),
     };
     const d = await call(
       `/api/bots/${botId}/flow-steps/${draft.id}`,
@@ -257,7 +292,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     if (!d) return;
     toast.success("Fluxo publicado", { descricao: `Fluxo publicado: ${d.publicadas} nova(s), ${d.alteradas} alterada(s), ${d.excluidas} excluída(s)${d.enviosCancelados ? ` · ${d.enviosCancelados} envio(s) cancelado(s)` : ""}.` });
     const fresh = await load();
-    select(fresh?.steps.find((x) => x.id === selectedId) || null);
+    if (!startAberto) select(fresh?.steps.find((x) => x.id === selectedId) || null);
     onChanged?.();
   }
 
@@ -266,7 +301,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     const d = await call(`/api/bots/${botId}/flow-steps/discard`, { method: "POST" }, "Rascunho descartado");
     if (!d) return;
     const fresh = await load();
-    select(fresh?.steps.find((x) => x.id === selectedId) || null);
+    if (!startAberto) select(fresh?.steps.find((x) => x.id === selectedId) || null);
     onChanged?.();
   }
 
@@ -307,17 +342,29 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     !!original &&
     (JSON.stringify({ ...draft, atrasoMinutos: delayMin }) !== JSON.stringify({ ...original, atrasoMinutos: original.atrasoMinutos }));
 
-  /** Troca de etapa sem perder edição por engano. */
+  /** Confirma antes de perder edição não salva (da etapa ou da mensagem do /start). */
+  async function podeSair() {
+    if (!sujo && !start.sujo) return true;
+    if (!(await confirmar({ titulo: "Descartar as alterações?", descricao: "Esta mensagem tem mudanças que não foram salvas.", acao: "Descartar", cancelar: "Continuar editando", perigo: true }))) return false;
+    start.descartar();
+    return true;
+  }
+
   async function trocarEtapa(s: Step) {
-    if (s.id === selectedId) return;
-    if (sujo && !(await confirmar({ titulo: "Descartar as alterações?", descricao: "Esta etapa tem mudanças que não foram salvas.", acao: "Descartar", cancelar: "Continuar editando", perigo: true }))) return;
+    if (s.id === selectedId || !(await podeSair())) return;
     select(s);
   }
 
-  // Ctrl/⌘+S salva a etapa aberta
+  async function abrirStart() {
+    if (startAberto || !(await podeSair())) return;
+    select(null);
+    setSelectedId(START_PADRAO);
+  }
+
+  // Ctrl/⌘+S salva a mensagem aberta
   const salvarRef = useRef(saveStep);
   useEffect(() => {
-    salvarRef.current = saveStep;
+    salvarRef.current = startAberto ? start.salvar : saveStep;
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -386,45 +433,63 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
         </div>
       </div>
 
-      {!hasImmediateStart ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-white/[0.02] px-4 py-3 text-xs text-fg-2">
-          <Info className="mt-px h-3.5 w-3.5 shrink-0 text-sky-300" />
-          <span>
-            Sem etapa <b className="text-fg">No /start</b> com atraso 0, o bot responde o /start com a mensagem padrão: “
-            {strip(data.bot.startMessage).slice(0, 120)}”.
-          </span>
-        </div>
-      ) : null}
-
       <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)_360px]">
         {/* ---------------- linha do tempo ---------------- */}
         <Card flush className="lg:sticky lg:top-[7.5rem]">
           <div className="space-y-3 border-b border-line p-3">
-            <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5">
+            <div role="group" aria-label="Filtrar mensagens pelo momento" className="-mx-1 grid grid-cols-2 gap-0.5">
               {(["todos", ...GATILHOS] as const).map((g) => {
                 const n = g === "todos" ? data.steps.length : counts[g] || 0;
                 const on = filter === g;
+                const Icone = g === "todos" ? Layers : GATILHO_INFO[g].icone;
                 return (
                   <button
                     key={g}
                     type="button"
+                    aria-pressed={on}
                     onClick={() => setFilter(g)}
-                    className={`flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs whitespace-nowrap transition-colors ${
-                      on ? "bg-white/[0.09] text-fg" : "text-fg-3 hover:bg-white/[0.04] hover:text-fg-2"
+                    className={`flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-xs transition-colors ${
+                      on ? "bg-accent/10 text-accent" : "text-fg-2 hover:bg-white/[0.05] hover:text-fg"
                     }`}
                   >
-                    {g === "todos" ? "Todos" : GATILHO_INFO[g].label}
-                    <span className={`tabular-nums ${on ? "text-fg-2" : "text-fg-4"}`}>{n}</span>
+                    <Icone className={`h-3.5 w-3.5 shrink-0 ${on ? "" : "text-fg-4"}`} strokeWidth={1.75} />
+                    <span className="flex-1 truncate text-left">{g === "todos" ? "Todos" : GATILHO_INFO[g].label}</span>
+                    <span className={`text-2xs tabular-nums ${on ? "text-accent/70" : n ? "text-fg-3" : "text-fg-4"}`}>{n}</span>
                   </button>
                 );
               })}
             </div>
-            <Button variant="secondary" size="sm" className="w-full" onClick={addStep} disabled={busy}>
-              <Plus className="h-3.5 w-3.5" /> Nova mensagem{filter !== "todos" ? ` · ${GATILHO_INFO[filter].label}` : ""}
-            </Button>
+            {novaMensagem("w-full")}
           </div>
-          <div className="max-h-[calc(100vh-17rem)] overflow-y-auto px-3 py-2">
-            {visible.length === 0 ? <p className="py-8 text-center text-xs text-fg-3">Nenhuma etapa aqui.</p> : null}
+          <div className="max-h-[max(16rem,calc(100vh-23rem))] overflow-y-auto px-3 py-2">
+            {filter === "todos" || filter === "start" ? (
+              <>
+                <TituloGrupo gatilho="start" />
+                <button
+                  type="button"
+                  onClick={() => void abrirStart()}
+                  className={`mb-1.5 flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors ${
+                    startAberto ? "border-accent/40 bg-accent/[0.06]" : "border-line hover:bg-white/[0.03]"
+                  } ${hasImmediateStart ? "opacity-60" : ""}`}
+                >
+                  <Play className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${startAberto ? "text-accent" : "text-fg-3"}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className={`text-2xs font-medium ${startAberto ? "text-accent" : "text-fg-3"}`}>Mensagem padrão</span>
+                      {hasImmediateStart ? <Badge>substituída</Badge> : <Badge tone="success">na hora</Badge>}
+                    </span>
+                    <span className="mt-0.5 block truncate text-sm text-fg">{strip(data.bot.startMessage) || "(sem texto)"}</span>
+                    {data.bot.startMediaId ? (
+                      <span className="mt-1 flex items-center gap-1 text-2xs text-fg-4">
+                        <ImageIcon className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{mediaById.get(data.bot.startMediaId)?.nome ?? "mídia"}</span>
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </>
+            ) : null}
+            {visible.length === 0 && filter !== "start" ? <p className="py-8 text-center text-xs text-fg-3">Nenhuma etapa aqui.</p> : null}
             {visible.map((s, i) => {
               const prev = visible[i - 1];
               const m = s.midiaId ? mediaById.get(s.midiaId) : null;
@@ -433,12 +498,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
               const ultimoDoGrupo = visible[i + 1]?.gatilho !== s.gatilho;
               return (
                 <div key={s.id}>
-                  {prev?.gatilho !== s.gatilho ? (
-                    <div className="mt-3 mb-1.5 flex items-center gap-2 px-1 first:mt-1">
-                      <span className="text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">{GATILHO_INFO[s.gatilho].label}</span>
-                      <span className="h-px flex-1 bg-line" />
-                    </div>
-                  ) : null}
+                  {prev?.gatilho !== s.gatilho && s.gatilho !== "start" ? <TituloGrupo gatilho={s.gatilho} /> : null}
                   <div className="relative pl-5">
                     {/* trilho da linha do tempo */}
                     {!ultimoDoGrupo ? <span className="absolute top-4 bottom-[-6px] left-[5px] w-px bg-line-strong" /> : null}
@@ -527,17 +587,35 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
         {/* ---------------- editor ---------------- */}
         <div className="min-w-0 space-y-4">
-          {!draft ? (
+          {startAberto ? (
+            <>
+              <Card flush>
+                <div className="border-b border-line px-5 py-3.5">
+                  <h3 className="text-sm font-medium text-fg">Mensagem padrão do /start</h3>
+                  <p className="mt-1 text-xs text-fg-3">
+                    {hasImmediateStart
+                      ? "Não está saindo: a etapa “No /start” com atraso 0 entra no lugar dela."
+                      : "Primeira resposta do bot para quem dá /start. É a mesma de Configurações."}
+                  </p>
+                </div>
+                <div className="p-5">
+                  <StartMessageCampos form={start} midias={data.midias} />
+                </div>
+                <div className="border-t border-line bg-white/[0.015] px-5 py-3">
+                  <StartMessageSalvar form={start} />
+                </div>
+              </Card>
+              <div className="2xl:hidden">
+                <StartMessagePreview form={start} midias={data.midias} botName={data.bot.name} />
+              </div>
+            </>
+          ) : !draft ? (
             <Card>
               <EmptyState
                 icon={<MessageSquareText className="h-4 w-4" />}
                 title="Escolha uma etapa"
                 description="Clique numa mensagem da linha do tempo para editar, ou crie uma nova."
-                action={
-                  <Button size="sm" variant="secondary" onClick={addStep} disabled={busy}>
-                    <Plus className="h-3.5 w-3.5" /> Nova mensagem
-                  </Button>
-                }
+                action={novaMensagem()}
               />
             </Card>
           ) : (
@@ -658,38 +736,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                   {draft.midiaId ? (
                     <section>
                       <Label>Proteção da mídia</Label>
-                      <div className="grid gap-3 rounded-lg border border-line px-3 py-3 sm:grid-cols-3">
-                        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
-                          <Switch checked={draft.spoiler} onChange={(v) => setDraft({ ...draft, spoiler: v })} />
-                          <Sparkles className="h-3.5 w-3.5 text-fg-3" /> Spoiler (faíscas)
-                        </label>
-                        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
-                          <Switch checked={draft.protegerConteudo} onChange={(v) => setDraft({ ...draft, protegerConteudo: v })} />
-                          <Lock className="h-3.5 w-3.5 text-fg-3" /> Proteger conteúdo
-                        </label>
-                        <div className="flex items-center gap-2 text-xs text-fg-2">
-                          <Switch
-                            checked={draft.apagarAposSegundos !== null}
-                            onChange={(v) => setDraft({ ...draft, apagarAposSegundos: v ? APAGAR_PADRAO_S : null })}
-                          />
-                          <Timer className="h-3.5 w-3.5 text-fg-3" /> Apagar após
-                          <Input
-                            type="number"
-                            min={5}
-                            max={3600}
-                            className="w-20 px-2 text-xs"
-                            disabled={draft.apagarAposSegundos === null}
-                            value={draft.apagarAposSegundos === null ? APAGAR_PADRAO_S : draft.apagarAposSegundos || ""}
-                            onChange={(e) => setDraft({ ...draft, apagarAposSegundos: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
-                            aria-label="Segundos até apagar"
-                          />
-                          s
-                        </div>
-                      </div>
-                      <p className="mt-1.5 text-2xs text-fg-4">
-                        Spoiler vale para foto e vídeo. Proteger bloqueia encaminhar e salvar (e o print na maioria dos celulares).
-                        Apagar conta a partir do envio (5 s a 1 h) e tira só a mídia com a legenda; botões e planos continuam no chat.
-                      </p>
+                      <ProtecaoMidia value={draft} onChange={(p) => setDraft({ ...draft, ...p })} />
                     </section>
                   ) : null}
 
@@ -849,13 +896,24 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
         {/* ---------------- prévia (telas largas) ---------------- */}
         <div className="hidden 2xl:sticky 2xl:top-[7.5rem] 2xl:block">
-          {draft ? (
+          {startAberto ? (
+            <StartMessagePreview form={start} midias={data.midias} botName={data.bot.name} />
+          ) : draft ? (
             <PreviewBloco botName={data.bot.name} draft={draft} midia={midiaPreview} planos={planosPreview} />
           ) : (
             <TelegramPreview botName={data.bot.name} texto="" vazio="Escolha uma etapa para ver a prévia." />
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function TituloGrupo({ gatilho }: { gatilho: Gatilho }) {
+  return (
+    <div className="mt-3 mb-1.5 flex items-center gap-2 px-1 first:mt-1">
+      <span className="text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">{GATILHO_INFO[gatilho].label}</span>
+      <span className="h-px flex-1 bg-line" />
     </div>
   );
 }
@@ -886,22 +944,5 @@ function PreviewBloco({
         planos={planos}
       />
     </div>
-  );
-}
-
-/** Interruptor liga/desliga. */
-function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={`relative h-5 w-9 rounded-full transition-colors ${checked ? "bg-accent" : "bg-white/15"}`}
-    >
-      <span
-        className={`absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4" : ""}`}
-      />
-    </button>
   );
 }

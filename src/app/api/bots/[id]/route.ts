@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { deleteBotWebhook, getWebhookInfo, setBotWebhook } from "@/lib/telegram";
+import { resolveLibraryMedia } from "@/lib/media/library";
 import { botFlowSchema, parseBotFlow, seedFlowFromBot } from "@/lib/bot-flow";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,6 +10,10 @@ type Ctx = { params: Promise<{ id: string }> };
 const patchSchema = z.object({
   name: z.string().min(1).optional(),
   startMessage: z.string().optional(),
+  startMediaId: z.string().min(1).nullable().optional(),
+  startSpoiler: z.boolean().optional(),
+  startProtegerConteudo: z.boolean().optional(),
+  startApagarAposSegundos: z.number().int().min(5).max(3600).nullable().optional(),
   isActive: z.boolean().optional(),
   registerWebhook: z.boolean().optional(),
   ctaEnabled: z.boolean().optional(),
@@ -74,6 +79,10 @@ export async function GET(_req: Request, ctx: Ctx) {
     username: bot.username,
     isActive: bot.isActive,
     startMessage: bot.startMessage,
+    startMediaId: bot.startMediaId,
+    startSpoiler: bot.startSpoiler,
+    startProtegerConteudo: bot.startProtegerConteudo,
+    startApagarAposSegundos: bot.startApagarAposSegundos,
     ctaEnabled: bot.ctaEnabled,
     ctaText: bot.ctaText,
     mode: bot.mode,
@@ -106,6 +115,15 @@ export async function PATCH(req: Request, ctx: Ctx) {
 
   const bot = await prisma.bot.findUnique({ where: { id } });
   if (!bot) return NextResponse.json({ error: "Bot não encontrado" }, { status: 404 });
+
+  // a mídia do /start precisa ser deste bot e estar pronta (o file_id não vale em outro bot)
+  if (parsed.data.startMediaId && parsed.data.startMediaId !== bot.startMediaId) {
+    try {
+      await resolveLibraryMedia(id, [parsed.data.startMediaId]);
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Mídia inválida" }, { status: 400 });
+    }
+  }
 
   const { registerWebhook: _rw, flowGraph, ...rest } = parsed.data;
   let flowGraphStr: string | undefined | null = undefined;

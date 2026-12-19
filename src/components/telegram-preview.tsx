@@ -96,7 +96,8 @@ export function TelegramPreview({
 }: {
   botName: string;
   texto: string;
-  midia?: { tipo: string; nome: string } | null;
+  /** com `id`, a foto aparece de verdade; sem ele, só o ícone e o nome */
+  midia?: { id?: string; tipo: string; nome: string } | null;
   audio?: boolean;
   botoes?: PreviewButton[];
   /** planos mostrados depois da mensagem (botões de compra) */
@@ -135,9 +136,19 @@ export function TelegramPreview({
           <div className="max-w-[88%]">
             <div className="overflow-hidden rounded-2xl rounded-bl-md bg-[#182533] text-[13.5px] leading-[1.4] text-[#e9edf0]">
               {midia ? (
-                <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f]">
+                <div className="relative flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f]">
                   {midia.tipo === "video" ? <Film className="h-7 w-7" strokeWidth={1.5} /> : <ImageIcon className="h-7 w-7" strokeWidth={1.5} />}
                   <span className="max-w-[90%] truncate text-2xs">{midia.nome}</span>
+                  {midia.id && midia.tipo === "photo" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={midia.id}
+                      src={`/api/media/${midia.id}/preview`}
+                      alt=""
+                      onError={(e) => (e.currentTarget.style.display = "none")}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  ) : null}
                 </div>
               ) : null}
               {textoFinal.trim() ? (

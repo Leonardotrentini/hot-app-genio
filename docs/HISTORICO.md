@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: /start com mídia do cofre, também no Fluxo, e filtro novo das mensagens
+- **O que mudou:** (1) a mensagem padrão do /start aceita foto ou vídeo do cofre, escolhido numa grade com miniaturas, pastas e busca, com spoiler, proteção e "apagar após". (2) Ela também aparece no topo do Fluxo ("Mensagem padrão") e é a mesma de Configurações. Salvar vale na hora, sem rascunho. Se houver etapa "No /start" com atraso 0, aparece como "substituída". (3) No Fluxo, os filtros por momento viraram uma grade sem barra de rolagem, e "Nova mensagem" em "Todos" pergunta quando ela sai (antes criava sempre em "Sem compra"). Trocar de mensagem ou criar outra avisa se houver alteração não salva. Arquivos: `src/components/start-message.tsx`, `src/components/midia-picker.tsx`, `src/components/flow-steps-editor.tsx`, página do bot, `PATCH /api/bots/[id]` (campos `startMediaId`, `startSpoiler`, `startProtegerConteudo`, `startApagarAposSegundos`; recusa mídia de outro bot ou que não está pronta).
+- **Por quê:** a mídia do /start já existia no banco e no MCP, mas não dava para escolher pelo painel.
+- **Testes:** `npm test` (247 testes, 3 novos em `tests/start-midia.test.ts`), `npx tsc --noEmit` e lint sem erros. O Fluxo foi conferido no navegador com dados de mentira. Não testado com mídias reais nem com o Telegram de verdade.
+- **Pendente:** dar /start num bot real com mídia. Sem migração nem variável nova.
+
 ## 2026-12-19: foto do bot aparece no painel
 - **O que mudou:** a lista de bots e a página do bot mostram a foto de perfil que está no Telegram, e ela se atualiza logo depois de "Trocar foto". Sem foto, ou se o Telegram falhar, continua a inicial do nome. Arquivos: `GET /api/bots/[id]/photo` (novo, repassa a imagem sem expor o token), `getBotProfilePhoto` em `src/lib/telegram.ts`, `src/components/bot-avatar.tsx` e as duas telas de bots.
 - **Por quê:** a foto era enviada ao Telegram, mas o painel sempre desenhava só a inicial, parecendo que a troca não tinha funcionado.

@@ -80,11 +80,14 @@ export function ActionMenu({
   label = "Mais ações",
   trigger,
   align = "end",
+  className = "",
 }: {
   items: MenuItem[];
   label?: string;
   trigger?: ReactNode;
   align?: "start" | "end";
+  /** classes do botão quando há `trigger` próprio */
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
@@ -141,7 +144,7 @@ export function ActionMenu({
         onClick={() => setOpen((o) => !o)}
         className={
           trigger
-            ? "inline-flex"
+            ? `inline-flex ${className}`
             : `flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong text-fg-3 transition-colors hover:bg-white/[0.06] hover:text-fg ${
                 open ? "bg-white/[0.06] text-fg" : "bg-white/[0.02]"
               }`

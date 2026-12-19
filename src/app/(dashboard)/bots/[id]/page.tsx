@@ -4,22 +4,21 @@ import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Hash, Pause, Play, Settings2, Trash2, Users, Wallet, Workflow } from "lucide-react";
-import { Badge, Button, Card, CardHeader, Label, Skeleton } from "@/components/ui";
-import { EmojiTextArea } from "@/components/emoji-textarea";
+import { Badge, Button, Card, CardHeader, Skeleton } from "@/components/ui";
 import { FlowStepsEditor } from "@/components/flow-steps-editor";
 import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
 import { VaultSection, VAULT_LABEL, type VaultStatus } from "@/components/vault-section";
 import { usePhotoPicker } from "@/components/photo-button";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
-import { TelegramPreview } from "@/components/telegram-preview";
+import type { MidiaItem } from "@/components/midia-picker";
+import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
 import { BotAvatar, fotoDoBotMudou } from "@/components/bot-avatar";
 
-type BotDetail = {
+type BotDetail = StartConfig & {
   id: string;
   name: string;
   username: string | null;
   isActive: boolean;
-  startMessage: string;
   channels: { id: string; title: string }[];
   memberships: number;
   plans: { id: string; name: string; priceCents: number }[];
@@ -175,8 +174,8 @@ function BotPage() {
 
 function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged: () => Promise<void>; onVault: () => Promise<void> }) {
   const router = useRouter();
-  const [start, setStart] = useState(bot.startMessage);
-  const [salvando, setSalvando] = useState(false);
+  const start = useStartMessage(bot.id, bot, onChanged);
+  const [midias, setMidias] = useState<MidiaItem[] | null>(null);
   const nome = `@${bot.username || bot.name}`;
   const foto = usePhotoPicker({
     endpoint: `/api/bots/${bot.id}/photo`,
@@ -187,6 +186,23 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
       fotoDoBotMudou(bot.id);
     },
   });
+
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/media?botId=${encodeURIComponent(bot.id)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
+      .then((d: { itens: (MidiaItem & { status: string })[] }) => {
+        if (vivo) setMidias(d.itens.filter((m) => m.status === "ready"));
+      })
+      .catch(() => {
+        if (!vivo) return;
+        setMidias([]);
+        toast.error("Não deu para carregar as mídias do cofre");
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [bot.id]);
 
   async function patch(body: Record<string, unknown>, ok: string) {
     const r = await fetch(`/api/bots/${bot.id}`, {
@@ -202,12 +218,6 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
     toast.success(ok);
     await onChanged();
     return true;
-  }
-
-  async function salvarStart() {
-    setSalvando(true);
-    await patch({ startMessage: start }, "Mensagem de /start salva");
-    setSalvando(false);
   }
 
   async function renomear() {
@@ -255,12 +265,9 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
             title="Mensagem padrão do /start"
             description="Usada quando o fluxo não tem uma etapa “No /start” com atraso 0."
           />
-          <Label>Mensagem</Label>
-          <EmojiTextArea rows={4} value={start} onChange={(e) => setStart(e.target.value)} />
-          <div className="mt-3 flex justify-end">
-            <Button size="sm" onClick={salvarStart} loading={salvando} disabled={start === bot.startMessage}>
-              Salvar mensagem
-            </Button>
+          <StartMessageCampos form={start} midias={midias} />
+          <div className="mt-4">
+            <StartMessageSalvar form={start} />
           </div>
         </Card>
 
@@ -303,7 +310,7 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
 
       <div className="xl:sticky xl:top-6">
         <div className="mb-2 px-1 text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">Prévia do /start padrão</div>
-        <TelegramPreview botName={bot.name} texto={start} botoes={[{ texto: "Ver planos" }]} />
+        <StartMessagePreview form={start} midias={midias} botName={bot.name} />
       </div>
     </div>
   );

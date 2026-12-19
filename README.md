@@ -31,7 +31,7 @@ Login: `admin@local.dev` / `admin123`
 
 ## Mídia protegida nas etapas (Cadência)
 
-Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP, e para a mídia do /start em `atualizar_bot`):
+Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP). A mensagem padrão do /start tem as mesmas opções, em Configurações ou no topo do Fluxo do bot (no MCP, `atualizar_bot`):
 
 - **Spoiler (faíscas):** a foto ou o vídeo chega coberto e só aparece quando o lead toca.
 - **Proteger conteúdo:** bloqueia encaminhar e salvar a mídia (e o print na maioria dos celulares).

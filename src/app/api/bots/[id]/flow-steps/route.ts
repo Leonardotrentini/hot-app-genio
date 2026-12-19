@@ -10,7 +10,19 @@ export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const bot = await prisma.bot.findUnique({
     where: { id },
-    select: { id: true, name: true, username: true, startMessage: true, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      username: true,
+      isActive: true,
+      startMessage: true,
+      startMediaId: true,
+      startSpoiler: true,
+      startProtegerConteudo: true,
+      startApagarAposSegundos: true,
+      ctaEnabled: true,
+      ctaText: true,
+    },
   });
   if (!bot) return NextResponse.json({ error: "Bot não encontrado" }, { status: 404 });
   const [flow, plans, midias] = await Promise.all([
