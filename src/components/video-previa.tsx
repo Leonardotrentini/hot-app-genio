@@ -6,10 +6,11 @@ import { Film, Volume2, VolumeX } from "lucide-react";
 import { toast } from "@/components/feedback";
 import { guardarPrevia, previaLocal } from "@/lib/media/previa-navegador";
 
-export function VideoPrevia({ id, nome }: { id: string; nome: string }) {
+export function VideoPrevia({ id, nome, compacta }: { id: string; nome: string; /** só olhar: sem botões */ compacta?: boolean }) {
   const [src, setSrc] = useState(() => previaLocal(id) ?? `/api/media/${id}/preview`);
   const [estado, setEstado] = useState<"carregando" | "ok" | "falhou">("carregando");
   const [mudo, setMudo] = useState(true);
+  const [capa, setCapa] = useState<"buscando" | "ok" | "sem">("buscando");
   const arquivo = useRef<HTMLInputElement>(null);
 
   async function escolher(file: File) {
@@ -21,12 +22,30 @@ export function VideoPrevia({ id, nome }: { id: string; nome: string }) {
 
   if (estado === "falhou") {
     return (
-      <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 bg-[#0f1923] px-4 text-center text-[#8a9bab]">
-        <Film className="h-7 w-7" strokeWidth={1.5} />
-        <span className="max-w-full truncate text-xs text-[#e9edf0]">{nome}</span>
-        <span className="text-2xs leading-snug">
-          O Telegram não deixa o painel baixar este vídeo (limite de 20 MB). Para o cliente ele chega normal.
-        </span>
+      <div className="bg-[#0f1923] text-center text-[#8a9bab]">
+        {capa !== "sem" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/media/${id}/miniatura`}
+            alt={`Capa de ${nome}`}
+            onLoad={() => setCapa("ok")}
+            onError={() => setCapa("sem")}
+            className={`w-full object-contain ${compacta ? "max-h-[340px]" : "max-h-[400px]"} ${capa === "ok" ? "block" : "hidden"}`}
+          />
+        ) : null}
+        {capa !== "ok" ? (
+          <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 px-4">
+            <Film className="h-7 w-7" strokeWidth={1.5} />
+            <span className="max-w-full truncate text-xs text-[#e9edf0]">{capa === "buscando" ? "Buscando a capa…" : nome}</span>
+          </div>
+        ) : null}
+        <p className="px-3 py-2 text-2xs leading-snug">
+          {compacta
+            ? capa === "ok"
+              ? "Só a capa: o vídeo passa de 20 MB."
+              : "O vídeo passa de 20 MB: o Telegram não deixa tocar aqui."
+            : "O Telegram não deixa o painel baixar este vídeo (limite de 20 MB). Para o cliente ele chega normal."}
+        </p>
         <input
           ref={arquivo}
           type="file"
@@ -38,13 +57,13 @@ export function VideoPrevia({ id, nome }: { id: string; nome: string }) {
             if (f) void escolher(f);
           }}
         />
-        <button
+        {compacta ? null : <button
           type="button"
           onClick={() => arquivo.current?.click()}
-          className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
+          className="mb-3 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/15"
         >
           Escolher o mesmo arquivo para ver aqui
-        </button>
+        </button>}
       </div>
     );
   }
@@ -65,9 +84,9 @@ export function VideoPrevia({ id, nome }: { id: string; nome: string }) {
         aria-label={nome}
         onLoadedData={() => setEstado("ok")}
         onError={() => setEstado("falhou")}
-        className={`max-h-[480px] w-full object-contain ${estado === "ok" ? "block" : "absolute inset-0 h-px opacity-0"}`}
+        className={`${compacta ? "max-h-[380px]" : "max-h-[480px]"} w-full object-contain ${estado === "ok" ? "block" : "absolute inset-0 h-px opacity-0"}`}
       />
-      {estado === "ok" ? (
+      {estado === "ok" && !compacta ? (
         <button
           type="button"
           onClick={() => setMudo((m) => !m)}

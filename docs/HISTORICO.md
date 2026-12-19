@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: prévia da mídia ao passar o mouse
+- **O que mudou:** (1) nas etapas do fluxo e na versão B do teste A/B, a lista de mídias virou o mesmo seletor do /start (miniaturas, pastas, busca e envio do computador). (2) Parar o mouse sobre uma mídia, na grade ou na já escolhida, abre uma prévia grande: foto ampliada ou vídeo tocando sem som (`src/components/previa-flutuante.tsx`). Vale também no /start e nos bônus. (3) Vídeo acima de 20 MB sem cópia guardada mostra a capa (`GET /api/media/[id]/miniatura`, `capaDoVideo` em `src/lib/media/previas.ts`). Na 1ª vez, o bot reenvia o vídeo ao cofre sem aviso, apaga a mensagem em seguida e guarda a capa no bucket privado `biblioteca-previas`.
+- **Por quê:** escolher pelo nome do arquivo não dava para saber o que era. A lista padrão do navegador não permite prévia.
+- **Testes:** `npm test` (290 testes, 4 novos em `tests/capa-video.test.ts`), `npx tsc --noEmit`, lint dos arquivos alterados e `next build` sem erros. Tela conferida no navegador com dados de mentira. A busca da capa não foi testada com Telegram nem Storage de verdade; o Telegram pode não ter capa para alguns vídeos, e aí aparece só o aviso.
+- **Pendente:** nada. Sem migração nem variável nova.
+
 ## 2026-12-19: atraso em segundos e etapas do fluxo no horário
 - **O que mudou:** (1) o atraso das etapas aceita segundos (coluna `atrasoSegundos`, 0–59, somada ao `atrasoMinutos`). Etapa com segundos não segue a regra de 1 por minuto: basta ficar a 5 s das outras. Logo depois do /start um `after()` espera e manda as que vencem em até 90 s. (2) As etapas saíam só no cron de 5 minutos, em geral uns 2 min atrasadas. Agora o cron de 1 minuto (`/api/cron/pending-deletions`) também manda as etapas e espera o horário exato das que vencem nos 50 s seguintes. Arquivos: `src/lib/flow-despacho.ts` (novo), `processFollowUp` em `src/lib/followups.ts`, `src/lib/flow-steps.ts`, `src/components/flow-steps-editor.tsx`. O horário de silêncio continua valendo, também para os segundos. (3) MCP 1.14.0: `atrasoSegundos`.
 - **Por quê:** dar ritmo de conversa ao fluxo.

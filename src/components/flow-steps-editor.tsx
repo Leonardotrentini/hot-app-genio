@@ -16,7 +16,7 @@ import { BarChart3, CalendarX, Check, CircleCheck, Clock, Film, Hourglass, Image
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
-import { limitarApagar, ProtecaoMidia, Switch } from "@/components/midia-picker";
+import { limitarApagar, MidiaPicker, ProtecaoMidia, Switch } from "@/components/midia-picker";
 import { ActionMenu } from "@/components/overlays";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
 import { problemaDoBotao, rotuloBotao, type Botao } from "@/lib/botoes";
@@ -188,11 +188,8 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     return c;
   }, [data]);
   const mediaById = useMemo(() => new Map((data?.midias || []).map((m) => [m.id, m])), [data]);
-  const pastas = useMemo(() => {
-    const g: Record<string, Midia[]> = {};
-    for (const m of data?.midias || []) (g[m.pasta] ??= []).push(m);
-    return g;
-  }, [data]);
+  /** arquivo enviado do computador: já aparece entre as mídias prontas */
+  const midiaEnviada = (m: Midia) => setData((d) => (d ? { ...d, midias: [...d.midias.filter((x) => x.id !== m.id), m] } : d));
   const hasImmediateStart = (data?.steps || []).some(
     (s) => s.gatilho === "start" && emSegundos(s) === 0 && s.ativo && s.publicado && !s.excluirAoPublicar,
   );
@@ -625,7 +622,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     midias={data.midias}
                     planos={data.plans}
                     etapas={etapasParaBotao(data.steps)}
-                    onEnviada={(m) => setData((d) => (d ? { ...d, midias: [...d.midias.filter((x) => x.id !== m.id), m] } : d))}
+                    onEnviada={midiaEnviada}
                   />
                 </div>
                 <div className="border-t border-line bg-white/[0.015] px-5 py-3">
@@ -712,24 +709,17 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     </p>
                   </section>
 
-                  <section className="grid gap-4 md:grid-cols-2">
+                  <section className="space-y-5">
                     <div>
-                      <Label>Mídia da Biblioteca</Label>
-                      <Select value={draft.midiaId || ""} onChange={(e) => setDraft({ ...draft, midiaId: e.target.value || null })}>
-                        <option value="">Sem mídia</option>
-                        {draft.midiaId && !mediaById.has(draft.midiaId) ? (
-                          <option value={draft.midiaId}>(mídia atual — não está pronta)</option>
-                        ) : null}
-                        {Object.entries(pastas).map(([pasta, items]) => (
-                          <optgroup key={pasta} label={`${pasta} (${items.length})`}>
-                            {items.map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.ordem}. {m.nome} {m.tipo === "video" ? "· vídeo" : "· foto"}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </Select>
+                      <Label>Mídia</Label>
+                      <MidiaPicker
+                        botId={botId}
+                        midias={data.midias}
+                        value={draft.midiaId}
+                        // o envio pode terminar depois de outras edições na mesma etapa
+                        onChange={(midiaId) => setDraft((d) => (d?.id === draft.id ? { ...d, midiaId } : d))}
+                        onEnviada={midiaEnviada}
+                      />
                       <p className="mt-1.5 text-2xs text-fg-4">
                         {data.midias.length} prontas neste bot ·{" "}
                         <Link href="/library" target="_blank" className="text-fg-3 underline-offset-2 hover:text-accent hover:underline">
@@ -862,6 +852,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                   stepId={draft.id}
                   base={{ texto: draft.texto, midiaId: draft.midiaId, planos: draft.planos }}
                   midias={data.midias}
+                  onEnviada={midiaEnviada}
                   plans={data.plans}
                   onChanged={() => {
                     void load();

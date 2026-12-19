@@ -3,7 +3,8 @@
 /** Teste A/B de uma etapa publicada: cria a versão B, mostra o resultado e encerra. */
 import { useEffect, useState } from "react";
 import { EmojiTextArea } from "@/components/emoji-textarea";
-import { Button, Label, Select } from "@/components/ui";
+import { MidiaPicker } from "@/components/midia-picker";
+import { Button, Label } from "@/components/ui";
 import { confirmar } from "@/components/feedback";
 
 type Midia = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
@@ -27,10 +28,11 @@ export function AbTesteEtapa(props: {
   stepId: string;
   base: { texto: string; midiaId: string | null; planos: string[] };
   midias: Midia[];
+  onEnviada: (m: Midia) => void;
   plans: Plan[];
   onChanged: () => void;
 }) {
-  const { botId, stepId, base, midias, plans, onChanged } = props;
+  const { botId, stepId, base, midias, onEnviada, plans, onChanged } = props;
   const [teste, setTeste] = useState<Teste | null>(null);
   const [form, setForm] = useState<{ texto: string; midiaId: string | null; planos: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -74,8 +76,6 @@ export function AbTesteEtapa(props: {
     }
   }
 
-  const pastas: Record<string, Midia[]> = {};
-  for (const m of midias) (pastas[m.pasta] ??= []).push(m);
   const nomeMidia = (id: string | null) => {
     if (!id) return "sem mídia";
     const m = midias.find((x) => x.id === id);
@@ -117,18 +117,13 @@ export function AbTesteEtapa(props: {
           </div>
           <div>
             <Label>Mídia da versão B</Label>
-            <Select value={form.midiaId || ""} onChange={(e) => setForm({ ...form, midiaId: e.target.value || null })}>
-              <option value="">Sem mídia</option>
-              {Object.entries(pastas).map(([pasta, items]) => (
-                <optgroup key={pasta} label={pasta}>
-                  {items.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.ordem}. {m.nome} {m.tipo === "video" ? "· vídeo" : "· foto"}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </Select>
+            <MidiaPicker
+              botId={botId}
+              midias={midias}
+              value={form.midiaId}
+              onChange={(midiaId) => setForm((f) => f && { ...f, midiaId })}
+              onEnviada={onEnviada}
+            />
           </div>
           {plans.length ? (
             <div>

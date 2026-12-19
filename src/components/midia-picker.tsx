@@ -8,6 +8,7 @@ import { Button, EmptyState, Input, Spinner } from "@/components/ui";
 import { toast } from "@/components/feedback";
 import { enviarUmaMidia, type FaseEnvio } from "@/lib/media/enviar-um";
 import { Sheet } from "@/components/overlays";
+import { usePreviaFlutuante } from "@/components/previa-flutuante";
 
 export type MidiaItem = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
 
@@ -89,10 +90,12 @@ function Andamento({ texto }: { texto: string }) {
 
 function Escolhida({ id, midias, children }: { id: string; midias: MidiaItem[] | null; children: React.ReactNode }) {
   const atual = midias?.find((m) => m.id === id);
+  const { eventos, previa } = usePreviaFlutuante();
   const tipo = atual?.tipo === "video" ? "Vídeo" : atual?.tipo === "photo" ? "Foto" : "Documento";
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line-strong bg-field p-2">
-      <span className="h-12 w-12 shrink-0 overflow-hidden rounded-md">
+      {previa}
+      <span {...eventos(atual)} className="h-12 w-12 shrink-0 overflow-hidden rounded-md">
         <Miniatura key={atual?.id ?? "sem"} midia={atual ?? { id, tipo: "none" }} />
       </span>
       <div className="min-w-[8rem] flex-1">
@@ -298,6 +301,7 @@ function Grade({
   const [pasta, setPasta] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [limite, setLimite] = useState(POR_VEZ);
+  const { eventos, previa } = usePreviaFlutuante();
   const pastas = useMemo(() => {
     const c = new Map<string, number>();
     for (const m of midias ?? []) c.set(m.pasta, (c.get(m.pasta) ?? 0) + 1);
@@ -323,6 +327,7 @@ function Grade({
   }
   return (
     <div className="space-y-4">
+      {previa}
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-fg-4" />
         <Input
@@ -362,7 +367,7 @@ function Grade({
           const pos = value.indexOf(m.id);
           const on = pos >= 0;
           return (
-            <button key={m.id} type="button" aria-pressed={on} title={m.nome} onClick={() => onPick(m.id)} className="group min-w-0 text-left">
+            <button key={m.id} type="button" aria-pressed={on} {...eventos(m)} onClick={() => onPick(m.id)} className="group min-w-0 text-left">
               <span
                 className={`relative block aspect-square overflow-hidden rounded-lg border transition-colors ${
                   on ? "border-accent ring-2 ring-accent/30" : "border-line group-hover:border-white/30"
