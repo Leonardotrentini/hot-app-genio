@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AbTesteEtapa } from "@/components/ab-teste-etapa";
+import { BotoesEditor } from "@/components/botoes-editor";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Badge, Button, Card, EmptyState, Input, Label, Select, Skeleton } from "@/components/ui";
 import { TelegramPreview } from "@/components/telegram-preview";
@@ -18,6 +19,7 @@ import { FileDrop } from "@/components/file-drop";
 import { limitarApagar, ProtecaoMidia, Switch } from "@/components/midia-picker";
 import { ActionMenu } from "@/components/overlays";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
+import { problemaDoBotao, rotuloBotao, type Botao } from "@/lib/botoes";
 
 const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 type Gatilho = (typeof GATILHOS)[number];
@@ -38,11 +40,6 @@ const GATILHO_INFO: Record<Gatilho, { label: string; icone: LucideIcon; ajuda: s
     base: "depois da 1ª mensagem",
   },
 };
-
-type Botao =
-  | { tipo: "mostrar_planos"; texto?: string }
-  | { tipo: "url"; texto: string; url: string }
-  | { tipo: "plano"; planId: string; texto?: string };
 
 type Step = {
   id: string;
@@ -97,6 +94,17 @@ export function formatDelay(min: number, gatilho: Gatilho) {
   const { amount, unit } = splitDelay(min);
   const u = unit === "d" ? (amount === 1 ? "dia" : "dias") : unit === "h" ? "h" : "min";
   return `${amount} ${u} ${GATILHO_INFO[gatilho].base}`;
+}
+
+/** Etapas que um botão pode abrir (as do x1 saem por outra conversa). */
+export function etapasParaBotao(steps: Pick<Step, "id" | "gatilho" | "atrasoMinutos" | "texto" | "publicado" | "excluirAoPublicar">[]) {
+  return steps
+    .filter((s) => s.gatilho !== "x1" && !s.excluirAoPublicar)
+    .map((s) => ({
+      id: s.id,
+      publicado: s.publicado,
+      rotulo: `${GATILHO_INFO[s.gatilho].label} · ${formatDelay(s.atrasoMinutos, s.gatilho)} · ${strip(s.texto).slice(0, 30) || "sem texto"}`,
+    }));
 }
 
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -247,6 +255,11 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
   async function saveStep() {
     if (!draft) return;
+    const problema = draft.botoes.map(problemaDoBotao).find(Boolean);
+    if (problema) {
+      avisar(false, problema);
+      return;
+    }
     const factor = UNITS.find((u) => u.v === delay.unit)!.f;
     const body = {
       gatilho: draft.gatilho,
@@ -603,6 +616,8 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     botId={botId}
                     form={start}
                     midias={data.midias}
+                    planos={data.plans}
+                    etapas={etapasParaBotao(data.steps)}
                     onEnviada={(m) => setData((d) => (d ? { ...d, midias: [...d.midias.filter((x) => x.id !== m.id), m] } : d))}
                   />
                 </div>
@@ -611,7 +626,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                 </div>
               </Card>
               <div className="2xl:hidden">
-                <StartMessagePreview form={start} midias={data.midias} botName={data.bot.name} />
+                <StartMessagePreview botId={botId} form={start} midias={data.midias} planos={data.plans} botName={data.bot.name} />
               </div>
             </>
           ) : !draft ? (
@@ -681,7 +696,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
                   <section>
                     <Label>Mensagem</Label>
-                    <EmojiTextArea rows={6} value={draft.texto} onChange={(e) => setDraft({ ...draft, texto: e.target.value })} />
+                    <EmojiTextArea formatar rows={6} style={{ fieldSizing: "content", minHeight: 150, maxHeight: 420 }} value={draft.texto} onChange={(e) => setDraft({ ...draft, texto: e.target.value })} />
                     <p className="mt-1.5 text-2xs text-fg-4">
                       HTML do Telegram (&lt;b&gt;, &lt;i&gt;, &lt;a href&gt;…). Variáveis: {"{nome}"}, {"{plano}"}, {"{valor}"}.
                     </p>
@@ -740,7 +755,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
                   {draft.midiaId ? (
                     <section>
-                      <Label>Proteção da mídia</Label>
+                      <Label>Efeitos da mídia</Label>
                       <ProtecaoMidia value={draft} onChange={(p) => setDraft({ ...draft, ...p })} />
                     </section>
                   ) : null}
@@ -774,66 +789,14 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     </div>
                   </section>
 
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <Label>Botões</Label>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={draft.botoes.length >= 8}
-                        onClick={() => setDraft({ ...draft, botoes: [...draft.botoes, { tipo: "mostrar_planos", texto: "Ver planos" }] })}
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Botão
-                      </Button>
-                    </div>
-                    {draft.botoes.length === 0 ? <p className="text-xs text-fg-4">Nenhum botão.</p> : null}
-                    {draft.botoes.map((b, i) => {
-                      const set = (nb: Botao) => setDraft({ ...draft, botoes: draft.botoes.map((x, j) => (j === i ? nb : x)) });
-                      return (
-                        <div key={i} className="grid gap-2 rounded-lg border border-line bg-white/[0.015] p-2 sm:grid-cols-[140px_1fr_1fr_auto]">
-                          <Select
-                            value={b.tipo}
-                            onChange={(e) => {
-                              const t = e.target.value as Botao["tipo"];
-                              const texto = b.texto || "";
-                              set(
-                                t === "url"
-                                  ? { tipo: "url", texto: texto || "Abrir", url: "" }
-                                  : t === "plano"
-                                    ? { tipo: "plano", planId: data.plans[0]?.id || "", texto }
-                                    : { tipo: "mostrar_planos", texto },
-                              );
-                            }}
-                          >
-                            <option value="mostrar_planos">Ver planos</option>
-                            <option value="plano">Comprar plano</option>
-                            <option value="url">Link</option>
-                          </Select>
-                          <Input placeholder="Texto do botão" value={b.texto || ""} onChange={(e) => set({ ...b, texto: e.target.value } as Botao)} />
-                          {b.tipo === "url" ? (
-                            <Input placeholder="https://…" value={b.url} onChange={(e) => set({ ...b, url: e.target.value })} />
-                          ) : b.tipo === "plano" ? (
-                            <Select value={b.planId} onChange={(e) => set({ ...b, planId: e.target.value })}>
-                              {data.plans.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} · {brl(p.priceCents)}
-                                </option>
-                              ))}
-                            </Select>
-                          ) : (
-                            <span className="hidden sm:block" />
-                          )}
-                          <button
-                            type="button"
-                            aria-label="Remover botão"
-                            className="flex h-9 w-9 items-center justify-center rounded-lg text-fg-4 transition-colors hover:bg-red-500/10 hover:text-red-300"
-                            onClick={() => setDraft({ ...draft, botoes: draft.botoes.filter((_, j) => j !== i) })}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
+                  <section>
+                    <Label>Botões</Label>
+                    <BotoesEditor
+                      value={draft.botoes}
+                      onChange={(botoes) => setDraft({ ...draft, botoes })}
+                      planos={data.plans}
+                      etapas={etapasParaBotao(data.steps.filter((s) => s.id !== draft.id))}
+                    />
                   </section>
 
                   <section className="flex items-end gap-3">
@@ -878,6 +841,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                   draft={draft}
                   midia={midiaPreview}
                   planos={planosPreview}
+                  plans={data.plans}
                 />
               </div>
 
@@ -902,9 +866,9 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
         {/* ---------------- prévia (telas largas) ---------------- */}
         <div className="hidden 2xl:sticky 2xl:top-[7.5rem] 2xl:block">
           {startAberto ? (
-            <StartMessagePreview form={start} midias={data.midias} botName={data.bot.name} />
+            <StartMessagePreview botId={botId} form={start} midias={data.midias} planos={data.plans} botName={data.bot.name} />
           ) : draft ? (
-            <PreviewBloco botName={data.bot.name} draft={draft} midia={midiaPreview} planos={planosPreview} />
+            <PreviewBloco botName={data.bot.name} draft={draft} midia={midiaPreview} planos={planosPreview} plans={data.plans} />
           ) : (
             <TelegramPreview botName={data.bot.name} texto="" vazio="Escolha uma etapa para ver a prévia." />
           )}
@@ -928,11 +892,13 @@ function PreviewBloco({
   draft,
   midia,
   planos,
+  plans,
 }: {
   botName: string;
   draft: Step;
-  midia: { tipo: string; nome: string } | null;
+  midia: { id?: string; tipo: string; nome: string } | null;
   planos: { nome: string; preco: string }[];
+  plans: Plan[];
 }) {
   return (
     <div>
@@ -945,7 +911,12 @@ function PreviewBloco({
         texto={draft.texto}
         midia={midia}
         audio={!!draft.audioUrl}
-        botoes={draft.botoes.map((b) => ({ texto: b.texto || (b.tipo === "mostrar_planos" ? "Ver planos" : "Botão"), tipo: b.tipo }))}
+        botoes={draft.botoes
+          .filter((b) => b.tipo !== "plano" || plans.find((p) => p.id === b.planId)?.isActive !== false)
+          .map((b) => ({ texto: rotuloBotao(b, plans), tipo: b.tipo }))}
+        spoiler={draft.spoiler}
+        protegida={draft.protegerConteudo}
+        apagarEm={draft.apagarAposSegundos}
         planos={planos}
       />
     </div>

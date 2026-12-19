@@ -1,6 +1,8 @@
 "use client";
 
 import { forwardRef, useEffect, useRef, useState } from "react";
+import { Bold, EyeOff, Italic, Strikethrough } from "lucide-react";
+import { toast } from "@/components/feedback";
 import { Input, TextArea } from "@/components/ui";
 
 const CATEGORIES: { label: string; icon: string; emojis: string[] }[] = [
@@ -80,11 +82,64 @@ function insertAtCursor(
   return caret;
 }
 
-type Props = React.TextareaHTMLAttributes<HTMLTextAreaElement>;
+type Props = React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  /** mostra a barra de negrito, itálico, riscado e texto escondido (HTML do Telegram) */
+  formatar?: boolean;
+};
+
+const FORMATOS = [
+  { tag: "b", nome: "Negrito", icone: Bold },
+  { tag: "i", nome: "Itálico", icone: Italic },
+  { tag: "s", nome: "Riscado", icone: Strikethrough },
+  { tag: "tg-spoiler", nome: "Esconder texto (faíscas)", icone: EyeOff },
+] as const;
+
+/** Envolve o trecho selecionado na formatação; se já está envolvido, tira. */
+export function alternarTag(texto: string, inicio: number, fim: number, tag: string) {
+  const [a, f] = [`<${tag}>`, `</${tag}>`];
+  const sel = texto.slice(inicio, fim);
+  if (texto.slice(0, inicio).endsWith(a) && texto.slice(fim).startsWith(f)) {
+    return { inicio: inicio - a.length, fim: fim + f.length, novo: sel };
+  }
+  if (sel.startsWith(a) && sel.endsWith(f)) return { inicio, fim, novo: sel.slice(a.length, -f.length) };
+  return { inicio, fim, novo: a + sel + f };
+}
+
+function BarraFormato({ campo }: { campo: React.RefObject<HTMLTextAreaElement | null> }) {
+  function aplicar(tag: string) {
+    const el = campo.current;
+    if (!el) return;
+    if (el.selectionStart === el.selectionEnd) {
+      toast.error("Selecione primeiro o trecho do texto");
+      return;
+    }
+    const r = alternarTag(el.value, el.selectionStart, el.selectionEnd, tag);
+    insertAtCursor(el, r.novo, { start: r.inicio, end: r.fim });
+  }
+  return (
+    <div className="mb-1.5 flex items-center gap-1">
+      {FORMATOS.map((f) => (
+        <button
+          key={f.tag}
+          type="button"
+          title={f.nome}
+          aria-label={f.nome}
+          // não tira a seleção do texto
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => aplicar(f.tag)}
+          className="flex h-7 w-7 items-center justify-center rounded-md border border-line text-fg-3 transition-colors hover:border-white/20 hover:text-fg"
+        >
+          <f.icone className="h-3.5 w-3.5" />
+        </button>
+      ))}
+      <span className="ml-1 text-2xs text-fg-4">Selecione o trecho e clique</span>
+    </div>
+  );
+}
 
 /** TextArea com uma caixinha de emojis (insere onde está o cursor). */
 export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function EmojiTextArea(
-  props,
+  { formatar, ...props },
   forwardedRef,
 ) {
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -96,9 +151,12 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
   }
 
   return (
-    <CaixaEmojis campo={innerRef}>
-      <TextArea ref={setRefs} {...props} className={`pr-11 ${props.className || ""}`} />
-    </CaixaEmojis>
+    <>
+      {formatar ? <BarraFormato campo={innerRef} /> : null}
+      <CaixaEmojis campo={innerRef}>
+        <TextArea ref={setRefs} {...props} className={`pr-11 ${props.className || ""}`} />
+      </CaixaEmojis>
+    </>
   );
 });
 

@@ -75,3 +75,29 @@ export async function comprimirSePreciso(file: File, onProgresso: (pct: number) 
 }
 
 class VideoLongo extends Error {}
+
+/** Cópia leve (480p, até 1 min) só para a prévia do painel. */
+export async function copiaParaPrevia(file: File): Promise<Blob> {
+  const { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output } = await import("mediabunny");
+  const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  try {
+    const video = await input.getPrimaryVideoTrack();
+    if (!video) throw new Error("o arquivo não tem vídeo");
+    const [w, h] = [await video.getDisplayWidth(), await video.getDisplayHeight()];
+    const lado = Math.min(480, w, h);
+    const target = new BufferTarget();
+    const conversao = await Conversion.init({
+      input,
+      output: new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target }),
+      tracks: "primary",
+      trim: { start: 0, end: Math.min(60, await input.computeDuration()) },
+      video: { codec: "avc", bitrate: 700_000, forceTranscode: true, allowTransformationMetadata: false, ...(w < h ? { width: lado } : { height: lado }) },
+      audio: { codec: "aac", bitrate: 96_000 },
+    });
+    await conversao.execute();
+    if (!target.buffer) throw new Error("arquivo vazio");
+    return new Blob([target.buffer], { type: "video/mp4" });
+  } finally {
+    input.dispose();
+  }
+}

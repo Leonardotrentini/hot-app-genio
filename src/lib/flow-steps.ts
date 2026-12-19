@@ -17,6 +17,7 @@
  */
 import { z } from "zod";
 import { InlineKeyboard, type Api } from "grammy";
+import { rotuloBotao } from "./botoes";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
 import { registrarEvento } from "./events";
@@ -48,6 +49,7 @@ export const botaoSchema = z.discriminatedUnion("tipo", [
   z.object({ tipo: z.literal("mostrar_planos"), texto: z.string().max(64).optional() }),
   z.object({ tipo: z.literal("url"), texto: z.string().min(1).max(64), url: z.string().url() }),
   z.object({ tipo: z.literal("plano"), planId: z.string().min(1), texto: z.string().max(64).optional() }),
+  z.object({ tipo: z.literal("etapa"), stepId: z.string().min(1).nullable().optional(), texto: z.string().max(64).optional() }),
 ]);
 export type Botao = z.infer<typeof botaoSchema>;
 
@@ -408,18 +410,94 @@ const x1BotLink = (x1: X1Ctx) => `https://t.me/${x1.botUsername.replace(/^@/, ""
  * Botões da etapa. No x1 a conversa é da conta pessoal: botão de plano/planos não pode gerar o PIX ali,
  * então vira link para o bot (que mostra os planos e gera o PIX).
  */
-function keyboard(botoesJson: string, x1?: X1Ctx) {
-  const parsed = z.array(botaoSchema).safeParse(parseJson<unknown[]>(botoesJson, []));
-  const botoes = parsed.success ? parsed.data : [];
-  if (!botoes.length) return undefined;
+export async function montarTeclado(botId: string, botoes: Botao[], x1?: X1Ctx) {
+  const ids = botoes.flatMap((b) => (b.tipo === "plano" ? [b.planId] : []));
+  const planos = ids.length
+    ? await prisma.plan.findMany({ where: { id: { in: ids }, botId }, select: { id: true, name: true, priceCents: true, isActive: true } })
+    : [];
   const kb = new InlineKeyboard();
+  let n = 0;
   for (const b of botoes) {
-    if (b.tipo === "url") kb.url(b.texto, x1 ? tagX1Links(b.url, x1.botUsername, x1.payload) : b.url).row();
-    else if (x1) kb.url(b.texto || (b.tipo === "mostrar_planos" ? "Ver planos" : "Quero esse"), x1BotLink(x1)).row();
-    else if (b.tipo === "mostrar_planos") kb.text(b.texto || "Ver planos", "show_plans").row();
-    else kb.text(b.texto || "Quero esse", `buy:${b.planId}:0`).row();
+    // plano pausado não é oferecido
+    if (b.tipo === "plano" && planos.find((p) => p.id === b.planId)?.isActive === false) continue;
+    const texto = rotuloBotao(b, planos);
+    n += 1;
+    if (b.tipo === "url") kb.url(texto, x1 ? tagX1Links(b.url, x1.botUsername, x1.payload) : b.url).row();
+    else if (x1) kb.url(texto, x1BotLink(x1)).row();
+    else if (b.tipo === "mostrar_planos") kb.text(texto, "show_plans").row();
+    else if (b.tipo === "etapa") kb.text(texto, `step:${b.stepId || "next"}`).row();
+    else kb.text(texto, `buy:${b.planId}:0`).row();
   }
-  return kb;
+  return n ? kb : undefined;
+}
+
+/** Duas batidas no mesmo botão não podem mandar duas etapas. */
+const TOQUE_DUPLO_MS = 5_000;
+
+/**
+ * Botão "Ir para etapa": manda na hora a etapa escolhida ou a próxima pendente da sequência do /start e tira
+ * essa etapa da fila. "nada" = não há etapa para mandar (quem chama mostra os planos).
+ */
+export async function enviarEtapaPorBotao(botId: string, chatId: number, stepId: string | null): Promise<"enviada" | "repetida" | "nada"> {
+  const telegramUserId = String(chatId);
+  const doLead = { botId, telegramUserId, type: FLOW_TYPE };
+  const recente = await prisma.followUp.count({
+    where: { ...doLead, status: "sent", updatedAt: { gt: new Date(Date.now() - TOQUE_DUPLO_MS) } },
+  });
+  if (recente) return "repetida";
+
+  const pendentes = (
+    await prisma.followUp.findMany({
+      where: { ...doLead, status: "pending" },
+      orderBy: { runAt: "asc" },
+      select: { id: true, payloadJson: true },
+    })
+  ).map((f) => ({ id: f.id, ...parseJson<{ stepId?: string; gatilho?: string }>(f.payloadJson, {}) }));
+  const enviavel = async (id: string) => {
+    const s = await prisma.flowStep.findUnique({ where: { id } });
+    return s && s.botId === botId && s.ativo && s.publicado && !s.excluirAoPublicar ? s : null;
+  };
+  // só um processo fica com o envio (o cron também lê esta fila)
+  const pegar = async (id: string) =>
+    (await prisma.followUp.updateMany({ where: { id, status: "pending" }, data: { status: "sent" } })).count > 0;
+
+  let step: StepRow | null = null;
+  let job: string | null = null;
+  if (stepId) {
+    step = await enviavel(stepId);
+    if (!step) return "nada";
+    for (const p of pendentes.filter((x) => x.stepId === stepId)) if (await pegar(p.id)) job = p.id;
+  } else {
+    for (const p of pendentes) {
+      if (!p.stepId || !["start", "apos_start", "sem_compra"].includes(p.gatilho ?? "")) continue;
+      const s = await enviavel(p.stepId);
+      if (s && (await pegar(p.id))) {
+        step = s;
+        job = p.id;
+        break;
+      }
+    }
+    if (!step) return "nada";
+  }
+
+  const bot = await prisma.bot.findUnique({ where: { id: botId } });
+  if (!bot) return "nada";
+  // registra o envio: segura o toque duplo e mantém 1 min até a próxima etapa automática
+  const avulso = job
+    ? null
+    : await prisma.followUp.create({
+        data: { ...doLead, status: "sent", runAt: new Date(), payloadJson: JSON.stringify({ stepId: step.id, gatilho: step.gatilho, botao: true }) },
+      });
+  try {
+    const { createTelegramClient } = await import("./telegram");
+    await sendStep(createTelegramClient(bot.tokenEnc).api, botId, chatId, step);
+    return "enviada";
+  } catch (e) {
+    console.error("[flow_steps] botão de etapa", step.id, e instanceof Error ? e.message : "erro");
+    if (job) await prisma.followUp.update({ where: { id: job }, data: { status: "pending", runAt: new Date(Date.now() + 60_000) } });
+    else if (avulso) await prisma.followUp.update({ where: { id: avulso.id }, data: { status: "failed" } });
+    return "nada";
+  }
 }
 
 /** Marca o lead como bloqueado e cancela TODOS os envios pendentes dele neste bot (todos os gatilhos). */
@@ -514,7 +592,8 @@ export async function sendStep(
           stepId: step.id,
           meta: { gatilho: step.gatilho, ...(variante ? { variante } : {}), ...(x1 ? { x1: true } : {}), ...meta },
         });
-  const reply_markup = keyboard(step.botoesJson, x1);
+  const botoes = z.array(botaoSchema).safeParse(parseJson<unknown[]>(step.botoesJson, []));
+  const reply_markup = await montarTeclado(botId, botoes.success ? botoes.data : [], x1);
   try {
     const comVars = VAR_RE.test(step.texto)
       ? fillVars(step.texto, await varsFor(botId, String(chatId), ctx))
@@ -701,6 +780,11 @@ export async function validateRefs(botId: string, steps: { midiaId?: string | nu
     const ok = new Set(found.map((p) => p.id));
     const bad = planIds.filter((id) => !ok.has(id));
     if (bad.length) throw new Error(`Plano(s) que não são deste bot: ${bad.join(", ")}`);
+  }
+  const stepIds = [...new Set(steps.flatMap((s) => (s.botoes || []).flatMap((b) => (b.tipo === "etapa" && b.stepId ? [b.stepId] : []))))];
+  if (stepIds.length) {
+    const achadas = await prisma.flowStep.findMany({ where: { id: { in: stepIds }, botId }, select: { id: true } });
+    if (achadas.length < stepIds.length) throw new Error("Um botão aponta para uma etapa que não existe mais: escolha outra");
   }
   steps.forEach((s, i) => {
     const t = s as { texto?: string; midiaId?: string | null; gatilho?: string; atrasoMinutos?: number };

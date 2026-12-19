@@ -32,6 +32,7 @@ import { reschedulePost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
 import {
   GATILHOS,
+  botaoSchema,
   createSteps,
   deleteBotFlow,
   listFlow,
@@ -46,6 +47,7 @@ import {
   updateStep,
 } from "@/lib/flow-steps";
 import { lerBonus } from "@/lib/bonus";
+import { botoesDoStart, EFEITO_IDS, MAX_BOTOES, type Botao } from "@/lib/botoes";
 import { bonusSchema } from "@/lib/bonus-entrega";
 import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
 
@@ -64,6 +66,10 @@ import * as ordersRoute from "@/app/api/orders/route";
 import * as membersRoute from "@/app/api/members/route";
 import * as memberRoute from "@/app/api/members/[id]/route";
 import * as mailingsRoute from "@/app/api/mailings/route";
+
+const DESC_BOTOES_START =
+  'Botões do /start, em ordem (até 8; [] = nenhum): {tipo:"etapa",stepId?,texto} (sem stepId = próxima etapa da sequência, na hora) | ' +
+  '{tipo:"plano",planId,texto?} (sem texto = nome e preço) | {tipo:"mostrar_planos",texto?} | {tipo:"url",texto,url}. null volta ao botão único.';
 
 const DESC_BONUS =
   "Bônus entregues depois do pagamento, cada um numa mensagem (até 5): nome (o que a pessoa ganha), mensagem (HTML, opcional) e entrega: " +
@@ -157,6 +163,10 @@ export const tools: McpTool[] = [
       const extra = await prisma.bot.findUnique({
         where: { id: botId },
         select: {
+          ctaEnabled: true,
+          ctaText: true,
+          startBotoesJson: true,
+          startEfeito: true,
           startMediaId: true,
           startSpoiler: true,
           startProtegerConteudo: true,
@@ -189,6 +199,8 @@ export const tools: McpTool[] = [
         planos: b.plans,
         webhook: b.webhook ?? b.webhookInfo ?? null,
         cofre: v.definido ? { titulo: v.titulo, chatId: v.chatId, status: v.status } : { status: "nao_definido" },
+        botoesStart: extra ? botoesDoStart(extra) : [],
+        efeitoStart: extra?.startEfeito ?? null,
         midiaStartId: extra?.startMediaId ?? null,
         spoilerStart: extra?.startSpoiler ?? false,
         protegerConteudoStart: extra?.startProtegerConteudo ?? false,
@@ -463,12 +475,18 @@ export const tools: McpTool[] = [
       textoBotaoPlanos: z.string().optional(),
       botaoPlanosAtivo: z.boolean().optional().describe("ctaEnabled: false = /start sem botão"),
       urlBotao: z.string().url().nullable().optional().describe("ctaUrl: botão do /start abre este link em vez dos planos"),
+      botoesStart: z.array(botaoSchema).max(MAX_BOTOES).nullable().optional().describe(DESC_BOTOES_START),
+      efeitoStart: z.enum(EFEITO_IDS).nullable().optional().describe("Animação de tela cheia quando o /start chega; null = nenhuma"),
       spoilerStart: z.boolean().optional().describe(DESC_SPOILER),
       protegerConteudoStart: z.boolean().optional().describe(DESC_PROTEGER),
       apagarStartAposSegundos: apagarSchema.optional().describe(DESC_APAGAR),
     }),
     annotations: { destructiveHint: false, idempotentHint: true },
-    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao, spoilerStart, protegerConteudoStart, apagarStartAposSegundos }) => {
+    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao, botoesStart, efeitoStart, spoilerStart, protegerConteudoStart, apagarStartAposSegundos }) => {
+      if (botoesStart === undefined && (textoBotaoPlanos !== undefined || botaoPlanosAtivo !== undefined || urlBotao !== undefined)) {
+        const b = await prisma.bot.findUnique({ where: { id: botId }, select: { startBotoesJson: true } });
+        if (b?.startBotoesJson) throw new Error("Este bot tem botões próprios no /start: altere por botoesStart (veja os atuais em ver_bot)");
+      }
       const midiaData = {
         ...(midiaStartId !== undefined ? { startMediaId: midiaStartId } : {}),
         ...(spoilerStart !== undefined ? { startSpoiler: spoilerStart } : {}),
@@ -482,7 +500,7 @@ export const tools: McpTool[] = [
           data: midiaData,
           select: { startMediaId: true, startSpoiler: true, startProtegerConteudo: true, startApagarAposSegundos: true },
         });
-        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined && botaoPlanosAtivo === undefined && urlBotao === undefined) {
+        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined && botaoPlanosAtivo === undefined && urlBotao === undefined && botoesStart === undefined && efeitoStart === undefined) {
           return {
             ok: true,
             botId,
@@ -501,6 +519,8 @@ export const tools: McpTool[] = [
           ...(ativo !== undefined ? { isActive: ativo, ...(ativo ? { registerWebhook: true } : {}) } : {}),
           ...(textoBotaoPlanos !== undefined ? { ctaText: textoBotaoPlanos } : {}),
           ...(botaoPlanosAtivo !== undefined ? { ctaEnabled: botaoPlanosAtivo } : {}),
+          ...(botoesStart !== undefined ? { startBotoes: botoesStart as Botao[] | null } : {}),
+          ...(efeitoStart !== undefined ? { startEfeito: efeitoStart } : {}),
           ...(urlBotao !== undefined ? { ctaUrl: urlBotao, ...(urlBotao ? { ctaEnabled: true } : {}) } : {}),
         },
       });
@@ -1350,7 +1370,7 @@ export const tools: McpTool[] = [
       "chamou pelo link /go de uma conta x1; atraso até 1380 min; links t.me do bot ganham o código do clique e botões de " +
       "plano viram link para o bot; para se comprar ou se o dono responder à mão). Texto em HTML. midiaId = item pronto da " +
       "Biblioteca do bot. planos = planIds mostrados " +
-      'logo depois da mensagem. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?}. ' +
+      'logo depois da mensagem. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?} | {tipo:"etapa",stepId?,texto?} (manda outra etapa na hora). ' +
       "Com mídia: spoiler (faíscas), protegerConteudo (sem encaminhar/salvar) e apagarAposSegundos (5–3600, a mídia some " +
       "sozinha; botões e planos ficam). Entra PUBLICADA (já vale para os próximos leads); publicar:false cria como rascunho " +
       "(só vale depois de publicar_fluxo).",

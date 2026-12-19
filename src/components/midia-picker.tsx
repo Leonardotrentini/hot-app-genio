@@ -398,51 +398,85 @@ export const limitarApagar = (s: number | null) => (s === null ? null : Math.min
 export type Protecao = { spoiler: boolean; protegerConteudo: boolean; apagarAposSegundos: number | null };
 
 export function ProtecaoMidia({ value, onChange }: { value: Protecao; onChange: (p: Partial<Protecao>) => void }) {
+  const apagar = value.apagarAposSegundos;
   return (
-    <>
-      <div className="grid gap-3 rounded-lg border border-line px-3 py-3 sm:grid-cols-3">
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
-          <Switch checked={value.spoiler} onChange={(v) => onChange({ spoiler: v })} />
-          <Sparkles className="h-3.5 w-3.5 text-fg-3" /> Spoiler (faíscas)
-        </label>
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
-          <Switch checked={value.protegerConteudo} onChange={(v) => onChange({ protegerConteudo: v })} />
-          <Lock className="h-3.5 w-3.5 text-fg-3" /> Proteger conteúdo
-        </label>
-        <div className="flex items-center gap-2 text-xs text-fg-2">
-          <Switch
-            checked={value.apagarAposSegundos !== null}
-            onChange={(v) => onChange({ apagarAposSegundos: v ? APAGAR_PADRAO_S : null })}
-          />
-          <Timer className="h-3.5 w-3.5 shrink-0 text-fg-3" /> <span className="whitespace-nowrap">Apagar após</span>
-          <Input
-            type="number"
-            min={5}
-            max={3600}
-            style={{ width: 72 }}
-            className="shrink-0 text-xs"
-            disabled={value.apagarAposSegundos === null}
-            value={value.apagarAposSegundos === null ? APAGAR_PADRAO_S : value.apagarAposSegundos || ""}
-            onChange={(e) => onChange({ apagarAposSegundos: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
-            aria-label="Segundos até apagar"
-          />
-          s
-        </div>
+    <div className="divide-y divide-line rounded-lg border border-line">
+      <LinhaOpcao
+        icone={Sparkles}
+        titulo="Faíscas (spoiler)"
+        ajuda="Chega coberta e só aparece quando a pessoa toca."
+        checked={value.spoiler}
+        onChange={(v) => onChange({ spoiler: v })}
+      />
+      <LinhaOpcao
+        icone={Lock}
+        titulo="Proteger conteúdo"
+        ajuda="Sem encaminhar nem salvar (e sem print na maioria dos celulares)."
+        checked={value.protegerConteudo}
+        onChange={(v) => onChange({ protegerConteudo: v })}
+      />
+      <LinhaOpcao
+        icone={Timer}
+        titulo="Apagar sozinha"
+        ajuda="Some com a legenda. Botões e planos continuam no chat."
+        checked={apagar !== null}
+        onChange={(v) => onChange({ apagarAposSegundos: v ? APAGAR_PADRAO_S : null })}
+      >
+        {apagar !== null ? (
+          <label className="mt-2 flex items-center gap-2 text-xs text-fg-2">
+            Depois de
+            <Input
+              type="number"
+              min={5}
+              max={3600}
+              style={{ width: 76 }}
+              value={apagar || ""}
+              onChange={(e) => onChange({ apagarAposSegundos: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+              aria-label="Segundos até apagar"
+            />
+            segundos <span className="text-fg-4">(5 a 3600)</span>
+          </label>
+        ) : null}
+      </LinhaOpcao>
+    </div>
+  );
+}
+
+function LinhaOpcao({
+  icone: Icone,
+  titulo,
+  ajuda,
+  checked,
+  onChange,
+  children,
+}: {
+  icone: typeof Lock;
+  titulo: string;
+  ajuda: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-3 px-3 py-2.5">
+      <Icone className={`mt-0.5 h-4 w-4 shrink-0 ${checked ? "text-accent" : "text-fg-4"}`} strokeWidth={1.75} />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm text-fg">{titulo}</div>
+        <div className="text-2xs text-fg-4">{ajuda}</div>
+        {children}
       </div>
-      <p className="mt-1.5 text-2xs text-fg-4">
-        Spoiler vale para foto e vídeo. Proteger bloqueia encaminhar e salvar (e o print na maioria dos celulares).
-        Apagar conta a partir do envio (5 s a 1 h) e tira só a mídia com a legenda; botões e planos continuam no chat.
-      </p>
-    </>
+      <Switch checked={checked} onChange={onChange} label={titulo} />
+    </div>
   );
 }
 
 /** Interruptor liga/desliga. */
-export function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-accent" : "bg-white/15"}`}

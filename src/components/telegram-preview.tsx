@@ -1,8 +1,9 @@
 "use client";
 
 /** Prévia de uma mensagem do bot como ela aparece no Telegram (tema escuro do app). */
-import { Fragment, type ReactNode } from "react";
-import { Film, ImageIcon, Mic, ShoppingBag } from "lucide-react";
+import { Fragment, useState, type ReactNode } from "react";
+import { Film, ImageIcon, Lock, Mic, ShoppingBag, Sparkles, Timer } from "lucide-react";
+import { VideoPrevia } from "@/components/video-previa";
 
 const TAGS_OK = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre", "a", "tg-spoiler", "blockquote"]);
 
@@ -70,7 +71,7 @@ function elemento(n: { tag: string; href?: string; children: ReactNode[] }, key:
         </span>
       );
     case "tg-spoiler":
-      return <span key={key} className="rounded bg-white/25 text-transparent select-none">{c}</span>;
+      return <TextoEscondido key={key}>{c}</TextoEscondido>;
     case "blockquote":
       return (
         <span key={key} className="my-1 block border-l-[3px] border-[#6ab3f3] pl-2">
@@ -82,7 +83,60 @@ function elemento(n: { tag: string; href?: string; children: ReactNode[] }, key:
   }
 }
 
-export type PreviewButton = { texto: string; tipo?: "url" | "plano" | "mostrar_planos" };
+/** Spoiler de texto: aparece ao tocar, como no Telegram. */
+function TextoEscondido({ children }: { children: ReactNode }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <span
+      onClick={() => setAberto((a) => !a)}
+      title="Toque para mostrar"
+      className={`cursor-pointer rounded ${aberto ? "bg-white/10" : "bg-white/25 text-transparent select-none"}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+function MidiaDoChat({ midia, spoiler }: { midia: { id?: string; tipo: string; nome: string }; spoiler?: boolean }) {
+  const [revelada, setRevelada] = useState(false);
+  const coberta = spoiler && !revelada && midia.tipo !== "document";
+  return (
+    <div className="relative overflow-hidden">
+      <div className={coberta ? "scale-110 blur-2xl" : ""} inert={coberta}>
+        {midia.id && midia.tipo === "video" ? (
+          <VideoPrevia key={midia.id} id={midia.id} nome={midia.nome} />
+        ) : (
+          <div className="relative flex min-h-40 w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f]">
+            {midia.tipo === "video" ? <Film className="h-7 w-7" strokeWidth={1.5} /> : <ImageIcon className="h-7 w-7" strokeWidth={1.5} />}
+            <span className="max-w-[90%] truncate text-2xs">{midia.nome}</span>
+            {midia.id && midia.tipo === "photo" ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={midia.id}
+                src={`/api/media/${midia.id}/preview`}
+                alt=""
+                onLoad={(e) => e.currentTarget.classList.remove("absolute", "opacity-0")}
+                onError={(e) => (e.currentTarget.style.display = "none")}
+                className="absolute inset-0 order-first block max-h-[480px] w-full object-contain opacity-0"
+              />
+            ) : null}
+          </div>
+        )}
+      </div>
+      {coberta ? (
+        <button
+          type="button"
+          onClick={() => setRevelada(true)}
+          className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/25 text-xs font-medium text-white"
+        >
+          <Sparkles className="h-6 w-6" /> Toque para ver
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export type PreviewButton = { texto: string; tipo?: "url" | "plano" | "mostrar_planos" | "etapa" };
 
 export function TelegramPreview({
   botName,
@@ -93,6 +147,11 @@ export function TelegramPreview({
   planos = [],
   hora = "12:00",
   vazio = "Escreva a mensagem para ver a prévia.",
+  spoiler,
+  protegida,
+  apagarEm,
+  efeito,
+  avatar,
 }: {
   botName: string;
   texto: string;
@@ -104,6 +163,16 @@ export function TelegramPreview({
   planos?: { nome: string; preco: string }[];
   hora?: string;
   vazio?: string;
+  /** mídia coberta até tocar */
+  spoiler?: boolean;
+  /** sem encaminhar nem salvar */
+  protegida?: boolean;
+  /** segundos até a mídia sumir; os botões vão numa mensagem à parte */
+  apagarEm?: number | null;
+  /** emoji da animação ao chegar */
+  efeito?: string | null;
+  /** foto do bot (sem ela, a inicial do nome) */
+  avatar?: ReactNode;
 }) {
   const textoFinal = texto.replace(/\{nome\}/g, "amor").replace(/\{plano\}/g, "VIP").replace(/\{valor\}/g, "R$ 19,90");
   const iniciais = botName.replace(/[^\p{L}\p{N} ]/gu, "").trim().slice(0, 1).toUpperCase() || "B";
@@ -113,9 +182,11 @@ export function TelegramPreview({
     <div className="overflow-hidden rounded-2xl border border-line-strong bg-[#0e1621] shadow-[var(--shadow-card)]">
       {/* barra do chat */}
       <div className="flex items-center gap-2.5 border-b border-black/30 bg-[#17212b] px-3.5 py-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#e17076] to-[#c2477f] text-sm font-semibold text-white">
-          {iniciais}
-        </span>
+        {avatar ?? (
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#e17076] to-[#c2477f] text-sm font-semibold text-white">
+            {iniciais}
+          </span>
+        )}
         <div className="min-w-0">
           <div className="truncate text-sm font-medium text-white">{botName}</div>
           <div className="text-2xs text-[#6d7f8f]">bot</div>
@@ -133,29 +204,28 @@ export function TelegramPreview({
         {!temConteudo ? (
           <p className="pt-24 text-center text-xs text-[#6d7f8f]">{vazio}</p>
         ) : (
-          <div className="max-w-[88%]">
+          <div className="relative w-fit max-w-[min(88%,340px)]">
+            {efeito ? (
+              <span key={efeito} title="Animação ao chegar" className="absolute -right-3 -bottom-1 z-10 animate-bounce text-3xl [animation-iteration-count:3]">
+                {efeito}
+              </span>
+            ) : null}
             <div className="overflow-hidden rounded-2xl rounded-bl-md bg-[#182533] text-[13.5px] leading-[1.4] text-[#e9edf0]">
-              {midia ? (
-                <div className="relative flex aspect-[4/3] w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f]">
-                  {midia.tipo === "video" ? <Film className="h-7 w-7" strokeWidth={1.5} /> : <ImageIcon className="h-7 w-7" strokeWidth={1.5} />}
-                  <span className="max-w-[90%] truncate text-2xs">{midia.nome}</span>
-                  {midia.id && midia.tipo === "photo" ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      key={midia.id}
-                      src={`/api/media/${midia.id}/preview`}
-                      alt=""
-                      onError={(e) => (e.currentTarget.style.display = "none")}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ) : null}
-                </div>
-              ) : null}
+              {midia ? <MidiaDoChat key={`${midia.id}-${!!spoiler}`} midia={midia} spoiler={spoiler} /> : null}
               {textoFinal.trim() ? (
                 <div className="px-3 pt-2 pb-1 break-words whitespace-pre-wrap">{renderHtml(textoFinal)}</div>
               ) : null}
-              <div className="px-3 pb-1.5 text-right text-[10.5px] text-[#6d7f8f]">{hora}</div>
+              <div className="flex items-center justify-end gap-2 px-3 pb-1.5 text-[10.5px] text-[#6d7f8f]">
+                {midia && protegida ? <Lock className="h-3 w-3" aria-label="Conteúdo protegido" /> : null}
+                {midia && apagarEm ? (
+                  <span className="mr-auto inline-flex items-center gap-1 text-amber-300/90">
+                    <Timer className="h-3 w-3" /> some em {apagarEm} s
+                  </span>
+                ) : null}
+                {hora}
+              </div>
             </div>
+            {botoes.length && midia && apagarEm ? <div className="mt-1.5 w-fit rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2 text-[13.5px]">👇</div> : null}
             {botoes.length ? (
               <div className="mt-1 grid gap-1">
                 {botoes.map((b, i) => (

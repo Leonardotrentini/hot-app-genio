@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { deleteBotWebhook, getWebhookInfo, setBotWebhook } from "@/lib/telegram";
 import { resolveLibraryMedia } from "@/lib/media/library";
+import { botoesDoStart, EFEITO_IDS, MAX_BOTOES } from "@/lib/botoes";
+import { botaoSchema, validateRefs } from "@/lib/flow-steps";
 import { botFlowSchema, parseBotFlow, seedFlowFromBot } from "@/lib/bot-flow";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -14,6 +16,9 @@ const patchSchema = z.object({
   startSpoiler: z.boolean().optional(),
   startProtegerConteudo: z.boolean().optional(),
   startApagarAposSegundos: z.number().int().min(5).max(3600).nullable().optional(),
+  /** null volta ao botão único (ctaText/ctaUrl) */
+  startBotoes: z.array(botaoSchema).max(MAX_BOTOES).nullable().optional(),
+  startEfeito: z.enum(EFEITO_IDS).nullable().optional(),
   isActive: z.boolean().optional(),
   registerWebhook: z.boolean().optional(),
   ctaEnabled: z.boolean().optional(),
@@ -83,6 +88,8 @@ export async function GET(_req: Request, ctx: Ctx) {
     startSpoiler: bot.startSpoiler,
     startProtegerConteudo: bot.startProtegerConteudo,
     startApagarAposSegundos: bot.startApagarAposSegundos,
+    startBotoes: botoesDoStart(bot),
+    startEfeito: bot.startEfeito,
     ctaEnabled: bot.ctaEnabled,
     ctaText: bot.ctaText,
     mode: bot.mode,
@@ -125,7 +132,15 @@ export async function PATCH(req: Request, ctx: Ctx) {
     }
   }
 
-  const { registerWebhook: _rw, flowGraph, ...rest } = parsed.data;
+  if (parsed.data.startBotoes?.length) {
+    try {
+      await validateRefs(id, [{ botoes: parsed.data.startBotoes, ...{ texto: "/start" } }]);
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Botão inválido" }, { status: 400 });
+    }
+  }
+
+  const { registerWebhook: _rw, flowGraph, startBotoes, ...rest } = parsed.data;
   let flowGraphStr: string | undefined | null = undefined;
   if (flowGraph === null) flowGraphStr = null;
   else if (typeof flowGraph === "string") flowGraphStr = flowGraph;
@@ -135,6 +150,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     where: { id },
     data: {
       ...rest,
+      ...(startBotoes !== undefined ? { startBotoesJson: startBotoes && JSON.stringify(startBotoes) } : {}),
       ...(flowGraph !== undefined ? { flowGraph: flowGraphStr } : {}),
     },
   });

@@ -21,7 +21,7 @@ Login: `admin@local.dev` / `admin123`
 
 ## Fluxo do bot (modo guiado)
 
-1. `/start` → mensagem + CTA  
+1. `/start` → mensagem, mídia, efeito e até 8 botões (próxima etapa, plano, todos os planos ou link)  
 2. Planos  
 3. Order Bump (se ativo)  
 4. PIX (mock ou AmploPay)  

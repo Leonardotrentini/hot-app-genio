@@ -1,5 +1,6 @@
 /** Navegador: envia UM arquivo do computador para o cofre do bot e espera ficar pronto (mesma fila da Biblioteca). */
-import { comprimirSePreciso } from "./comprimir-navegador";
+import { guardarPrevia } from "./previa-navegador";
+import { comprimirSePreciso, ehVideo } from "./comprimir-navegador";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 
 /** Pasta da Biblioteca onde ficam os arquivos enviados um a um. */
@@ -57,6 +58,8 @@ export async function enviarUmaMidia(
     const r = await fetch(`/api/media?botId=${encodeURIComponent(botId)}&pasta=${PASTA_AVULSAS}`).catch(() => null);
     const lista = r?.ok ? ((await r.json()).itens as Item[]) : [];
     const m = lista.find((x) => x.id === item.id);
+    // o painel não consegue baixar vídeo grande do Telegram: a prévia é guardada agora, sem segurar o envio
+    if (m?.status === "ready" && ehVideo(file)) void guardarPrevia(m.id, file);
     if (m?.status === "ready") return { id: m.id, pasta: m.pasta, nome: m.nome, tipo: m.tipo, ordem: m.ordem };
     if (m?.status === "error") throw new Error(m.erro || "O Telegram não aceitou o arquivo");
     await new Promise((ok) => setTimeout(ok, pausaMs));

@@ -73,6 +73,10 @@ model Bot {
   startSpoiler            Boolean @default(false)
   startProtegerConteudo   Boolean @default(false)
   startApagarAposSegundos Int?
+  /// Botões do /start (JSON, ver src/lib/botoes.ts). null = botão único de ctaEnabled/ctaText/ctaUrl
+  startBotoesJson String?
+  /// Animação ao chegar: chave de EFEITOS em src/lib/botoes.ts
+  startEfeito     String?
   media         Media[]
   mediaImportJobs MediaImportJob[]
   flowSteps     FlowStep[]

@@ -19,6 +19,8 @@ export type MediaOpts = {
   mediaMessageIds?: number[];
   /** efeito de faíscas (has_spoiler) em foto e vídeo; documento não aceita */
   spoiler?: boolean;
+  /** animação ao chegar (message_effect_id), só em conversa privada; vai na mensagem da mídia */
+  efeitoId?: string;
   /** protect_content só nas mensagens da mídia */
   proteger?: boolean;
   /** botões numa mensagem separada (para continuarem no chat se a mídia for apagada) */
@@ -46,6 +48,7 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
   const captionFits = text.length <= CAPTION_MAX;
   const spoiler = (tipo: MediaTipo) => (opts.spoiler && tipo !== "document" ? { has_spoiler: true } : {});
   const protect = opts.proteger ? { protect_content: true } : {};
+  const efeito = opts.efeitoId ? { message_effect_id: opts.efeitoId } : {};
   const biz = opts.businessConnectionId ? { business_connection_id: opts.businessConnectionId } : {};
   const kbJunto = opts.replyMarkup && !opts.botoesSeparados ? opts.replyMarkup : undefined;
   let sent = 0;
@@ -57,6 +60,7 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
       ...(captionFits && text ? { caption: text, parse_mode } : {}),
       ...(captionFits && kbJunto ? { reply_markup: kbJunto } : {}),
       ...protect,
+      ...efeito,
       ...spoiler(it.tipo),
     };
     if (it.tipo === "photo") keep(await api.sendPhoto(chatId, it.fileId, extra), true);
@@ -79,7 +83,7 @@ export async function sendLibraryMedia(api: Api, chatId: number | string, items:
     if (it.tipo === "video") return { type: "video", media: it.fileId, ...extra } as InputMediaVideo;
     return { type: "document", media: it.fileId, ...caption } as InputMediaDocument;
   });
-  keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[], { ...biz, ...protect }), true);
+  keep(await api.sendMediaGroup(chatId, group as InputMediaPhoto[], { ...biz, ...protect, ...efeito }), true);
   sent += 1;
   if ((!captionFits && text) || opts.replyMarkup) {
     keep(await api.sendMessage(chatId, (!captionFits && text) || opts.textoBotoes || "👇", { ...biz, parse_mode, reply_markup: opts.replyMarkup }), false);

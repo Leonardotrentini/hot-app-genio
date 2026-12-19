@@ -1,0 +1,2 @@
+ALTER TABLE "Bot" DROP COLUMN IF EXISTS "startEfeito";
+ALTER TABLE "Bot" DROP COLUMN IF EXISTS "startBotoesJson";

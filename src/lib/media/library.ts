@@ -577,7 +577,10 @@ export async function mediaUsage(botId: string, ids: string[]) {
 async function deleteUnused(botId: string, ids: string[]) {
   const uso = await mediaUsage(botId, ids);
   const free = ids.filter((id) => !uso.has(id));
-  if (free.length) await prisma.media.deleteMany({ where: { botId, id: { in: free }, status: { notIn: ["processing", "compressing"] } } });
+  if (free.length) {
+    await prisma.media.deleteMany({ where: { botId, id: { in: free }, status: { notIn: ["processing", "compressing"] } } });
+    await (await import("./previas")).removerPrevias(free);
+  }
   return free;
 }
 
@@ -604,6 +607,7 @@ export async function deleteMedia(input: { botId: string; ids?: string[]; pasta?
   const apagar = candidatos.filter((r) => !uso.has(r.id));
   if (apagar.length) {
     await prisma.media.deleteMany({ where: { botId: input.botId, id: { in: apagar.map((r) => r.id) } } });
+    await (await import("./previas")).removerPrevias(apagar.map((r) => r.id));
     const up = apagar.filter((r) => r.source === "upload" && r.status !== "ready");
     if (up.length) {
       const { removeTempFile } = await import("./uploads");

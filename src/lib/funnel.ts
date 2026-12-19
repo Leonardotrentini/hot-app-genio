@@ -1,4 +1,6 @@
 import { InlineKeyboard } from "grammy";
+import { botoesDoStart, efeitoDe } from "./botoes";
+import { erroDeHtml, escaparHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
 import { createPixCharge, formatBRL, getTransactionStatus, isPaidStatus } from "./amplopay";
@@ -27,11 +29,27 @@ export async function sendWelcome(botId: string, chatId: number, username?: stri
   const bot = await prisma.bot.findUnique({ where: { id: botId } });
   if (!bot) return;
   const tg = createTelegramClient(bot.tokenEnc);
-  const kb = new InlineKeyboard();
-  if (bot.ctaEnabled) {
-    if (bot.ctaUrl) kb.url(bot.ctaText || "Abrir", bot.ctaUrl);
-    else kb.text(bot.ctaText || "Ver planos", "show_plans");
-  }
+  const { montarTeclado } = await import("./flow-steps");
+  const kb = await montarTeclado(botId, botoesDoStart(bot));
+
+  let texto = bot.startMessage;
+  let efeito: string | undefined = efeitoDe(bot.startEfeito)?.telegramId;
+  let semTags = false;
+  /** Efeito recusado pelo Telegram ou formatação inválida não podem deixar a pessoa sem resposta. */
+  const tentar = async (enviar: () => Promise<unknown>) => {
+    for (;;) {
+      try {
+        return await enviar();
+      } catch (e) {
+        if (efeito && /effect/i.test(e instanceof Error ? e.message : "")) efeito = undefined;
+        else if (!semTags && erroDeHtml(e)) {
+          semTags = true;
+          texto = escaparHtml(texto.replace(/<\/?(b|i|u|s|tg-spoiler)>/g, ""));
+        } else throw e;
+      }
+    }
+  };
+
   let sentWithMedia = false;
   if (bot.startMediaId) {
     try {
@@ -40,15 +58,18 @@ export async function sendWelcome(botId: string, chatId: number, username?: stri
       const items = await resolveLibraryMedia(bot.id, [bot.startMediaId]);
       const apagar = bot.startApagarAposSegundos ?? null;
       const mediaMessageIds: number[] = [];
-      await sendLibraryMedia(tg.api, chatId, items, {
-        text: bot.startMessage,
-        replyMarkup: kb,
-        spoiler: bot.startSpoiler,
-        proteger: bot.startProtegerConteudo,
-        // com "apagar", o botão vai à parte para continuar no chat
-        botoesSeparados: Boolean(apagar) && kb.inline_keyboard.length > 0,
-        mediaMessageIds,
-      });
+      await tentar(() =>
+        sendLibraryMedia(tg.api, chatId, items, {
+          text: texto,
+          replyMarkup: kb,
+          spoiler: bot.startSpoiler,
+          proteger: bot.startProtegerConteudo,
+          efeitoId: efeito,
+          // com "apagar", o botão vai à parte para continuar no chat
+          botoesSeparados: Boolean(apagar) && Boolean(kb),
+          mediaMessageIds,
+        }),
+      );
       sentWithMedia = true;
       if (apagar) {
         const { agendarApagar } = await import("./pending-deletions");
@@ -59,7 +80,9 @@ export async function sendWelcome(botId: string, chatId: number, username?: stri
     }
   }
   if (!sentWithMedia) {
-    await tg.api.sendMessage(chatId, bot.startMessage, { reply_markup: kb, parse_mode: "HTML" });
+    await tentar(() =>
+      tg.api.sendMessage(chatId, texto, { reply_markup: kb, parse_mode: "HTML", ...(efeito ? { message_effect_id: efeito } : {}) }),
+    );
   }
   await logMessage({
     botId,
@@ -605,6 +628,13 @@ export async function handleBotUpdate(botId: string, update: any) {
       const { handleFlowCallback } = await import("./flow-runtime");
       const handled = await handleFlowCallback({ botId, chatId, data: "flow:plans", username });
       if (!handled) await sendPlans(botId, chatId);
+      return;
+    }
+    if (data.startsWith("step:")) {
+      const alvo = data.slice(5);
+      const { enviarEtapaPorBotao } = await import("./flow-steps");
+      const r = await enviarEtapaPorBotao(botId, chatId, alvo === "next" ? null : alvo);
+      if (r === "nada") await sendPlans(botId, chatId);
       return;
     }
     if (data === "show_upsell") {

@@ -5,12 +5,13 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Hash, Pause, Play, Settings2, Trash2, Users, Wallet, Workflow } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Skeleton } from "@/components/ui";
-import { FlowStepsEditor } from "@/components/flow-steps-editor";
+import { etapasParaBotao, FlowStepsEditor } from "@/components/flow-steps-editor";
 import { PixRecoveryEditor } from "@/components/pix-recovery-editor";
 import { VaultSection, VAULT_LABEL, type VaultStatus } from "@/components/vault-section";
 import { usePhotoPicker } from "@/components/photo-button";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import type { MidiaItem } from "@/components/midia-picker";
+import type { EtapaBotao, PlanoBotao } from "@/components/botoes-editor";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
 import { BotAvatar, fotoDoBotMudou } from "@/components/bot-avatar";
 
@@ -176,6 +177,8 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
   const router = useRouter();
   const start = useStartMessage(bot.id, bot, onChanged);
   const [midias, setMidias] = useState<MidiaItem[] | null>(null);
+  const [planos, setPlanos] = useState<PlanoBotao[]>(bot.plans);
+  const [etapas, setEtapas] = useState<EtapaBotao[]>([]);
   const nome = `@${bot.username || bot.name}`;
   const foto = usePhotoPicker({
     endpoint: `/api/bots/${bot.id}/photo`,
@@ -189,10 +192,14 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
 
   useEffect(() => {
     let vivo = true;
-    fetch(`/api/media?botId=${encodeURIComponent(bot.id)}`)
+    // mesma consulta do Fluxo: mídias prontas, planos e etapas
+    fetch(`/api/bots/${bot.id}/flow-steps`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
-      .then((d: { itens: (MidiaItem & { status: string })[] }) => {
-        if (vivo) setMidias(d.itens.filter((m) => m.status === "ready"));
+      .then((d: { midias: MidiaItem[]; plans: PlanoBotao[]; steps: Parameters<typeof etapasParaBotao>[0] }) => {
+        if (!vivo) return;
+        setMidias(d.midias);
+        setPlanos(d.plans);
+        setEtapas(etapasParaBotao(d.steps));
       })
       .catch(() => {
         if (!vivo) return;
@@ -265,7 +272,7 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
             title="Mensagem padrão do /start"
             description="Usada quando o fluxo não tem uma etapa “No /start” com atraso 0."
           />
-          <StartMessageCampos botId={bot.id} form={start} midias={midias} onEnviada={(m) => setMidias((l) => [...(l ?? []).filter((x) => x.id !== m.id), m])} />
+          <StartMessageCampos botId={bot.id} form={start} midias={midias} planos={planos} etapas={etapas} onEnviada={(m) => setMidias((l) => [...(l ?? []).filter((x) => x.id !== m.id), m])} />
           <div className="mt-4">
             <StartMessageSalvar form={start} />
           </div>
@@ -310,7 +317,7 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
 
       <div className="xl:sticky xl:top-6">
         <div className="mb-2 px-1 text-2xs font-medium tracking-[0.08em] text-fg-4 uppercase">Prévia do /start padrão</div>
-        <StartMessagePreview form={start} midias={midias} botName={bot.name} />
+        <StartMessagePreview botId={bot.id} form={start} midias={midias} planos={planos} botName={bot.name} />
       </div>
     </div>
   );
