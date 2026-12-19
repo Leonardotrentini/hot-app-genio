@@ -3,7 +3,7 @@
 /** Prévia de uma mensagem do bot como ela aparece no Telegram (tema escuro do app). */
 import { Fragment, useState, type ReactNode } from "react";
 import { Film, ImageIcon, Lock, Mic, Sparkles, Timer } from "lucide-react";
-import { TEXTO_PLANOS_PADRAO } from "@/lib/botoes";
+import { textoPlanosPadrao } from "@/lib/botoes";
 import { VideoPrevia } from "@/components/video-previa";
 
 const TAGS_OK = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre", "a", "tg-spoiler", "blockquote"]);
@@ -148,6 +148,7 @@ export function TelegramPreview({
   botoes = [],
   planos = [],
   textoPlanos,
+  desconto,
   hora = "12:00",
   vazio = "Escreva a mensagem para ver a prévia.",
   spoiler,
@@ -166,6 +167,8 @@ export function TelegramPreview({
   planos?: { nome: string; preco: string }[];
   /** texto acima desses planos (em branco = o padrão) */
   textoPlanos?: string;
+  /** desconto (%) já aplicado aos preços */
+  desconto?: number;
   hora?: string;
   vazio?: string;
   /** mídia coberta até tocar */
@@ -261,7 +264,7 @@ export function TelegramPreview({
         {planos.length ? (
           <div className="w-[min(88%,340px)] pt-1">
             <div className="rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2 text-[13.5px] leading-[1.4] break-words whitespace-pre-wrap text-[#e9edf0]">
-              {renderHtml(comVars(textoPlanos?.trim() || TEXTO_PLANOS_PADRAO))}
+              {renderHtml(comVars(textoPlanos?.trim() || textoPlanosPadrao(desconto)))}
             </div>
             <div className="mt-1 grid gap-1">
               {planos.map((p, i) => (

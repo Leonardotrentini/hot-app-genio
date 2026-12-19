@@ -19,7 +19,7 @@ import { FileDrop } from "@/components/file-drop";
 import { limitarApagar, MidiaPicker, ProtecaoMidia, Switch } from "@/components/midia-picker";
 import { ActionMenu } from "@/components/overlays";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
-import { problemaDoBotao, rotuloBotao, TEXTO_PLANOS_PADRAO, type Botao } from "@/lib/botoes";
+import { comDesconto, descontoDaEtapa, gatilhoComDesconto, limitarDesconto, MAX_DESCONTO, problemaDoBotao, rotuloBotao, textoPlanosPadrao, type Botao } from "@/lib/botoes";
 
 const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 type Gatilho = (typeof GATILHOS)[number];
@@ -51,6 +51,7 @@ type Step = {
   botoes: Botao[];
   planos: string[];
   textoPlanos?: string;
+  descontoPct?: number;
   audioUrl: string | null;
   ordem: number;
   ativo: boolean;
@@ -274,6 +275,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
       botoes: draft.botoes,
       planos: draft.planos,
       textoPlanos: draft.textoPlanos ?? "",
+      descontoPct: descontoDaEtapa(draft),
       audioUrl: draft.audioUrl,
       ordem: draft.ordem,
       ativo: draft.ativo,
@@ -411,8 +413,11 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
   }
 
   const pend = data.rascunhosPendentes;
+  const desconto = draft ? descontoDaEtapa(draft) : 0;
+  const planosComDesconto = data.plans.map((p) => ({ ...p, priceCents: comDesconto(p.priceCents, desconto) }));
+  const oferecePlanos = !!draft && (draft.planos.length > 0 || draft.botoes.some((b) => b.tipo === "plano" || b.tipo === "mostrar_planos"));
   const planosPreview = draft
-    ? data.plans.filter((p) => draft.planos.includes(p.id)).map((p) => ({ nome: p.name, preco: brl(p.priceCents) }))
+    ? planosComDesconto.filter((p) => draft.planos.includes(p.id)).map((p) => ({ nome: p.name, preco: brl(p.priceCents) }))
     : [];
   const midiaPreview = draft?.midiaId ? (mediaById.get(draft.midiaId) ?? { tipo: "photo", nome: "mídia" }) : null;
 
@@ -762,6 +767,47 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     </section>
                   ) : null}
 
+                  {gatilhoComDesconto(draft.gatilho) ? (
+                    <section>
+                      <Label>Desconto para renovar</Label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[0, 10, 20, 30, 50].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            aria-pressed={desconto === v}
+                            onClick={() => setDraft({ ...draft, descontoPct: v })}
+                            className={`inline-flex h-7 items-center rounded-full border px-2.5 text-xs transition-colors ${
+                              desconto === v
+                                ? "border-accent/40 bg-accent/10 text-accent"
+                                : "border-line-strong text-fg-2 hover:border-white/20 hover:text-fg"
+                            }`}
+                          >
+                            {v ? `${v}%` : "Sem desconto"}
+                          </button>
+                        ))}
+                        <div className="ml-1 flex items-center gap-1.5 text-xs text-fg-3">
+                          <Input
+                            type="number"
+                            min={0}
+                            max={MAX_DESCONTO}
+                            aria-label="Desconto em porcentagem"
+                            className="w-20"
+                            value={desconto || ""}
+                            placeholder="outro"
+                            onChange={(e) => setDraft({ ...draft, descontoPct: limitarDesconto(e.target.value) })}
+                          />
+                          %
+                        </div>
+                      </div>
+                      {desconto && !oferecePlanos ? (
+                        <p className="mt-1.5 text-2xs text-amber-300">Marque um plano abaixo ou use um botão de plano: sem isso, o desconto não aparece.</p>
+                      ) : (
+                        <p className="mt-1.5 text-2xs text-fg-4">Vale só nos planos e botões desta mensagem. O PIX já sai com o valor menor.</p>
+                      )}
+                    </section>
+                  ) : null}
+
                   <section>
                     <Label>Planos mostrados depois</Label>
                     <div className="flex flex-wrap gap-1.5">
@@ -784,7 +830,10 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                           >
                             {on ? <Check className="h-3 w-3" /> : null}
                             {p.name}
-                            <span className={on ? "text-accent/70" : "text-fg-4"}>{brl(p.priceCents)}</span>
+                            <span className={on ? "text-accent/70" : "text-fg-4"}>
+                              {desconto ? <s className="mr-1 opacity-60">{brl(p.priceCents)}</s> : null}
+                              {brl(comDesconto(p.priceCents, desconto))}
+                            </span>
                           </button>
                         );
                       })}
@@ -796,12 +845,12 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                           rows={2}
                           maxLength={1000}
                           aria-label="Texto acima dos planos"
-                          placeholder={TEXTO_PLANOS_PADRAO}
+                          placeholder={textoPlanosPadrao(desconto)}
                           style={{ fieldSizing: "content", minHeight: 64, maxHeight: 240 }}
                           value={draft.textoPlanos ?? ""}
                           onChange={(e) => setDraft({ ...draft, textoPlanos: e.target.value })}
                         />
-                        <p className="mt-1.5 text-2xs text-fg-4">Em branco, sai “{TEXTO_PLANOS_PADRAO}”. Aceita a mesma formatação e variáveis da mensagem.</p>
+                        <p className="mt-1.5 text-2xs text-fg-4">Em branco, sai “{textoPlanosPadrao(desconto)}”. Aceita a mesma formatação e variáveis da mensagem.</p>
                       </div>
                     ) : null}
                   </section>
@@ -811,7 +860,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     <BotoesEditor
                       value={draft.botoes}
                       onChange={(botoes) => setDraft({ ...draft, botoes })}
-                      planos={data.plans}
+                      planos={planosComDesconto}
                       etapas={etapasParaBotao(data.steps.filter((s) => s.id !== draft.id))}
                     />
                   </section>
@@ -886,7 +935,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
           {startAberto ? (
             <StartMessagePreview botId={botId} form={start} midias={data.midias} planos={data.plans} botName={data.bot.name} />
           ) : draft ? (
-            <PreviewBloco botName={data.bot.name} draft={draft} midia={midiaPreview} planos={planosPreview} plans={data.plans} />
+            <PreviewBloco botName={data.bot.name} draft={draft} midia={midiaPreview} planos={planosPreview} plans={planosComDesconto} />
           ) : (
             <TelegramPreview botName={data.bot.name} texto="" vazio="Escolha uma etapa para ver a prévia." />
           )}
@@ -937,6 +986,7 @@ function PreviewBloco({
         apagarEm={draft.apagarAposSegundos}
         planos={planos}
         textoPlanos={draft.textoPlanos}
+        desconto={descontoDaEtapa(draft)}
       />
     </div>
   );

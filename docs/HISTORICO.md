@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-19: desconto nas etapas de acesso vencendo e vencido
+- **O que mudou:** (1) etapas com gatilho "Acesso vencendo" ou "Acesso vencido" ganharam "Desconto para renovar" (coluna `descontoPct`, 0 a 90). Vale em todos os botões de compra da etapa: planos mostrados depois, botão de plano e "Ver todos os planos" (`show_plans:<pct>`). O PIX sai com o mesmo valor do botão. Nos outros gatilhos o desconto é ignorado. (2) Sem texto próprio, a mensagem acima dos planos vira "🔥 X% de desconto só pra você:". (3) MCP 1.16.0: `descontoPct` nas etapas.
+- **Por quê:** facilitar a oferta de renovação sem criar um plano separado.
+- **Comportamento já existente:** compra com desconto entra como `downsell` nos relatórios e não oferece o order bump; o botão enviado não expira.
+- **Testes:** `npm test` (300 testes, 6 novos em `tests/desconto-fluxo.test.ts`), `npx tsc --noEmit`, `next build` sem erros; tela conferida no navegador com dados de mentira. Lint: só o `any` antigo de `handleBotUpdate`. Não testado com Telegram nem com PIX de verdade.
+- **Pendente:** nada em produção: `prisma/manual-migrations/2026-12-19_desconto_fluxo/up.sql` já aplicada e conferida em 2026-12-19, antes do deploy. No outro PC, `npx prisma generate`. Sem variável nova.
+
 ## 2026-12-19: texto acima dos planos editável em cada etapa
 - **O que mudou:** (1) a etapa do fluxo com "Planos mostrados depois" ganhou o campo "Texto acima dos planos" (coluna `textoPlanos`), com emojis, formatação e variáveis. Em branco, continua "Escolha um plano:". Se a formatação for inválida, o texto sai puro, com os botões. O teste A/B usa o texto da etapa nas duas versões. (2) Prévia: a foto não mostra mais o ícone e o nome do arquivo embaixo, e o botão de plano aparece como no Telegram ("nome — preço", numa linha). (3) MCP 1.15.0: `textoPlanos` nas etapas.
 - **Por quê:** o texto era fixo no código.

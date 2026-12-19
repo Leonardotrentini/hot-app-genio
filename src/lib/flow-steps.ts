@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 import { InlineKeyboard, type Api } from "grammy";
-import { rotuloBotao, TEXTO_PLANOS_PADRAO } from "./botoes";
+import { comDesconto, descontoDaEtapa, MAX_DESCONTO, rotuloBotao, TEXTO_PLANOS_PADRAO, textoPlanosPadrao } from "./botoes";
 import { erroDeHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
@@ -66,6 +66,7 @@ export const DESC_APAGAR =
 export const apagarSchema = z.number().int().min(APAGAR_MIN_S).max(APAGAR_MAX_S).nullable();
 
 const DESC_TEXTO_PLANOS = `Texto acima dos botões dos planos (HTML, aceita {nome}); vazio = "${TEXTO_PLANOS_PADRAO}"`;
+const DESC_DESCONTO = "Desconto em % (0 = sem) nos planos que a etapa oferece: planos, botão de plano e mostrar_planos. Só vale em vencendo e vencido";
 const DESC_SEGUNDOS = "0–59, somados ao atrasoMinutos (ex.: 90 s = 1 min + 30 s)";
 
 /** Validação comum ao MCP (uma etapa ou lote) e ao editor do painel. */
@@ -78,6 +79,7 @@ export const stepInputSchema = z.object({
   botoes: z.array(botaoSchema).max(8).default([]),
   planos: z.array(z.string().min(1)).max(20).default([]),
   textoPlanos: z.string().max(1000).default("").describe(DESC_TEXTO_PLANOS),
+  descontoPct: z.number().int().min(0).max(MAX_DESCONTO).default(0).describe(DESC_DESCONTO),
   ordem: z.number().int().min(0).default(0),
   ativo: z.boolean().default(true),
   spoiler: z.boolean().default(false).describe(DESC_SPOILER),
@@ -96,6 +98,7 @@ export const stepPatchSchema = z.object({
   botoes: z.array(botaoSchema).max(8).optional(),
   planos: z.array(z.string().min(1)).max(20).optional(),
   textoPlanos: z.string().max(1000).optional().describe(DESC_TEXTO_PLANOS),
+  descontoPct: z.number().int().min(0).max(MAX_DESCONTO).optional().describe(DESC_DESCONTO),
   audioUrl: z.string().url().nullable().optional(),
   ordem: z.number().int().min(0).optional(),
   ativo: z.boolean().optional(),
@@ -119,6 +122,7 @@ type StepRow = {
   audioUrl?: string | null;
   planIdsJson?: string;
   textoPlanos?: string;
+  descontoPct?: number;
   publicado?: boolean;
   rascunhoJson?: string | null;
   excluirAoPublicar?: boolean;
@@ -169,6 +173,7 @@ export function stepView(s: StepRow) {
     botoes: parseJson<unknown[]>(s.botoesJson, []),
     planos: parseJson<string[]>(s.planIdsJson, []),
     textoPlanos: s.textoPlanos ?? "",
+    descontoPct: s.descontoPct ?? 0,
     temAudio: Boolean(s.audioUrl),
     spoiler: s.spoiler ?? false,
     protegerConteudo: s.protegerConteudo ?? false,
@@ -194,6 +199,7 @@ export function editorView(s: StepRow) {
     botoes: parseJson<Botao[]>(s.botoesJson, []),
     planos: parseJson<string[]>(s.planIdsJson, []),
     textoPlanos: s.textoPlanos ?? "",
+    descontoPct: s.descontoPct ?? 0,
     audioUrl: s.audioUrl ?? null,
     ordem: s.ordem,
     ativo: s.ativo,
@@ -434,23 +440,24 @@ const x1BotLink = (x1: X1Ctx) => `https://t.me/${x1.botUsername.replace(/^@/, ""
  * Botões da etapa. No x1 a conversa é da conta pessoal: botão de plano/planos não pode gerar o PIX ali,
  * então vira link para o bot (que mostra os planos e gera o PIX).
  */
-export async function montarTeclado(botId: string, botoes: Botao[], x1?: X1Ctx) {
+export async function montarTeclado(botId: string, botoes: Botao[], x1?: X1Ctx, desconto = 0) {
   const ids = botoes.flatMap((b) => (b.tipo === "plano" ? [b.planId] : []));
   const planos = ids.length
     ? await prisma.plan.findMany({ where: { id: { in: ids }, botId }, select: { id: true, name: true, priceCents: true, isActive: true } })
     : [];
+  const precos = planos.map((p) => ({ ...p, priceCents: comDesconto(p.priceCents, desconto) }));
   const kb = new InlineKeyboard();
   let n = 0;
   for (const b of botoes) {
     // plano pausado não é oferecido
     if (b.tipo === "plano" && planos.find((p) => p.id === b.planId)?.isActive === false) continue;
-    const texto = rotuloBotao(b, planos);
+    const texto = rotuloBotao(b, precos);
     n += 1;
     if (b.tipo === "url") kb.url(texto, x1 ? tagX1Links(b.url, x1.botUsername, x1.payload) : b.url).row();
     else if (x1) kb.url(texto, x1BotLink(x1)).row();
-    else if (b.tipo === "mostrar_planos") kb.text(texto, "show_plans").row();
+    else if (b.tipo === "mostrar_planos") kb.text(texto, desconto ? `show_plans:${desconto}` : "show_plans").row();
     else if (b.tipo === "etapa") kb.text(texto, `step:${b.stepId || "next"}`).row();
-    else kb.text(texto, `buy:${b.planId}:0`).row();
+    else kb.text(texto, `buy:${b.planId}:${desconto}`).row();
   }
   return n ? kb : undefined;
 }
@@ -537,16 +544,16 @@ export async function markBlocked(botId: string, telegramUserId: string) {
   });
 }
 
-async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[], texto: string, x1?: X1Ctx) {
+async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[], texto: string, x1?: X1Ctx, desconto = 0) {
   const plans = await prisma.plan.findMany({ where: { id: { in: planIds }, botId, isActive: true } });
   if (!plans.length) return;
   const { formatBRL } = await import("./amplopay");
   const ordered = planIds.map((id) => plans.find((p) => p.id === id)).filter(Boolean) as typeof plans;
   const kb = new InlineKeyboard();
   for (const p of ordered) {
-    const rotulo = `${p.name} — ${formatBRL(p.priceCents)}`;
+    const rotulo = `${p.name} — ${formatBRL(comDesconto(p.priceCents, desconto))}`;
     if (x1) kb.url(rotulo, x1BotLink(x1)).row();
-    else kb.text(rotulo, `buy:${p.id}:0`).row();
+    else kb.text(rotulo, `buy:${p.id}:${desconto}`).row();
   }
   await throttleSend(chatId);
   const opts = { reply_markup: kb, ...(x1 ? { business_connection_id: x1.conexao } : {}) };
@@ -621,7 +628,8 @@ export async function sendStep(
           meta: { gatilho: step.gatilho, ...(variante ? { variante } : {}), ...(x1 ? { x1: true } : {}), ...meta },
         });
   const botoes = z.array(botaoSchema).safeParse(parseJson<unknown[]>(step.botoesJson, []));
-  const reply_markup = await montarTeclado(botId, botoes.success ? botoes.data : [], x1);
+  const desconto = x1 ? 0 : descontoDaEtapa(step);
+  const reply_markup = await montarTeclado(botId, botoes.success ? botoes.data : [], x1, desconto);
   try {
     const montar = async (t: string) => {
       const comVars = t.search(VAR_RE) >= 0 ? fillVars(t, await varsFor(botId, String(chatId), ctx)) : t;
@@ -660,7 +668,7 @@ export async function sendStep(
       else await api.sendAudio(chatId, step.audioUrl, biz);
     }
     const planIds = parseJson<string[]>(step.planIdsJson, []);
-    if (planIds.length) await sendProducts(api, botId, chatId, planIds, await montar(step.textoPlanos?.trim() || TEXTO_PLANOS_PADRAO), x1);
+    if (planIds.length) await sendProducts(api, botId, chatId, planIds, await montar(step.textoPlanos?.trim() || textoPlanosPadrao(desconto)), x1, desconto);
     await evento("flow_enviado");
     return true;
   } catch (e) {
@@ -837,6 +845,7 @@ function toData(s: z.infer<typeof stepInputSchema>) {
     botoesJson: JSON.stringify(s.botoes),
     planIdsJson: JSON.stringify(s.planos),
     textoPlanos: s.textoPlanos,
+    descontoPct: s.descontoPct,
     ordem: s.ordem,
     ativo: s.ativo,
     spoiler: s.spoiler,
@@ -902,6 +911,7 @@ function patchToData(p: StepPatch) {
     ...(p.botoes !== undefined ? { botoesJson: JSON.stringify(p.botoes) } : {}),
     ...(p.planos !== undefined ? { planIdsJson: JSON.stringify(p.planos) } : {}),
     ...(p.textoPlanos !== undefined ? { textoPlanos: p.textoPlanos } : {}),
+    ...(p.descontoPct !== undefined ? { descontoPct: p.descontoPct } : {}),
     ...(p.audioUrl !== undefined ? { audioUrl: p.audioUrl } : {}),
     ...(p.ordem !== undefined ? { ordem: p.ordem } : {}),
     ...(p.ativo !== undefined ? { ativo: p.ativo } : {}),

@@ -10,6 +10,16 @@ export type Botao =
 /** Texto acima dos planos quando a etapa não define o seu. */
 export const TEXTO_PLANOS_PADRAO = "Escolha um plano:";
 
+export const textoPlanosPadrao = (desconto = 0) => (desconto ? `🔥 ${desconto}% de desconto só pra você:` : TEXTO_PLANOS_PADRAO);
+
+/** Desconto nos planos de uma etapa: só para quem está com o acesso vencendo ou vencido. */
+export const MAX_DESCONTO = 90;
+export const gatilhoComDesconto = (gatilho: string) => gatilho === "vencendo" || gatilho === "vencido";
+export const limitarDesconto = (v: unknown) => Math.min(MAX_DESCONTO, Math.max(0, Math.round(Number(v) || 0)));
+export const descontoDaEtapa = (s: { gatilho: string; descontoPct?: number | null }) => (gatilhoComDesconto(s.gatilho) ? limitarDesconto(s.descontoPct) : 0);
+/** Mesma conta do PIX (createAndSendPix). */
+export const comDesconto = (cents: number, pct: number) => (pct ? Math.round(cents * (1 - pct / 100)) : cents);
+
 export const MAX_BOTOES = 8;
 export const MAX_TEXTO_BOTAO = 64;
 

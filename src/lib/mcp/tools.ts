@@ -1370,7 +1370,7 @@ export const tools: McpTool[] = [
       "chamou pelo link /go de uma conta x1; atraso até 1380 min; links t.me do bot ganham o código do clique e botões de " +
       "plano viram link para o bot; para se comprar ou se o dono responder à mão). Texto em HTML. midiaId = item pronto da " +
       "Biblioteca do bot. planos = planIds mostrados " +
-      'logo depois da mensagem, com textoPlanos acima deles. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?} | {tipo:"etapa",stepId?,texto?} (manda outra etapa na hora). ' +
+      'logo depois da mensagem, com textoPlanos acima deles. descontoPct = desconto nos planos, só em vencendo/vencido. Botões: {tipo:"mostrar_planos"} | {tipo:"url",texto,url} | {tipo:"plano",planId,texto?} | {tipo:"etapa",stepId?,texto?} (manda outra etapa na hora). ' +
       "Com mídia: spoiler (faíscas), protegerConteudo (sem encaminhar/salvar) e apagarAposSegundos (5–3600, a mídia some " +
       "sozinha; botões e planos ficam). Entra PUBLICADA (já vale para os próximos leads); publicar:false cria como rascunho " +
       "(só vale depois de publicar_fluxo).",

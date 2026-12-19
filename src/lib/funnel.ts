@@ -630,6 +630,13 @@ export async function handleBotUpdate(botId: string, update: any) {
       if (!handled) await sendPlans(botId, chatId);
       return;
     }
+    // "Ver planos" de uma etapa com desconto
+    if (data.startsWith("show_plans:")) {
+      const { limitarDesconto, textoPlanosPadrao } = await import("./botoes");
+      const discountPct = limitarDesconto(data.split(":")[1]);
+      await sendPlans(botId, chatId, { discountPct, prefix: textoPlanosPadrao(discountPct) });
+      return;
+    }
     if (data.startsWith("step:")) {
       const alvo = data.slice(5);
       const { enviarEtapaPorBotao } = await import("./flow-steps");

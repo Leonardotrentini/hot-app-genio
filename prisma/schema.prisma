@@ -207,6 +207,8 @@ model FlowStep {
   planIdsJson    String   @default("[]")
   /// Texto acima dos botões desses planos (HTML; vazio = "Escolha um plano:")
   textoPlanos    String   @default("")
+  /// Desconto (%) nos planos oferecidos; só vale em vencendo/vencido (0 = sem)
+  descontoPct    Int      @default(0)
   /// Rascunho/publicação: só etapas publicadas são enviadas
   publicado      Boolean  @default(true)
   publicadoEm    DateTime?
