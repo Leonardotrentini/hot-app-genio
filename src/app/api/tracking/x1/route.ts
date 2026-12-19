@@ -33,7 +33,12 @@ const schema = z.object({
   username: z
     .string()
     .transform(normUsername)
-    .pipe(z.string().regex(/^[a-z][a-z0-9_]{3,31}$/, "@ inválido")),
+    .pipe(
+      z
+        .string()
+        .regex(/^[a-z][a-z0-9_]{3,31}$/, "@ inválido")
+        .refine((u) => !u.endsWith("bot"), "Esse @ é de um bot. Para levar ao bot, crie o link com o destino “Bot”. Aqui vai só conta pessoal."),
+    ),
   botId: z.string().min(1, "Escolha o bot"),
   mensagem: z.string().trim().min(1).max(300).optional(),
 });

@@ -800,7 +800,7 @@ export async function handleBotUpdate(botId: string, update: any) {
         const dentro = (s: string) => ["member", "administrator", "creator", "restricted"].includes(s);
         if (dentro(status) !== dentro(oldStatus)) {
           // convite exclusivo de um clique do /go (nome "c_<clique>") → liga o clique a quem entrou
-          const { clickIdFromPayload, vincularClique, dispararConversao } = await import("./tracking");
+          const { canalFechado, clickIdFromPayload, vincularClique, dispararConversao } = await import("./tracking");
           const inviteName = (m as { invite_link?: { name?: string } }).invite_link?.name;
           const codigo = clickIdFromPayload(inviteName);
           const click =
@@ -816,11 +816,11 @@ export async function handleBotUpdate(botId: string, update: any) {
             meta: { de: oldStatus, para: status, ...(clickId ? { clickId } : {}) },
           });
           if (dentro(status)) {
-            // conversão "entrou no grupo": só a 1ª entrada neste canal
+            // conversão "entrou no grupo": só a 1ª entrada neste canal, e não em canal de plano nem cofre
             const entradas = await prisma.event
               .count({ where: { channelId: channel.id, telegramUserId: userId, tipo: "canal_entrou" } })
               .catch(() => 1);
-            if (entradas <= 1 || clickId) {
+            if (clickId || (entradas <= 1 && !(await canalFechado(channelChatId).catch(() => false)))) {
               await dispararConversao({
                 tipo: "entrou_grupo",
                 botId,

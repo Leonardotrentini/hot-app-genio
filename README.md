@@ -54,6 +54,17 @@ A exclusão fica gravada em `pending_deletions`. Até 40 s ela é feita logo dep
 O mesmo cron manda as etapas do fluxo no horário; as com atraso em segundos (até 90 s) saem por um `after()` logo depois do /start.
 Para testar só o cron, defina `APAGAR_SO_PELO_CRON=1`.
 
+## Rastreamento de anúncios (Meta)
+
+Em Marketing → Rastreamento: cadastre o pixel com a modelo, crie um link `/go` por operação e use esse link no anúncio.
+
+- **Destino "Grupo / canal":** grupo de prévias. Conta "Entrou no grupo". Canais de plano e cofres não contam.
+- **Destino "Bot (start)":** qualquer bot, inclusive um bot chamado de x1. Conta "Start no bot" com o nome do bot no evento.
+- **Destino "Conta pessoal":** conversa com uma conta do Telegram, sem bot (veja a seção seguinte).
+
+PIX gerado e compra saem sozinhos, com o valor, para todos os bots da modelo. Tire o código de teste do pixel antes de
+rodar anúncio. O webhook extra é opcional: manda uma cópia de cada conversão para outra ferramenta.
+
 ## x1 automático (venda no privado)
 
 O anúncio leva ao link `/go` de uma conta x1 (Marketing → Rastreamento), que abre a conversa privada com a mensagem

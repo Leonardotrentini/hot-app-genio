@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: rastreamento pronto para rodar anúncio
+- **O que mudou:** (1) "Entrou no grupo" não dispara mais em canal de entrega de plano nem em cofre (`canalFechado` em `src/lib/tracking.ts`); continua valendo para o grupo de prévias e para quem chega por link `/go`. (2) Tela de Rastreamento: explicação de cada destino, "x1" renomeado para "Conta pessoal (x1 sem bot)", cofres fora da lista de grupos, "Copiar link" e "Excluir" nos links, parâmetros de URL para o anúncio, aviso de pixel com código de teste e botão para tirá-lo, e texto dizendo que o webhook é opcional. (3) Cadastrar o @ de um bot como conta pessoal é recusado com a orientação certa.
+- **Por quê:** a entrada de compradores no VIP contaria como entrada no grupo de prévias, e a tela não deixava claro que um bot de x1 usa o destino "Bot".
+- **Testes:** `npm test` (308 testes, 5 novos em `tests/tracking-caminho.test.ts`, com o caminho anúncio → prévias → start → PIX → compra e o valor), `npx tsc --noEmit` e `next build` sem erros; tela conferida no navegador com dados de mentira. Lint: só o erro antigo de `setState` em efeito na tela. Nenhum evento foi enviado ao Meta; o token do pixel não foi testado.
+- **Pendente:** criar os links, clicar em "Testar" no pixel e fazer um teste real pelo painel. Sem migração nem variável nova.
+
 ## 2026-12-19: desconto à vista na Recuperação de PIX
 - **O que mudou:** (1) cada etapa da recuperação mostra sempre o campo "Desconto" (10, 20, 30, 50% ou outro valor até 90%). Escolher um desconto marca "Mostrar planos" sozinho. Antes o campo só aparecia depois de marcar essa opção. (2) Quando os planos saem em mensagem separada, com desconto, o título vira "🔥 X% de desconto só pra você:" em vez de "Escolha um plano:". (3) O seletor virou o componente `src/components/escolher-desconto.tsx`, usado também nas etapas do fluxo.
 - **Por quê:** o desconto já existia, mas estava escondido.

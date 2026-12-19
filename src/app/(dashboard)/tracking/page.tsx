@@ -7,7 +7,7 @@ import { X1Section, type DadosX1 } from "@/components/x1-section";
 
 type Modelo = { id: string; nome: string };
 type Bot = { id: string; name: string; username: string | null };
-type Channel = { id: string; title: string; bot?: { name: string } | null };
+type Channel = { id: string; title: string; isVault?: boolean; bot?: { name: string } | null };
 type Pixel = {
   id: string;
   nome: string;
@@ -69,6 +69,16 @@ const EVENTOS: Record<string, string> = {
   compra: "Compra",
   teste: "Teste",
 };
+
+/** O que cada destino mede, para escolher sem adivinhar. */
+const DESTINOS: Record<string, string> = {
+  bot: "O anúncio abre o bot e conta “Start no bot”. Vale para qualquer bot, inclusive o que você chama de x1.",
+  grupo: "O anúncio abre o convite do grupo e conta “Entrou no grupo”. Use para o grupo de prévias.",
+  x1: "O anúncio abre a conversa com uma conta pessoal do Telegram, sem bot. Precisa cadastrar a conta mais abaixo.",
+};
+
+/** Vai no campo "Parâmetros de URL" do anúncio no Meta. */
+const PARAMETROS_URL = "utm_source=facebook&utm_medium={{adset.name}}&utm_campaign={{campaign.name}}&utm_content={{ad.name}}";
 
 function snippetLP() {
   return `<script>
@@ -168,6 +178,27 @@ export default function TrackingPage() {
       evCompra: p.evCompra,
       webhookUrl: p.webhookUrl || "",
     });
+  }
+
+  async function sairDoTeste(p: Pixel) {
+    const r = await fetch(`/api/tracking/pixels/${p.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ testEventCode: null }),
+    });
+    setMsg(r.ok ? `${p.nome}: código de teste removido. Os eventos agora vão como reais.` : "Não consegui remover o código de teste. Tente de novo.");
+    load();
+  }
+
+  async function copiar(texto: string, aviso: string) {
+    await navigator.clipboard.writeText(texto).then(() => setMsg(aviso), () => setMsg("Não consegui copiar. Selecione o texto e copie à mão."));
+  }
+
+  async function excluirLink(l: LinkItem) {
+    if (!(await confirmar({ titulo: `Excluir o link "${l.name}"?`, descricao: "Anúncios que usam este link param de levar ao Telegram.", acao: "Excluir", perigo: true }))) return;
+    const r = await fetch(`/api/links/${l.id}`, { method: "DELETE" });
+    setMsg(r.ok ? "Link excluído" : "Não consegui excluir o link. Tente de novo.");
+    load();
   }
 
   async function alternar(p: Pixel) {
@@ -322,8 +353,11 @@ export default function TrackingPage() {
               custom_data, para montar conversões personalizadas.
             </p>
             <div>
-              <Label>Webhook extra (opcional)</Label>
-              <Input value={pf.webhookUrl} onChange={(e) => setPf({ ...pf, webhookUrl: e.target.value })} placeholder="https://… (recebe um POST JSON por conversão)" />
+              <Label>Webhook extra (pode deixar em branco)</Label>
+              <Input value={pf.webhookUrl} onChange={(e) => setPf({ ...pf, webhookUrl: e.target.value })} placeholder="https://…" />
+              <p className="mt-1 text-xs text-fg-3">
+                O Meta não precisa disto. Serve só para mandar uma cópia de cada conversão para outra ferramenta, como n8n, Make ou uma planilha: cole aqui o endereço que ela der.
+              </p>
             </div>
             <div className="flex gap-2">
               <Button type="submit">{editId ? "Salvar" : "Adicionar pixel"}</Button>
@@ -350,6 +384,15 @@ export default function TrackingPage() {
                   <div className="mt-1 text-xs text-fg-3">
                     {p.evStart} · {p.evEntrou} · {p.evX1} · {p.evPix} · {p.evCompra}
                   </div>
+                  {p.testEventCode ? (
+                    <div className="mt-2 text-xs text-amber-300">
+                      Em teste: os eventos aparecem em “Testar eventos” do Meta. Antes de rodar anúncio,{" "}
+                      <button type="button" className="underline hover:text-amber-200" onClick={() => sairDoTeste(p)}>
+                        tire o código de teste
+                      </button>
+                      .
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={p.ativo ? "success" : "neutral"} dot>{p.ativo ? "Ativo" : "Pausado"}</Badge>
@@ -387,7 +430,7 @@ export default function TrackingPage() {
                 <Select value={lf.destino} onChange={(e) => setLf({ ...lf, destino: e.target.value })}>
                   <option value="bot">Bot (start)</option>
                   <option value="grupo">Grupo / canal (convite por clique)</option>
-                  <option value="x1">x1 (conversa privada)</option>
+                  <option value="x1">Conta pessoal (x1 sem bot)</option>
                 </Select>
               </div>
               {lf.destino === "bot" ? (
@@ -402,9 +445,9 @@ export default function TrackingPage() {
                 </div>
               ) : lf.destino === "x1" ? (
                 <div>
-                  <Label>Conta de x1</Label>
+                  <Label>Conta pessoal</Label>
                   <Select value={lf.x1AccountId} onChange={(e) => setLf({ ...lf, x1AccountId: e.target.value })} required>
-                    <option value="">{x1.contas.length ? "Escolha…" : "Cadastre a conta abaixo"}</option>
+                    <option value="">{x1.contas.length ? "Escolha…" : "Nenhuma conta cadastrada"}</option>
                     {x1.contas.map((a) => (
                       <option key={a.id} value={a.id}>{a.nome} (@{a.username})</option>
                     ))}
@@ -415,17 +458,18 @@ export default function TrackingPage() {
                   <Label>Grupo / canal</Label>
                   <Select value={lf.channelId} onChange={(e) => setLf({ ...lf, channelId: e.target.value })} required>
                     <option value="">Escolha…</option>
-                    {channels.map((c) => (
+                    {channels.filter((c) => !c.isVault).map((c) => (
                       <option key={c.id} value={c.id}>{c.title}{c.bot?.name ? ` (${c.bot.name})` : ""}</option>
                     ))}
                   </Select>
                 </div>
               )}
             </div>
+            <p className="text-xs text-fg-3">{DESTINOS[lf.destino]}</p>
             <div>
               <Label>Pixel da operação</Label>
               <Select value={lf.trackingPixelId} onChange={(e) => setLf({ ...lf, trackingPixelId: e.target.value })}>
-                <option value="">— só o pixel da modelo —</option>
+                <option value="">— só o pixel da modelo (recomendado) —</option>
                 {pixels.map((p) => (
                   <option key={p.id} value={p.id}>{p.nome} ({p.pixelId})</option>
                 ))}
@@ -436,6 +480,14 @@ export default function TrackingPage() {
         </Card>
 
         <div className="space-y-3">
+          <Card>
+            <CardHeader
+              title="Onde colar no Meta"
+              description="Sem página: cole o link /go direto no campo “URL do site” do anúncio. Com página (LP): cole o link no botão dela e ponha o script abaixo. Nos dois casos, cole isto em “Parâmetros de URL”:"
+              actions={<Button size="sm" variant="secondary" onClick={() => copiar(PARAMETROS_URL, "Parâmetros copiados")}>Copiar</Button>}
+            />
+            <code className="block text-xs break-all text-fg-2">{PARAMETROS_URL}</code>
+          </Card>
           {links.map((l) => (
             <Card key={l.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -446,6 +498,10 @@ export default function TrackingPage() {
                     {l.x1AccountId ? "→ x1" : l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
                     {l.trackingPixelId ? ` · pixel ${nomePixel[l.trackingPixelId] ?? "?"}` : ""}
                   </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => copiar(`${origin}/go/${l.slug}`, "Link copiado")}>Copiar link</Button>
+                  <Button size="sm" variant="ghost" onClick={() => excluirLink(l)}>Excluir</Button>
                 </div>
                 <Select className="max-w-[200px]" value={l.trackingPixelId ?? ""} onChange={(e) => mudarPixelDoLink(l, e.target.value)}>
                   <option value="">Sem pixel de operação</option>
@@ -466,7 +522,7 @@ export default function TrackingPage() {
           title="Script da LP"
           description="Cole antes do </body> da landing page (depois do Pixel do Meta). Ele repassa fbclid, _fbp, _fbc e UTMs para qualquer botão que aponte para /go/…"
           actions={
-            <Button size="sm" variant="secondary" onClick={() => navigator.clipboard.writeText(snippetLP()).then(() => setMsg("Script copiado"))}>
+            <Button size="sm" variant="secondary" onClick={() => copiar(snippetLP(), "Script copiado")}>
               Copiar
             </Button>
           }

@@ -120,8 +120,8 @@ export function X1Section({
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader
-            title="Nova conta de x1"
-            description="A conta pessoal do Telegram que atende no privado. O pixel usado é o da modelo do bot escolhido."
+            title="Conta pessoal de x1 (opcional)"
+            description="Só para anúncio que abre a conversa com uma conta pessoal do Telegram. Se o anúncio leva a um bot, mesmo que ele se chame x1, pule esta parte e use o destino “Bot”."
           />
           <form onSubmit={criarConta} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
@@ -130,7 +130,7 @@ export function X1Section({
                 <Input aria-label="Nome da conta" value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} placeholder="Thayna x1" required />
               </div>
               <div>
-                <Label>@ da conta</Label>
+                <Label>@ da conta pessoal</Label>
                 <Input aria-label="@ da conta" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} placeholder="@thayna" required />
               </div>
             </div>
@@ -175,6 +175,7 @@ export function X1Section({
               <li>No @BotFather, abra as configurações do bot e ligue o Secretary Mode (antes chamado Business Mode).</li>
               <li>Cadastre a conta aqui ao lado.</li>
               <li>No Telegram da conta, abra Configurações, procure a opção Chatbots e adicione o @ do bot.</li>
+              <li>Essa conexão pede Telegram Premium na conta pessoal. Sem ele, registre cada conversa pelo código.</li>
               <li>Nessa mesma tela, deixe seus contatos pessoais de fora. O painel guarda nome e @ de quem chamar, nunca o texto.</li>
             </ol>
           </Card>

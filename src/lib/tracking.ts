@@ -76,6 +76,22 @@ async function ultimoClique(telegramUserId: string) {
   });
 }
 
+/**
+ * Canal de entrega de plano ou cofre? A entrada neles vem depois da compra (ou é da equipe) e não conta como
+ * "entrou no grupo". Compara pelo chatId porque o mesmo canal pode estar em mais de um bot.
+ */
+export async function canalFechado(chatId: string) {
+  const canais = await prisma.channel.findMany({ where: { chatId }, select: { id: true } });
+  const ids = canais.map((c) => c.id);
+  const [planos, cofres] = await Promise.all([
+    ids.length
+      ? prisma.plan.count({ where: { OR: [{ channelId: { in: ids } }, ...ids.map((id) => ({ extraChannelIdsJson: { contains: id } }))] } })
+      : 0,
+    prisma.bot.count({ where: { vaultChatId: chatId } }),
+  ]);
+  return planos > 0 || cofres > 0;
+}
+
 // ───────────────────────── Disparo ─────────────────────────
 
 export type ConversaoInput = {
