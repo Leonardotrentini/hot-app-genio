@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useEffect, useRef, useState } from "react";
-import { TextArea } from "@/components/ui";
+import { Input, TextArea } from "@/components/ui";
 
 const CATEGORIES: { label: string; icon: string; emojis: string[] }[] = [
   {
@@ -54,9 +54,11 @@ const CATEGORIES: { label: string; icon: string; emojis: string[] }[] = [
   },
 ];
 
-/** Insere texto na posição do cursor de um textarea controlado pelo React. */
+type Campo = HTMLTextAreaElement | HTMLInputElement;
+
+/** Insere texto na posição do cursor de um campo controlado pelo React. */
 function insertAtCursor(
-  el: HTMLTextAreaElement,
+  el: Campo,
   text: string,
   pos: { start: number; end: number } | null,
 ) {
@@ -64,7 +66,7 @@ function insertAtCursor(
   const start = Math.min(pos?.start ?? el.selectionStart ?? len, len);
   const end = Math.min(pos?.end ?? el.selectionEnd ?? len, len);
   const next = el.value.slice(0, start) + text + el.value.slice(end);
-  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  const setter = Object.getOwnPropertyDescriptor(el instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype, "value")?.set;
   setter?.call(el, next);
   el.dispatchEvent(new Event("input", { bubbles: true }));
   const caret = start + text.length;
@@ -86,30 +88,6 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
   forwardedRef,
 ) {
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const [open, setOpen] = useState(false);
-  const [cat, setCat] = useState(0);
-  // última posição do cursor conhecida (o clique na caixinha não pode perdê-la)
-  const posRef = useRef<{ start: number; end: number } | null>(null);
-
-  function remember(e: React.SyntheticEvent<HTMLTextAreaElement>) {
-    const t = e.currentTarget;
-    posRef.current = { start: t.selectionStart, end: t.selectionEnd };
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   function setRefs(el: HTMLTextAreaElement | null) {
     innerRef.current = el;
@@ -118,24 +96,58 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
   }
 
   return (
-    <div ref={boxRef} className="relative">
-      <TextArea
-        ref={setRefs}
-        {...props}
-        onSelect={(e) => {
-          remember(e);
-          props.onSelect?.(e);
-        }}
-        onKeyUp={(e) => {
-          remember(e);
-          props.onKeyUp?.(e);
-        }}
-        onClick={(e) => {
-          remember(e);
-          props.onClick?.(e);
-        }}
-        className={`pr-11 ${props.className || ""}`}
-      />
+    <CaixaEmojis campo={innerRef}>
+      <TextArea ref={setRefs} {...props} className={`pr-11 ${props.className || ""}`} />
+    </CaixaEmojis>
+  );
+});
+
+/** Campo de uma linha com a mesma caixinha de emojis. */
+export function EmojiInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  const campo = useRef<HTMLInputElement | null>(null);
+  const comRef = { ...props, ref: campo, style: { paddingRight: 44, ...props.style } };
+  return (
+    <CaixaEmojis campo={campo}>
+      <Input {...comRef} />
+    </CaixaEmojis>
+  );
+}
+
+function CaixaEmojis({ campo, children }: { campo: React.RefObject<Campo | null>; children: React.ReactNode }) {
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [cat, setCat] = useState(0);
+  // última posição do cursor conhecida (o clique na caixinha não pode perdê-la)
+  const posRef = useRef<{ start: number; end: number } | null>(null);
+
+  function remember(e: React.SyntheticEvent) {
+    const t = campo.current;
+    if (!t || e.target !== t) return;
+    posRef.current = { start: t.selectionStart ?? t.value.length, end: t.selectionEnd ?? t.value.length };
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    // captura: Esc fecha só a caixinha, não o painel onde o campo está
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div ref={boxRef} className="relative" onSelect={remember} onKeyUp={remember} onClick={remember}>
+      {children}
       <button
         type="button"
         title="Emojis"
@@ -172,7 +184,7 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
-                  const el = innerRef.current;
+                  const el = campo.current;
                   if (!el) return;
                   const caret = insertAtCursor(el, em, posRef.current);
                   posRef.current = { start: caret, end: caret };
@@ -188,4 +200,4 @@ export const EmojiTextArea = forwardRef<HTMLTextAreaElement, Props>(function Emo
       ) : null}
     </div>
   );
-});
+}

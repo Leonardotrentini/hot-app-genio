@@ -336,6 +336,21 @@ export async function markOrderPaid(orderId: string) {
     }
   }
 
+  // só aqui (uma vez por pagamento): a reentrega automática de acesso não repete os bônus
+  let bonusAviso = "";
+  try {
+    const { entregarBonus } = await import("./bonus-entrega");
+    const { manuais, falhas } = await entregarBonus(order);
+    const pendentes = [...new Set([...manuais, ...falhas])];
+    if (pendentes.length) {
+      await prisma.order.update({ where: { id: order.id }, data: { bonusManual: pendentes.join(", ") } });
+      bonusAviso =
+        `\n🎁 Bônus para você entregar: ${pendentes.join(", ")}` + (falhas.length ? `\n⚠️ O bot não conseguiu enviar: ${falhas.join(", ")}` : "");
+    }
+  } catch (e) {
+    console.error("[markOrderPaid] bônus", order.id, e);
+  }
+
   await prisma.lead.updateMany({
     where: { botId: order.botId, telegramUserId: order.telegramUserId },
     data: { status: "customer" },
@@ -345,7 +360,7 @@ export async function markOrderPaid(orderId: string) {
     order.botId,
     `💰 Venda aprovada\nBot: ${order.bot.name}\nPlano: ${order.plan.name}\nValor: ${formatBRL(order.amountCents)}\nTipo: ${order.type}\nUser: ${order.telegramUsername || order.telegramUserId}${
       deliveryError ? `\n⚠️ Entrega: ${deliveryError.slice(0, 120)}` : ""
-    }`,
+    }${bonusAviso}`,
   );
 
   const upsell = await prisma.offer.findFirst({

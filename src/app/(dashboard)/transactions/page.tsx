@@ -16,6 +16,8 @@ type Order = {
   provider: string;
   telegramUsername: string | null;
   telegramUserId: string;
+  bonusManual?: string | null;
+  deliveredAt?: string | null;
   createdAt: string;
   plan: { name: string };
   bot: { name: string };
@@ -50,6 +52,19 @@ export default function TransactionsPage() {
     setMarcando(null);
     if (res.ok) toast.success("Pedido marcado como pago", { descricao: "A entrega foi disparada." });
     else toast.error("Não deu para marcar como pago", { descricao: (await res.json().catch(() => ({}))).error });
+    load();
+  }
+
+  async function marcarEntregue(id: string) {
+    setMarcando(id);
+    const res = await fetch("/api/orders", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_delivered", id }),
+    });
+    setMarcando(null);
+    if (res.ok) toast.success("Bônus marcado como entregue");
+    else toast.error("Não deu para marcar", { descricao: (await res.json().catch(() => ({}))).error });
     load();
   }
 
@@ -101,6 +116,11 @@ export default function TransactionsPage() {
                 <div className="text-xs text-fg-3">
                   <span className="font-mono">#{o.id.slice(-5)}</span> · {texto("tipoPedido", o.type)} · {o.bot.name}
                 </div>
+                {o.bonusManual ? (
+                  <div className={`text-xs ${o.deliveredAt ? "text-fg-4" : "text-amber-300"}`}>
+                    🎁 {o.deliveredAt ? "Bônus entregue" : "Bônus a entregar"}: {o.bonusManual}
+                  </div>
+                ) : null}
               </>
             ),
           },
@@ -140,6 +160,10 @@ export default function TransactionsPage() {
               o.status === "pending" ? (
                 <Button size="sm" variant="secondary" loading={marcando === o.id} onClick={() => markPaid(o.id)}>
                   Marcar pago e entregar
+                </Button>
+              ) : o.bonusManual && !o.deliveredAt ? (
+                <Button size="sm" variant="secondary" loading={marcando === o.id} onClick={() => marcarEntregue(o.id)}>
+                  Bônus entregue
                 </Button>
               ) : null,
           },

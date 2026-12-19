@@ -272,6 +272,9 @@ function DialogHost() {
 /* overlay compartilhado (diálogo e sheet)                             */
 /* ------------------------------------------------------------------ */
 
+/** Painéis abertos, do mais antigo ao mais novo: Esc fecha só o último. */
+const pilhaOverlays: symbol[] = [];
+
 export function Overlay({
   children,
   onClose,
@@ -287,8 +290,21 @@ export function Overlay({
     () => false,
   );
 
+  const [eu] = useState(() => Symbol("overlay"));
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    pilhaOverlays.push(eu);
+    return () => {
+      pilhaOverlays.splice(pilhaOverlays.indexOf(eu), 1);
+    };
+  }, [eu]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || pilhaOverlays[pilhaOverlays.length - 1] !== eu) return;
+      // o próximo painel da pilha não pode fechar com a mesma tecla
+      e.preventDefault();
+      onClose();
+    };
     document.addEventListener("keydown", onKey);
     const antes = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -296,7 +312,7 @@ export function Overlay({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = antes;
     };
-  }, [onClose]);
+  }, [onClose, eu]);
 
   if (!montado) return null;
   return createPortal(

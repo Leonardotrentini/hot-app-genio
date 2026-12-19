@@ -1,4 +1,5 @@
 import { addDays } from "date-fns";
+import { enviarEntrega, escaparHtml, mensagemComLinks } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { createChannelInvite, createTelegramClient, kickMember } from "./telegram";
 
@@ -9,6 +10,8 @@ export async function grantMembership(input: {
   telegramUsername?: string | null;
   planId?: string | null;
   durationDays: number;
+  /** acesso novo vindo de um bônus: sem etapas "vencendo"/"vencido" (o plano já tem as dele) */
+  bonus?: boolean;
 }) {
   const channel = await prisma.channel.findUnique({ where: { id: input.channelId } });
   if (!channel || channel.botId !== input.botId) {
@@ -33,7 +36,8 @@ export async function grantMembership(input: {
   }
 
   if (existing) {
-    return withFlow(await prisma.membership.update({
+    const eraAtivo = existing.status === "active";
+    const renovado = await prisma.membership.update({
       where: { id: existing.id },
       data: {
         planId: input.planId || existing.planId,
@@ -43,10 +47,12 @@ export async function grantMembership(input: {
         revokedAt: null,
         startsAt: existing.status === "active" ? existing.startsAt : now,
       },
-    }));
+    });
+    // bônus em cima de um acesso ativo: o vencimento mudou, então os avisos já agendados precisam mudar também
+    return input.bonus && !eraAtivo ? renovado : withFlow(renovado);
   }
 
-  return withFlow(await prisma.membership.create({
+  const criado = await prisma.membership.create({
     data: {
       botId: input.botId,
       channelId: input.channelId,
@@ -56,7 +62,8 @@ export async function grantMembership(input: {
       status: "active",
       expiresAt,
     },
-  }));
+  });
+  return input.bonus ? criado : withFlow(criado);
 }
 
 /** Agenda as etapas "vencendo"/"vencido" do fluxo para este acesso. */
@@ -104,11 +111,14 @@ export async function deliverMembershipInvite(membershipId: string) {
     },
   });
 
-  await tg.api.sendMessage(
+  await enviarEntrega(
+    tg.api,
     chatId,
-    membership.plan?.deliveryMessage ||
-      `Acesso liberado ✅\nCanal: <b>${membership.channel.title}</b>\n\nEntre pelo link:\n${link.invite_link}`,
-    { parse_mode: "HTML" },
+    mensagemComLinks(
+      membership.plan?.deliveryMessage,
+      `Acesso liberado ✅\nCanal: <b>${escaparHtml(membership.channel.title)}</b>\n\nEntre pelo link:\n${link.invite_link}`,
+      [{ titulo: membership.channel.title, url: link.invite_link }],
+    ),
   );
 
   return { inviteUrl: link.invite_link };

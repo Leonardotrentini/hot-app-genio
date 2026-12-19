@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { lerBonus } from "@/lib/bonus";
+import { bonusSchema, limparBonus, validarBonus } from "@/lib/bonus-entrega";
 import { syncPlanToAmploPay } from "@/lib/amplopay";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -20,6 +22,7 @@ const patchSchema = z
     deliveryLink: z.string().nullable().optional(),
     deliveryMessage: z.string().nullable().optional(),
     customBumpJson: z.string().nullable().optional(),
+    bonus: bonusSchema.optional(),
     isActive: z.boolean().optional(),
     botId: z.string().nullable().optional(),
   })
@@ -32,7 +35,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
   }
 
-  const { extraChannelIds, ...rest } = parsed.data;
+  const { extraChannelIds, bonus: bonusRecebido, ...rest } = parsed.data;
+  const bonus = bonusRecebido && limparBonus(bonusRecebido);
   try {
     const { assertNotVaultChannels } = await import("@/lib/vault");
     await assertNotVaultChannels([rest.channelId, ...(extraChannelIds || [])]);
@@ -63,10 +67,24 @@ export async function PATCH(req: Request, ctx: Ctx) {
     }
   }
 
+  // bônus novo, ou bot/canal trocado com bônus já salvo: mídia e canal precisam continuar valendo
+  if (bonus || rest.botId !== undefined || rest.channelId !== undefined) {
+    const atual = await prisma.plan.findUnique({ where: { id }, select: { botId: true, channelId: true, bonusJson: true } });
+    try {
+      await validarBonus(bonus ?? lerBonus(atual?.bonusJson), {
+        botId: rest.botId !== undefined ? rest.botId : atual?.botId,
+        channelId: rest.channelId !== undefined ? rest.channelId : atual?.channelId,
+      });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Bônus inválido" }, { status: 400 });
+    }
+  }
+
   let plan = await prisma.plan.update({
     where: { id },
     data: {
       ...rest,
+      ...(bonus ? { bonusJson: JSON.stringify(bonus) } : {}),
       ...(extraChannelIds !== undefined
         ? { extraChannelIdsJson: JSON.stringify(extraChannelIds) }
         : {}),

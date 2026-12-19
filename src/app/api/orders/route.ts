@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { modeloDaReq, viaBot } from "@/lib/modelos";
+import { markOrderDelivered } from "@/lib/manual-delivery";
 import { markOrderPaid } from "@/lib/funnel";
 
 export async function GET(req: Request) {
@@ -24,6 +25,13 @@ export async function PATCH(req: Request) {
   if (body.action === "mark_paid" && body.id) {
     const order = await markOrderPaid(body.id);
     return NextResponse.json(order);
+  }
+  if (body.action === "mark_delivered" && body.id) {
+    try {
+      return NextResponse.json(await markOrderDelivered(body.id));
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "Erro" }, { status: 400 });
+    }
   }
   return NextResponse.json({ error: "Ação inválida" }, { status: 400 });
 }

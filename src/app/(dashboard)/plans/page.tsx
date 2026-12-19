@@ -1,11 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Eye, EyeOff, Gem, Pencil, Plus, Trash2 } from "lucide-react";
-import { Badge, Button, Input, Label, PageHeader, Segmented, Select, TextArea } from "@/components/ui";
+import { Eye, EyeOff, Gem, Gift, Pencil, Plus, Trash2 } from "lucide-react";
+import { Badge, Button, Input, Label, PageHeader, Segmented, Select } from "@/components/ui";
 import { DataTable } from "@/components/data-table";
 import { confirmar, toast } from "@/components/feedback";
 import { ActionMenu, Sheet } from "@/components/overlays";
+import { BonusEditor } from "@/components/bonus-editor";
+import { EmojiInput, EmojiTextArea } from "@/components/emoji-textarea";
+import { lerBonus, problemaDoBonus, type Bonus } from "@/lib/bonus";
 import { opcoes, texto } from "@/lib/labels";
 
 type Bot = { id: string; name: string };
@@ -22,6 +25,8 @@ type Plan = {
   isActive: boolean;
   botId?: string | null;
   deliveryMessage?: string | null;
+  deliveryLink?: string | null;
+  bonusJson?: string | null;
   amplopayExternalId?: string | null;
   amplopayCheckoutUrl?: string | null;
   amplopaySyncedAt?: string | null;
@@ -40,6 +45,8 @@ type Form = {
   channelId: string;
   accessMethod: string;
   deliveryMessage: string;
+  deliveryLink: string;
+  bonus: Bonus[];
 };
 
 const FORM_VAZIO: Form = {
@@ -52,6 +59,8 @@ const FORM_VAZIO: Form = {
   channelId: "",
   accessMethod: "invite_link",
   deliveryMessage: "",
+  deliveryLink: "",
+  bonus: [],
 };
 
 const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -190,6 +199,12 @@ export default function PlansPage() {
                   {p.deliveryType === "channel" && p.channel ? p.channel.title : texto("entrega", p.deliveryType)}
                 </div>
                 {p.deliveryType === "channel" ? <div className="text-2xs text-fg-4">{texto("acesso", p.accessMethod)}</div> : null}
+                {lerBonus(p.bonusJson).length ? (
+                  <div className="mt-0.5 flex items-center gap-1 text-2xs text-accent">
+                    <Gift className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{lerBonus(p.bonusJson).map((b) => b.nome).join(", ")}</span>
+                  </div>
+                ) : null}
               </div>
             ),
           },
@@ -283,6 +298,8 @@ function PlanoSheet({
           channelId: plano.channelId || "",
           accessMethod: plano.accessMethod || "invite_link",
           deliveryMessage: plano.deliveryMessage || "",
+          deliveryLink: plano.deliveryLink || "",
+          bonus: lerBonus(plano.bonusJson),
         }
       : { ...FORM_VAZIO, botId: bots[0]?.id || "" },
   );
@@ -302,6 +319,15 @@ function PlanoSheet({
       setErro("Escolha o canal que o plano libera.");
       return;
     }
+    if (form.deliveryType === "link" && !/^https?:\/\/\S+$/i.test(form.deliveryLink.trim())) {
+      setErro("Coloque o link que a pessoa recebe, começando com https://");
+      return;
+    }
+    const problema = form.bonus.map(problemaDoBonus).find(Boolean);
+    if (problema) {
+      setErro(problema);
+      return;
+    }
     setSalvando(true);
     const body = {
       botId: form.botId || null,
@@ -313,6 +339,8 @@ function PlanoSheet({
       channelId: form.deliveryType === "channel" ? form.channelId || null : null,
       accessMethod: form.accessMethod,
       deliveryMessage: form.deliveryMessage || null,
+      deliveryLink: form.deliveryType === "link" ? form.deliveryLink.trim() : null,
+      bonus: form.bonus,
     };
     const res = await fetch(plano ? `/api/plans/${plano.id}` : "/api/plans", {
       method: plano ? "PATCH" : "POST",
@@ -358,11 +386,14 @@ function PlanoSheet({
         <section className="space-y-4">
           <div>
             <Label>Nome</Label>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: VIP 30 dias" required autoFocus />
+            <EmojiInput value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: VIP 30 dias" required autoFocus />
           </div>
           <div>
             <Label>Bot</Label>
-            <Select value={form.botId} onChange={(e) => setForm({ ...form, botId: e.target.value, channelId: "" })}>
+            <Select value={form.botId} onChange={(e) =>
+                // mídia e canal são do bot: trocar o bot limpa os dois, inclusive nos bônus
+                setForm({ ...form, botId: e.target.value, channelId: "", bonus: form.bonus.map((b) => ({ ...b, midiaId: null, canalId: null })) })
+              }>
               <option value="">Todos os bots</option>
               {bots.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -430,16 +461,32 @@ function PlanoSheet({
               </div>
             </div>
           ) : null}
+          {form.deliveryType === "link" ? (
+            <div>
+              <Label>Link</Label>
+              <Input type="url" value={form.deliveryLink} onChange={(e) => setForm({ ...form, deliveryLink: e.target.value })} placeholder="https://…" />
+            </div>
+          ) : null}
           <div>
             <Label>Mensagem depois do pagamento</Label>
-            <TextArea
+            <EmojiTextArea
               rows={3}
               value={form.deliveryMessage}
               onChange={(e) => setForm({ ...form, deliveryMessage: e.target.value })}
-              placeholder={form.deliveryType === "channel" ? "Opcional. O link do canal vai junto." : "O que a pessoa recebe ao pagar."}
+              placeholder={form.deliveryType === "channel" ? "Opcional." : "O que a pessoa recebe ao pagar."}
             />
+            {form.deliveryType === "channel" || form.deliveryType === "link" ? (
+              <p className="mt-1.5 text-2xs text-fg-4">O link de acesso vai no final desta mensagem, sozinho.</p>
+            ) : null}
           </div>
         </section>
+
+        <BonusEditor
+          botId={form.botId}
+          canais={form.botId ? canais.filter((c) => form.deliveryType !== "channel" || c.id !== form.channelId) : []}
+          value={form.bonus}
+          onChange={(fn) => setForm((f) => ({ ...f, bonus: fn(f.bonus) }))}
+        />
 
         {erro ? <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p> : null}
       </form>

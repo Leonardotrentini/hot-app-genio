@@ -538,7 +538,7 @@ export async function mediaUsage(botId: string, ids: string[]) {
   const uso = new Map<string, string[]>();
   const add = (id: string, onde: string) => uso.set(id, [...(uso.get(id) || []), onde]);
   if (!ids.length) return uso;
-  const [bot, steps, drafts, posts, autos] = await Promise.all([
+  const [bot, steps, drafts, posts, autos, planos] = await Promise.all([
     prisma.bot.findUnique({ where: { id: botId }, select: { startMediaId: true } }),
     prisma.flowStep.findMany({ where: { botId, midiaId: { in: ids } }, select: { midiaId: true, gatilho: true, ordem: true } }),
     prisma.flowStep.findMany({
@@ -553,6 +553,10 @@ export async function mediaUsage(botId: string, ids: string[]) {
       where: { botId, OR: ids.map((id) => ({ graphJson: { contains: id } })) },
       select: { graphJson: true },
     }),
+    prisma.plan.findMany({
+      where: { botId, OR: ids.map((id) => ({ bonusJson: { contains: id } })) },
+      select: { bonusJson: true, name: true },
+    }),
   ]);
   for (const id of ids) {
     if (bot?.startMediaId === id) add(id, "mídia do /start do bot");
@@ -563,6 +567,7 @@ export async function mediaUsage(botId: string, ids: string[]) {
       const quando = p.scheduledAt ? ` em ${p.scheduledAt.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : "";
       add(id, `post ${p.status === "draft" ? "rascunho" : "agendado"} no canal ${p.channel?.title || "?"}${quando}`);
     }
+    for (const p of planos || []) if (p.bonusJson.includes(id)) add(id, `bônus do plano ${p.name}`);
     for (const a of autos || []) if (a.graphJson.includes(id)) add(id, "recuperação de PIX");
   }
   return uso;

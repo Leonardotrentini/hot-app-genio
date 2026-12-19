@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: bônus e emojis nos planos; link do canal sempre vai na entrega
+- **O que mudou:** (1) **Correção:** plano de canal com "Mensagem depois do pagamento" enviava só a mensagem, sem o link de convite. Agora os links vão sempre no final (`src/lib/mensagem-entrega.ts`, usado em `delivery.ts` e no convite de `memberships.ts`). O mesmo vale para a entrega por link. Se a formatação HTML for inválida, a entrega sai como texto puro. (2) Planos têm até 5 bônus, cada um com sua entrega: no privado pelo bot (texto e/ou mídia do cofre), outro canal (mesma duração do plano), link ou manual. Saem uma vez por pagamento, depois do acesso (`src/lib/bonus.ts`, `src/lib/bonus-entrega.ts`, `markOrderPaid`). Bônus manual ou com falha de envio entra no aviso de venda e em Transações, com o botão "Bônus entregue". (3) Emojis no nome, na mensagem e nos bônus; campo do link no plano de entrega por link, que faltava. (4) MCP 1.11.0: `bonus` em `criar_plano`, `atualizar_plano` e `listar_planos`. (5) Mídia usada em bônus não pode ser excluída da Biblioteca. Esc fecha só o painel de cima.
+- **Por quê:** vender planos com bônus sem entregar tudo à mão.
+- **Testes:** `npm test` (262 testes, 11 novos em `tests/bonus-plano.test.ts`) e `npx tsc --noEmit` sem erros; lint só com erros antigos. Tela de Planos conferida no navegador com dados de mentira. Transações não foi aberta no navegador. Não testado com pagamento nem Telegram de verdade.
+- **Pendente:** migração `prisma/manual-migrations/2026-12-19_bonus_planos` já aplicada em produção em 2026-12-19 (colunas conferidas depois). No outro PC, rodar `npx prisma generate` depois do pull. Quem comprou plano de canal com mensagem personalizada pode não ter recebido o link: conferir em Membros. Sem variável nova.
+
 ## 2026-12-19: enviar uma foto ou um vídeo direto na mensagem do /start
 - **O que mudou:** a mídia do /start (Configurações e Fluxo) ganhou "Enviar do computador": sobe um arquivo por vez, espera ele chegar ao cofre e já o deixa escolhido; falta só salvar. O arquivo entra na Biblioteca do bot, na pasta `avulsas`. Usa as mesmas rotas e a mesma fila da Biblioteca, com o mesmo limite de 50 MB. Arquivos: `src/lib/media/enviar-um.ts`, `src/components/midia-picker.tsx`, `src/components/start-message.tsx`.
 - **Por quê:** trocar a mídia do /start sem precisar abrir a Biblioteca.

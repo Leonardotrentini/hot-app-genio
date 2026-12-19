@@ -1,3 +1,4 @@
+import { enviarEntrega, escaparHtml, mensagemComLinks } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { grantMembership } from "./memberships";
 import { createChannelInvite, createTelegramClient, kickMember } from "./telegram";
@@ -22,6 +23,52 @@ export function planDeliveryChannelIds(plan: {
   return [...new Set(ids)];
 }
 
+/** Libera um canal para a pessoa: grava o acesso e cria um convite só dela (1 uso, 24 h). */
+export async function liberarCanal(input: {
+  bot: { id: string; tokenEnc: string };
+  canal: { id: string; chatId: string };
+  planId: string;
+  durationDays: number;
+  telegramUserId: string;
+  telegramUsername?: string | null;
+  /** canal de bônus: não troca o plano do acesso nem agenda avisos de vencimento próprios */
+  bonus?: boolean;
+}) {
+  const { bot, canal } = input;
+  const membership = await grantMembership({
+    botId: bot.id,
+    channelId: canal.id,
+    planId: input.bonus ? null : input.planId,
+    telegramUserId: input.telegramUserId,
+    telegramUsername: input.telegramUsername,
+    durationDays: input.durationDays || 3650,
+    bonus: input.bonus,
+  });
+
+  try {
+    await createTelegramClient(bot.tokenEnc).api.unbanChatMember(canal.chatId, Number(input.telegramUserId));
+  } catch {
+    // ignore
+  }
+
+  const link = await createChannelInvite(bot.tokenEnc, canal.chatId, {
+    name: `plan-${input.planId.slice(0, 6)}-${canal.id.slice(0, 4)}-${Date.now().toString().slice(-4)}`,
+    memberLimit: 1,
+    expireDate: Math.floor(Date.now() / 1000) + 24 * 3600,
+  });
+
+  await prisma.inviteLink.create({
+    data: {
+      channelId: canal.id,
+      planId: input.planId,
+      inviteUrl: link.invite_link,
+      memberLimit: 1,
+      expireDate: new Date(Date.now() + 24 * 3600 * 1000),
+    },
+  });
+  return { membership, url: link.invite_link };
+}
+
 export async function deliverPlanAccess(input: {
   botId: string;
   planId: string;
@@ -39,7 +86,9 @@ export async function deliverPlanAccess(input: {
   const chatId = Number(input.telegramUserId);
 
   if (plan.deliveryType === "link" && plan.deliveryLink) {
-    await tg.api.sendMessage(chatId, plan.deliveryMessage || `Seu acesso: ${plan.deliveryLink}`);
+    await tg.api.sendMessage(chatId, (plan.deliveryMessage || "").includes(plan.deliveryLink)
+      ? plan.deliveryMessage!
+      : `${plan.deliveryMessage || "Seu acesso:"}\n\n${plan.deliveryLink}`);
     return { type: "link", url: plan.deliveryLink };
   }
 
@@ -93,41 +142,19 @@ export async function deliverPlanAccess(input: {
       continue;
     }
 
-    const membership = await grantMembership({
-      botId: bot.id,
-      channelId: channel.id,
+    const { membership, url } = await liberarCanal({
+      bot,
+      canal: channel,
       planId: plan.id,
+      durationDays: plan.durationDays,
       telegramUserId: input.telegramUserId,
       telegramUsername: input.telegramUsername,
-      durationDays: plan.durationDays || 3650,
-    });
-
-    try {
-      await tg.api.unbanChatMember(channel.chatId, chatId);
-    } catch {
-      // ignore
-    }
-
-    const link = await createChannelInvite(bot.tokenEnc, channel.chatId, {
-      name: `plan-${plan.id.slice(0, 6)}-${channel.id.slice(0, 4)}-${Date.now().toString().slice(-4)}`,
-      memberLimit: 1,
-      expireDate: Math.floor(Date.now() / 1000) + 24 * 3600,
-    });
-
-    await prisma.inviteLink.create({
-      data: {
-        channelId: channel.id,
-        planId: plan.id,
-        inviteUrl: link.invite_link,
-        memberLimit: 1,
-        expireDate: new Date(Date.now() + 24 * 3600 * 1000),
-      },
     });
 
     delivered.push({
       channelId: channel.id,
       membershipId: membership.id,
-      url: link.invite_link,
+      url,
       title: channel.title,
     });
   }
@@ -141,15 +168,14 @@ export async function deliverPlanAccess(input: {
     return { type: "none", skipped };
   }
 
-  const linksBlock = delivered
-    .map((d) => `• <b>${d.title}</b>\n${d.url}`)
-    .join("\n\n");
-
-  await tg.api.sendMessage(
+  await enviarEntrega(
+    tg.api,
     chatId,
-    plan.deliveryMessage ||
-      `Pagamento aprovado! ✅\nPlano: <b>${plan.name}</b>\n\nEntre no(s) canal(is) entregável(is):\n\n${linksBlock}`,
-    { parse_mode: "HTML" },
+    mensagemComLinks(
+      plan.deliveryMessage,
+      `Pagamento aprovado! ✅\nPlano: <b>${escaparHtml(plan.name)}</b>\n\nEntre no(s) canal(is) entregável(is):`,
+      delivered.map((d) => ({ titulo: d.title, url: d.url })),
+    ),
   );
 
   return {

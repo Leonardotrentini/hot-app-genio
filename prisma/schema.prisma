@@ -282,6 +282,8 @@ model Plan {
   deliveryLink    String?
   deliveryMessage String?
   customBumpJson  String? // order bump override JSON
+  /// Bônus entregues depois do pagamento (JSON, ver src/lib/bonus.ts)
+  bonusJson       String   @default("[]")
   amplopayExternalId String?
   amplopayCheckoutUrl String?
   amplopaySyncedAt DateTime?
@@ -367,6 +369,8 @@ model Order {
   reminderSentAt  DateTime?
   downsellSentAt  DateTime?
   deliveredAt     DateTime? // entrega manual marcada no painel/MCP
+  /// Bônus deste pedido que alguém precisa entregar à mão (nomes; null = nenhum)
+  bonusManual     String?
   expiresAt       DateTime?
   paidAt          DateTime?
   createdAt       DateTime  @default(now())

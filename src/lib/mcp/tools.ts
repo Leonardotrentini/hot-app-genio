@@ -45,6 +45,8 @@ import {
   testFlow,
   updateStep,
 } from "@/lib/flow-steps";
+import { lerBonus } from "@/lib/bonus";
+import { bonusSchema } from "@/lib/bonus-entrega";
 import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
 
 import * as statsRoute from "@/app/api/stats/route";
@@ -62,6 +64,10 @@ import * as ordersRoute from "@/app/api/orders/route";
 import * as membersRoute from "@/app/api/members/route";
 import * as memberRoute from "@/app/api/members/[id]/route";
 import * as mailingsRoute from "@/app/api/mailings/route";
+
+const DESC_BONUS =
+  "Bônus entregues depois do pagamento, cada um numa mensagem (até 5): nome (o que a pessoa ganha), mensagem (HTML, opcional) e entrega: " +
+  "privado (o bot manda mensagem e/ou midiaId da Biblioteca) | canal (canalId do mesmo bot, dura o mesmo que o plano) | link (link) | manual (você entrega; aparece em listar_pedidos_para_entrega).";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Handler = (req: Request, ctx?: any) => Promise<Response> | Response;
@@ -241,6 +247,7 @@ export const tools: McpTool[] = [
           botId: p.botId,
           canalId: p.channelId,
           canal: ((p.channel || {}) as Row).title ?? null,
+          bonus: lerBonus(p.bonusJson as string),
         })),
   }),
 
@@ -530,9 +537,10 @@ export const tools: McpTool[] = [
       extraChannelIds: z.array(z.string()).optional().describe("Canais extras liberados juntos"),
       deliveryMessage: z.string().optional().describe("Mensagem enviada após o pagamento (HTML)"),
       deliveryLink: z.string().optional().describe("Link entregue (deliveryType link)"),
+      bonus: bonusSchema.optional().describe(DESC_BONUS),
       ativo: z.boolean().default(true),
     }),
-    run: ({ botId, nome, precoCentavos, duracaoDias, billingType, billingCycle, deliveryType, channelId, extraChannelIds, deliveryMessage, deliveryLink, ativo }) =>
+    run: ({ botId, nome, precoCentavos, duracaoDias, billingType, billingCycle, deliveryType, channelId, extraChannelIds, deliveryMessage, deliveryLink, bonus, ativo }) =>
       call(plansRoute.POST as Handler, {
         method: "POST",
         body: {
@@ -547,6 +555,7 @@ export const tools: McpTool[] = [
           deliveryType: deliveryType ?? (channelId ? "channel" : "manual"),
           deliveryMessage: deliveryMessage ?? null,
           deliveryLink: deliveryLink ?? null,
+          bonus: bonus ?? [],
           accessMethod: "invite_link",
           isActive: ativo,
         },
@@ -572,9 +581,10 @@ export const tools: McpTool[] = [
       deliveryMessage: z.string().nullable().optional(),
       deliveryLink: z.string().nullable().optional(),
       extraChannelIds: z.array(z.string()).optional(),
+      bonus: bonusSchema.optional().describe(DESC_BONUS + " Substitui a lista toda; [] remove."),
     }),
     annotations: { idempotentHint: true },
-    run: ({ planId, nome, precoCentavos, duracaoDias, ativo, botId, channelId, billingType, billingCycle, deliveryType, deliveryMessage, deliveryLink, extraChannelIds }) =>
+    run: ({ planId, nome, precoCentavos, duracaoDias, ativo, botId, channelId, billingType, billingCycle, deliveryType, deliveryMessage, deliveryLink, extraChannelIds, bonus }) =>
       call(planRoute.PATCH as Handler, {
         method: "PATCH",
         params: { id: planId },
@@ -595,6 +605,7 @@ export const tools: McpTool[] = [
           ...(deliveryMessage !== undefined ? { deliveryMessage } : {}),
           ...(deliveryLink !== undefined ? { deliveryLink } : {}),
           ...(extraChannelIds !== undefined ? { extraChannelIds } : {}),
+          ...(bonus !== undefined ? { bonus } : {}),
         },
       }),
   }),
@@ -1570,7 +1581,7 @@ export const tools: McpTool[] = [
   tool({
     name: "listar_pedidos_para_entrega",
     description:
-      "Pedidos PAGOS que precisam de entrega manual (planos manuais e order bumps): cliente, @, item, valor e se já foi entregue.",
+      "Pedidos PAGOS que precisam de entrega manual (planos manuais, order bumps e bônus manuais): cliente, @, item, valor e se já foi entregue.",
     input: z.object({
       botId: z.string().optional(),
       planId: z.string().optional(),

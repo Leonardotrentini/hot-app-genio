@@ -1,4 +1,4 @@
-/** Pedidos pagos que precisam de entrega feita à mão (plano manual ou order bump). */
+/** Pedidos pagos que precisam de entrega feita à mão (plano manual, order bump ou bônus). */
 import { prisma } from "./prisma";
 import { formatBRL } from "./amplopay";
 
@@ -19,7 +19,7 @@ export async function listOrdersForDelivery(input: {
       ...(input.planId ? { planId: input.planId } : {}),
       ...(since ? { paidAt: { gte: since } } : {}),
       ...(input.incluirEntregues ? {} : { deliveredAt: null }),
-      OR: [{ type: "order_bump" }, { plan: { deliveryType: "manual" } }],
+      OR: [{ type: "order_bump" }, { plan: { deliveryType: "manual" } }, { bonusManual: { not: null } }],
     },
     include: { plan: { select: { name: true, deliveryType: true } }, bot: { select: { name: true, username: true } } },
     orderBy: { paidAt: "desc" },
@@ -42,7 +42,8 @@ export async function listOrdersForDelivery(input: {
       username: username ? `@${username}` : null,
       telegramUserId: o.telegramUserId,
       item: o.plan.name,
-      tipo: o.type === "order_bump" ? "order bump" : "plano manual",
+      tipo: o.type === "order_bump" ? "order bump" : o.plan.deliveryType === "manual" ? "plano manual" : "bônus",
+      bonusParaEntregar: o.bonusManual,
       valor: formatBRL(o.amountCents),
       bot: o.bot.username ? `@${o.bot.username}` : o.bot.name,
       pagoEm: o.paidAt,

@@ -29,6 +29,17 @@ Login: `admin@local.dev` / `admin123`
 6. PIX expirou → downsell  
 7. Mock: lead envia `/paguei` ou marque pago em **Transações**
 
+## Bônus dos planos
+
+Em **Planos**, cada plano aceita até 5 bônus. Eles saem depois do acesso, cada um numa mensagem, uma vez por pagamento:
+
+- **No privado, pelo bot:** texto e/ou foto ou vídeo do cofre.
+- **Acesso a outro canal:** convite individual; dura o mesmo que o plano.
+- **Link:** o bot manda o endereço.
+- **Manual:** o bot avisa que vem em breve e o pedido fica marcado em **Transações** até "Bônus entregue".
+
+Se o bot não conseguir enviar um bônus, ele também aparece em Transações para entregar à mão.
+
 ## Mídia protegida nas etapas (Cadência)
 
 Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP). A mensagem padrão do /start tem as mesmas opções, em Configurações ou no topo do Fluxo do bot (no MCP, `atualizar_bot`):

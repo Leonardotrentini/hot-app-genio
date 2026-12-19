@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { assertNotVaultChannels } from "@/lib/vault";
+import { bonusSchema, limparBonus, validarBonus } from "@/lib/bonus-entrega";
 import { syncPlanToAmploPay } from "@/lib/amplopay";
 
 export async function GET(req: Request) {
@@ -29,6 +30,7 @@ const schema = z.object({
   accessMethod: z.enum(["auto_add", "invite_link"]).default("auto_add"),
   deliveryLink: z.string().optional().nullable(),
   deliveryMessage: z.string().optional().nullable(),
+  bonus: bonusSchema.optional(),
   isActive: z.boolean().optional(),
   syncAmploPay: z.boolean().optional(),
 });
@@ -38,17 +40,20 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Dados inválidos", details: parsed.error.flatten() }, { status: 400 });
   }
-  const { syncAmploPay: shouldSync = true, extraChannelIds, ...data } = parsed.data;
+  const { syncAmploPay: shouldSync = true, extraChannelIds, bonus: bonusRecebido, ...data } = parsed.data;
+  const bonus = limparBonus(bonusRecebido ?? []);
   try {
     await assertNotVaultChannels([data.channelId, ...(extraChannelIds || [])]);
+    await validarBonus(bonus, data);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Canal inválido" }, { status: 400 });
+    return NextResponse.json({ error: e instanceof Error ? e.message : "Dados inválidos" }, { status: 400 });
   }
   let plan = await prisma.plan.create({
     data: {
       ...data,
       botId: data.botId || null,
       extraChannelIdsJson: JSON.stringify(extraChannelIds || []),
+      bonusJson: JSON.stringify(bonus),
       amplopayExternalId: undefined,
     },
   });
