@@ -1,6 +1,7 @@
 "use client";
 
 import { EmojiTextArea } from "@/components/emoji-textarea";
+import { EscolherDesconto } from "@/components/escolher-desconto";
 import { useEffect, useState } from "react";
 import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
@@ -327,22 +328,20 @@ export function PixRecoveryEditor({
                   />
                   Mostrar planos (gera PIX novo)
                 </label>
-                {s.showPlans ? (
-                  <label className="flex items-center gap-2">
-                    Desconto
-                    <Input
-                      type="number"
-                      min={0}
-                      max={90}
-                      style={{ width: 80 }}
-                      value={s.discountPct || 0}
-                      onChange={(e) =>
-                        update(s.id, { discountPct: Math.min(90, Math.max(0, Number(e.target.value) || 0)) })
-                      }
-                    />
-                    %
-                  </label>
-                ) : null}
+              </div>
+              <div className="mt-3">
+                <Label>Desconto</Label>
+                <EscolherDesconto
+                  valor={s.showPlans ? s.discountPct || 0 : 0}
+                  onChange={(v) => update(s.id, { discountPct: v || null, ...(v ? { showPlans: true } : {}) })}
+                />
+                <p className="mt-1.5 text-xs text-fg-3">
+                  {s.showPlans && s.discountPct
+                    ? s.pixButtons && s.when === "after_pix"
+                      ? "Os planos vão com o preço menor e geram um PIX novo. O PIX antigo, com o valor cheio, também aparece: desmarque “Já paguei” para mostrar só o desconto."
+                      : "Os planos vão com o preço menor e geram um PIX novo com esse valor."
+                    : "Ao escolher um desconto, “Mostrar planos” é marcado sozinho."}
+                </p>
               </div>
               {s.pixButtons && s.when === "after_expiry" ? (
                 <p className="mt-2 text-xs text-amber-300/80">

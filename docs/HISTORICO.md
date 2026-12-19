@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: desconto à vista na Recuperação de PIX
+- **O que mudou:** (1) cada etapa da recuperação mostra sempre o campo "Desconto" (10, 20, 30, 50% ou outro valor até 90%). Escolher um desconto marca "Mostrar planos" sozinho. Antes o campo só aparecia depois de marcar essa opção. (2) Quando os planos saem em mensagem separada, com desconto, o título vira "🔥 X% de desconto só pra você:" em vez de "Escolha um plano:". (3) O seletor virou o componente `src/components/escolher-desconto.tsx`, usado também nas etapas do fluxo.
+- **Por quê:** o desconto já existia, mas estava escondido.
+- **Testes:** `npm test` (303 testes, 3 novos em `tests/recuperacao-desconto.test.ts`), `npx tsc --noEmit`, lint dos arquivos alterados e `next build` sem erros; tela conferida no navegador com dados de mentira. Não testado com Telegram nem com PIX de verdade.
+- **Pendente:** nada. Sem migração nem variável nova.
+
 ## 2026-12-19: desconto nas etapas de acesso vencendo e vencido
 - **O que mudou:** (1) etapas com gatilho "Acesso vencendo" ou "Acesso vencido" ganharam "Desconto para renovar" (coluna `descontoPct`, 0 a 90). Vale em todos os botões de compra da etapa: planos mostrados depois, botão de plano e "Ver todos os planos" (`show_plans:<pct>`). O PIX sai com o mesmo valor do botão. Nos outros gatilhos o desconto é ignorado. (2) Sem texto próprio, a mensagem acima dos planos vira "🔥 X% de desconto só pra você:". (3) MCP 1.16.0: `descontoPct` nas etapas.
 - **Por quê:** facilitar a oferta de renovação sem criar um plano separado.

@@ -10,6 +10,7 @@ import { AbTesteEtapa } from "@/components/ab-teste-etapa";
 import { BotoesEditor } from "@/components/botoes-editor";
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { Badge, Button, Card, EmptyState, Input, Label, Select, Skeleton } from "@/components/ui";
+import { EscolherDesconto } from "@/components/escolher-desconto";
 import { TelegramPreview } from "@/components/telegram-preview";
 import { toast } from "@/components/feedback";
 import { BarChart3, CalendarX, Check, CircleCheck, Clock, Film, Hourglass, Image as ImageIcon, Layers, MessageCircle, MessageSquareText, Mic, Lock, MousePointerClick, Play, Plus, Rocket, ShoppingBag, ShoppingCart, Sparkles, Timer, Trash2, Undo2, Users, X, type LucideIcon } from "lucide-react";
@@ -19,7 +20,7 @@ import { FileDrop } from "@/components/file-drop";
 import { limitarApagar, MidiaPicker, ProtecaoMidia, Switch } from "@/components/midia-picker";
 import { ActionMenu } from "@/components/overlays";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
-import { comDesconto, descontoDaEtapa, gatilhoComDesconto, limitarDesconto, MAX_DESCONTO, problemaDoBotao, rotuloBotao, textoPlanosPadrao, type Botao } from "@/lib/botoes";
+import { comDesconto, descontoDaEtapa, gatilhoComDesconto, problemaDoBotao, rotuloBotao, textoPlanosPadrao, type Botao } from "@/lib/botoes";
 
 const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 type Gatilho = (typeof GATILHOS)[number];
@@ -770,36 +771,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                   {gatilhoComDesconto(draft.gatilho) ? (
                     <section>
                       <Label>Desconto para renovar</Label>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {[0, 10, 20, 30, 50].map((v) => (
-                          <button
-                            key={v}
-                            type="button"
-                            aria-pressed={desconto === v}
-                            onClick={() => setDraft({ ...draft, descontoPct: v })}
-                            className={`inline-flex h-7 items-center rounded-full border px-2.5 text-xs transition-colors ${
-                              desconto === v
-                                ? "border-accent/40 bg-accent/10 text-accent"
-                                : "border-line-strong text-fg-2 hover:border-white/20 hover:text-fg"
-                            }`}
-                          >
-                            {v ? `${v}%` : "Sem desconto"}
-                          </button>
-                        ))}
-                        <div className="ml-1 flex items-center gap-1.5 text-xs text-fg-3">
-                          <Input
-                            type="number"
-                            min={0}
-                            max={MAX_DESCONTO}
-                            aria-label="Desconto em porcentagem"
-                            className="w-20"
-                            value={desconto || ""}
-                            placeholder="outro"
-                            onChange={(e) => setDraft({ ...draft, descontoPct: limitarDesconto(e.target.value) })}
-                          />
-                          %
-                        </div>
-                      </div>
+                      <EscolherDesconto valor={desconto} onChange={(descontoPct) => setDraft({ ...draft, descontoPct })} />
                       {desconto && !oferecePlanos ? (
                         <p className="mt-1.5 text-2xs text-amber-300">Marque um plano abaixo ou use um botão de plano: sem isso, o desconto não aparece.</p>
                       ) : (

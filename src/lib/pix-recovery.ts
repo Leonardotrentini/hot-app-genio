@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { InlineKeyboard } from "grammy";
+import { textoPlanosPadrao } from "./botoes";
 import { prisma } from "./prisma";
 
 export const RECOVERY_TRIGGER = "pix_unpaid";
@@ -242,7 +243,7 @@ export async function sendRecoveryStep(input: {
     const plain = text.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
     await sendPlans(botId, chatId, {
       discountPct: step.discountPct || 0,
-      prefix: textGoesInPlans && plain ? plain : "Escolha um plano:",
+      prefix: textGoesInPlans && plain ? plain : textoPlanosPadrao(step.discountPct || 0),
     });
   }
   return true;
