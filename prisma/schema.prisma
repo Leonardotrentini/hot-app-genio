@@ -194,6 +194,8 @@ model FlowStep {
   bot            Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
   gatilho        String   // start | apos_start | sem_compra | apos_compra | vencendo | vencido
   atrasoMinutos  Int      @default(0)
+  /// 0–59, somado ao atrasoMinutos
+  atrasoSegundos Int      @default(0)
   texto          String   @default("")
   midiaId        String?
   botoesJson     String   @default("[]")

@@ -25,6 +25,7 @@ type Etapa = {
   bot: string;
   gatilho: string;
   atrasoMinutos: number;
+  atrasoSegundos?: number;
   texto: string;
   temMidia: boolean;
   temPlanos: boolean;
@@ -64,7 +65,8 @@ const GATILHO_LABEL: Record<string, string> = {
   vencido: "Acesso vencido",
   x1: "No x1",
 };
-function atrasoTxt(min: number) {
+function atrasoTxt({ atrasoMinutos: min, atrasoSegundos: seg }: { atrasoMinutos: number; atrasoSegundos?: number }) {
+  if (seg) return min ? `${min} min ${seg} s` : `${seg} s`;
   if (min === 0) return "na hora";
   if (min % 1440 === 0) return `${min / 1440} d`;
   if (min % 60 === 0) return `${min / 60} h`;
@@ -82,7 +84,7 @@ function sacadas(d: Insights): string[] {
   const topPix = [...comEnvio].sort((a, b) => b.pix + b.vendas * 3 - (a.pix + a.vendas * 3))[0];
   if (topPix && (topPix.pix || topPix.vendas))
     out.push(
-      `A etapa que mais converte é "${topPix.texto.slice(0, 60) || "(sem texto)"}" (${GATILHO_LABEL[topPix.gatilho]}, ${atrasoTxt(topPix.atrasoMinutos)}, ${topPix.bot}): ${topPix.pix} PIX e ${topPix.vendas} venda(s) de ${topPix.leads} leads.`,
+      `A etapa que mais converte é "${topPix.texto.slice(0, 60) || "(sem texto)"}" (${GATILHO_LABEL[topPix.gatilho]}, ${atrasoTxt(topPix)}, ${topPix.bot}): ${topPix.pix} PIX e ${topPix.vendas} venda(s) de ${topPix.leads} leads.`,
     );
 
   // maior queda entre etapas seguidas do mesmo bot/gatilho
@@ -96,12 +98,12 @@ function sacadas(d: Insights): string[] {
   }
   if (pior && pior.queda >= 0.15)
     out.push(
-      `Maior perda de leads: de ${pior.de.leads} para ${pior.para.leads} (−${Math.round(pior.queda * 100)}%) entre as etapas de ${atrasoTxt(pior.de.atrasoMinutos)} e ${atrasoTxt(pior.para.atrasoMinutos)} (${GATILHO_LABEL[pior.de.gatilho]}, ${pior.de.bot}). Parte é quem comprou ou bloqueou; o resto saiu da cadência — reveja a etapa de ${atrasoTxt(pior.de.atrasoMinutos)}.`,
+      `Maior perda de leads: de ${pior.de.leads} para ${pior.para.leads} (−${Math.round(pior.queda * 100)}%) entre as etapas de ${atrasoTxt(pior.de)} e ${atrasoTxt(pior.para)} (${GATILHO_LABEL[pior.de.gatilho]}, ${pior.de.bot}). Parte é quem comprou ou bloqueou; o resto saiu da cadência — reveja a etapa de ${atrasoTxt(pior.de)}.`,
     );
 
   const bloq = [...comEnvio].filter((e) => e.leads >= 10).sort((a, b) => (b.taxaBloqueio || 0) - (a.taxaBloqueio || 0))[0];
   if (bloq && (bloq.taxaBloqueio || 0) >= 5)
-    out.push(`A etapa de ${atrasoTxt(bloq.atrasoMinutos)} (${GATILHO_LABEL[bloq.gatilho]}, ${bloq.bot}) fez ${pctTxt(bloq.taxaBloqueio)} dos leads bloquearem o bot. Mensagem insistente demais?`);
+    out.push(`A etapa de ${atrasoTxt(bloq)} (${GATILHO_LABEL[bloq.gatilho]}, ${bloq.bot}) fez ${pctTxt(bloq.taxaBloqueio)} dos leads bloquearem o bot. Mensagem insistente demais?`);
 
   if (r.pixGerados >= 5 && (r.taxaPagamentoPix || 0) < 40)
     out.push(
@@ -120,7 +122,7 @@ function sacadas(d: Insights): string[] {
 
   const parados = d.etapas.filter((e) => e.aguardando > 0).sort((a, b) => b.aguardando - a.aguardando)[0];
   if (parados)
-    out.push(`${d.leadsNaCadencia} leads estão no meio da cadência agora; o maior grupo (${parados.aguardando}) espera a etapa de ${atrasoTxt(parados.atrasoMinutos)} (${GATILHO_LABEL[parados.gatilho]}, ${parados.bot}).`);
+    out.push(`${d.leadsNaCadencia} leads estão no meio da cadência agora; o maior grupo (${parados.aguardando}) espera a etapa de ${atrasoTxt(parados)} (${GATILHO_LABEL[parados.gatilho]}, ${parados.bot}).`);
 
   if (d.semEtapa.pix + d.semEtapa.vendas > 0)
     out.push(
@@ -366,7 +368,7 @@ function InsightsFluxo() {
                         const destaque = topVenda > 0 && e.pix + e.vendas * 3 === topVenda;
                         return (
                           <tr key={e.stepId} className={`${e.ativa ? "" : "opacity-50"} ${destaque ? "bg-accent/5" : ""}`}>
-                            <td className="whitespace-nowrap px-4 py-2 text-fg-2">{atrasoTxt(e.atrasoMinutos)}</td>
+                            <td className="whitespace-nowrap px-4 py-2 text-fg-2">{atrasoTxt(e)}</td>
                             <td className="max-w-[340px] px-2 py-2">
                               <div className="truncate text-fg" title={e.texto}>
                                 {destaque ? "★ " : ""}

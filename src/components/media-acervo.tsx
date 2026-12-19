@@ -10,7 +10,7 @@ import { VAULT_LABEL, vaultBadgeClass, type VaultStatus } from "@/components/vau
 import { confirmar } from "@/components/feedback";
 
 type Uso = {
-  fluxo: { stepId: string; gatilho: string; atrasoMinutos: number; ativa: boolean }[];
+  fluxo: { stepId: string; gatilho: string; atrasoMinutos: number; atrasoSegundos?: number; ativa: boolean }[];
   start: boolean;
   postsEnviados: number;
   postsAgendados: number;
@@ -72,7 +72,7 @@ function UsoChips({ u }: { u: Uso }) {
     chips.push({
       txt: `fluxo ×${u.fluxo.length}`,
       cls: ativas ? "bg-accent/15 text-accent" : "bg-white/10 text-fg-2",
-      dica: u.fluxo.map((f) => `${GATILHO[f.gatilho] || f.gatilho} · ${f.atrasoMinutos} min${f.ativa ? "" : " (inativa)"}`).join("\n"),
+      dica: u.fluxo.map((f) => `${GATILHO[f.gatilho] || f.gatilho} · ${f.atrasoMinutos} min${f.atrasoSegundos ? ` ${f.atrasoSegundos} s` : ""}${f.ativa ? "" : " (inativa)"}`).join("\n"),
     });
   }
   if (u.postsEnviados) {

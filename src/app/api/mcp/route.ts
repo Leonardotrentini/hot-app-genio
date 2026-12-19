@@ -15,7 +15,7 @@ export const maxDuration = 60;
 
 const server = createMcpServer({
   name: "hot-ops",
-  version: "1.13.0",
+  version: "1.14.0",
   instructions:
     "HOT Ops: painel de bots do Telegram que vendem acesso a canais via PIX. " +
     "Use listar_* para descobrir ids antes de alterar algo. Preços sempre em centavos (R$ 15,90 = 1590). " +
@@ -26,7 +26,7 @@ const server = createMcpServer({
     "Outra forma de subir mídia: o usuário posta fotos/vídeos à mão no canal-cofre (pelo app do Telegram) com #pasta na legenda; elas entram sozinhas na Biblioteca (source cofre; sem hashtag vão para a pasta cofre). Prefira isso para vídeos: o app do Telegram grava as dimensões certas. " +
     "Mídias só valem no bot que importou. As ferramentas nunca devolvem URLs, file_ids ou conteúdo de mídia, só metadados. " +
     "Fluxos: uma fonte só — as etapas (flow_steps) são as mesmas do editor de Cadência do painel. Gatilhos: start, apos_start, " +
-    "sem_compra, apos_compra, vencendo, vencido; atraso em minutos; mídia = midiaId pronto da Biblioteca do bot; planos = planIds " +
+    "sem_compra, apos_compra, vencendo, vencido; atraso em atrasoMinutos + atrasoSegundos (0–59; com segundos sai no tempo exato); mídia = midiaId pronto da Biblioteca do bot; planos = planIds " +
     "mostrados depois da mensagem. Áudio da etapa: preparar_upload_audio (arquivo do computador, PUT na URL assinada) ou link " +
     "Drive/Dropbox → anexar_audio_etapa; .ogg sai como mensagem de voz. Para muitas etapas use criar_etapas_fluxo_lote (até 200, tudo ou nada). Etapas criadas pelo MCP " +
     "entram publicadas; com publicar:false ficam em rascunho até publicar_fluxo (o painel também cria rascunhos). Confira com listar_fluxo. " +

@@ -51,6 +51,7 @@ Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP
 
 A exclusão fica gravada em `pending_deletions`. Até 40 s ela é feita logo depois do envio (`after()`). O cron
 `/api/cron/pending-deletions`, que roda a cada minuto, apaga o que tiver sobrado. Ela não respeita o horário de silêncio.
+O mesmo cron manda as etapas do fluxo no horário; as com atraso em segundos (até 90 s) saem por um `after()` logo depois do /start.
 Para testar só o cron, defina `APAGAR_SO_PELO_CRON=1`.
 
 ## x1 automático (venda no privado)

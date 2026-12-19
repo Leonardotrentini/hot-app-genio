@@ -234,7 +234,7 @@ export async function insightsFluxo(input: { botIds: string[]; periodo: Periodo;
   const [steps, etapas, parados] = await Promise.all([
     prisma.flowStep.findMany({
       where: { botId: { in: ids }, ...(input.gatilho ? { gatilho: input.gatilho } : {}) },
-      select: { id: true, botId: true, gatilho: true, atrasoMinutos: true, ordem: true, texto: true, midiaId: true, planIdsJson: true, ativo: true, publicado: true, excluirAoPublicar: true },
+      select: { id: true, botId: true, gatilho: true, atrasoMinutos: true, atrasoSegundos: true, ordem: true, texto: true, midiaId: true, planIdsJson: true, ativo: true, publicado: true, excluirAoPublicar: true },
     }),
     porEtapa(ids, periodo),
     leadsParados(ids),
@@ -249,7 +249,7 @@ export async function insightsFluxo(input: { botIds: string[]; periodo: Periodo;
   const ordemG = Object.fromEntries(GATILHOS.map((g, i) => [g, i]));
   steps.sort(
     (a, b) =>
-      a.botId.localeCompare(b.botId) || (ordemG[a.gatilho] ?? 9) - (ordemG[b.gatilho] ?? 9) || a.atrasoMinutos - b.atrasoMinutos || a.ordem - b.ordem,
+      a.botId.localeCompare(b.botId) || (ordemG[a.gatilho] ?? 9) - (ordemG[b.gatilho] ?? 9) || a.atrasoMinutos - b.atrasoMinutos || a.atrasoSegundos - b.atrasoSegundos || a.ordem - b.ordem,
   );
   const botNome = (id: string) => {
     const b = bots.find((x) => x.id === id);
@@ -264,6 +264,7 @@ export async function insightsFluxo(input: { botIds: string[]; periodo: Periodo;
       bot: botNome(s.botId),
       gatilho: s.gatilho,
       atrasoMinutos: s.atrasoMinutos,
+      atrasoSegundos: s.atrasoSegundos,
       texto: strip(s.texto).slice(0, 140),
       temMidia: Boolean(s.midiaId),
       temPlanos: s.planIdsJson !== "[]",

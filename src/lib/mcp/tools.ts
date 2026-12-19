@@ -1390,14 +1390,14 @@ export const tools: McpTool[] = [
     }),
     run: async ({ botId, etapas, publicar }) => {
       const criadas = await createSteps(botId, etapas, { publicar });
-      return { criadas: criadas.length, publicadas: publicar, etapas: criadas.map((e) => ({ id: e.id, gatilho: e.gatilho, atrasoMinutos: e.atrasoMinutos })) };
+      return { criadas: criadas.length, publicadas: publicar, etapas: criadas.map((e) => ({ id: e.id, gatilho: e.gatilho, atrasoMinutos: e.atrasoMinutos, atrasoSegundos: e.atrasoSegundos })) };
     },
   }),
 
   tool({
     name: "atualizar_etapa_fluxo",
     description:
-      "Altera uma etapa do fluxo (gatilho, atraso, texto, mídia, botões, planos, ordem, ativo, spoiler, protegerConteudo, " +
+      "Altera uma etapa do fluxo (gatilho, atraso — só atrasoMinutos zera os segundos —, texto, mídia, botões, planos, ordem, ativo, spoiler, protegerConteudo, " +
       "apagarAposSegundos — null desliga). Vale na hora para os próximos " +
       "agendamentos (inclusive se a etapa for publicada).",
     input: stepPatchSchema.omit({ audioUrl: true }).extend({ stepId: id }),

@@ -29,6 +29,8 @@ export type Gatilho = (typeof GATILHOS)[number];
 export const FLOW_TYPE = "flow_v2";
 /** Distância mínima entre duas etapas para o mesmo lead. */
 export const MIN_GAP_MS = 60_000;
+/** Etapa com atraso em segundos: a pessoa quer ritmo de conversa, então basta esta distância das outras. */
+export const GAP_RAPIDO_MS = 5_000;
 export const MAX_ATRASO_MIN = 60 * 24 * 60; // 60 dias
 /**
  * x1: o bot só pode escrever pela conta conectada em conversas com mensagem recebida nas últimas 24 h
@@ -62,10 +64,13 @@ export const DESC_APAGAR =
 /** Apagar a mídia X segundos depois do envio (null = não apaga). */
 export const apagarSchema = z.number().int().min(APAGAR_MIN_S).max(APAGAR_MAX_S).nullable();
 
+const DESC_SEGUNDOS = "0–59, somados ao atrasoMinutos (ex.: 90 s = 1 min + 30 s)";
+
 /** Validação comum ao MCP (uma etapa ou lote) e ao editor do painel. */
 export const stepInputSchema = z.object({
   gatilho: z.enum(GATILHOS),
   atrasoMinutos: z.number().int().min(0).max(MAX_ATRASO_MIN).default(0),
+  atrasoSegundos: z.number().int().min(0).max(59).default(0).describe(DESC_SEGUNDOS),
   texto: z.string().max(4000).default(""),
   midiaId: z.string().nullable().optional(),
   botoes: z.array(botaoSchema).max(8).default([]),
@@ -82,6 +87,7 @@ export type StepInput = z.input<typeof stepInputSchema>;
 export const stepPatchSchema = z.object({
   gatilho: z.enum(GATILHOS).optional(),
   atrasoMinutos: z.number().int().min(0).max(MAX_ATRASO_MIN).optional(),
+  atrasoSegundos: z.number().int().min(0).max(59).optional().describe(DESC_SEGUNDOS),
   texto: z.string().max(4000).optional(),
   midiaId: z.string().nullable().optional(),
   botoes: z.array(botaoSchema).max(8).optional(),
@@ -100,6 +106,7 @@ type StepRow = {
   botId: string;
   gatilho: string;
   atrasoMinutos: number;
+  atrasoSegundos?: number;
   texto: string;
   midiaId: string | null;
   botoesJson: string;
@@ -151,6 +158,7 @@ export function stepView(s: StepRow) {
     id: s.id,
     gatilho: s.gatilho,
     atrasoMinutos: s.atrasoMinutos,
+    atrasoSegundos: s.atrasoSegundos ?? 0,
     texto: s.texto,
     midiaId: s.midiaId,
     botoes: parseJson<unknown[]>(s.botoesJson, []),
@@ -174,6 +182,7 @@ export function editorView(s: StepRow) {
   const base = {
     gatilho: s.gatilho,
     atrasoMinutos: s.atrasoMinutos,
+    atrasoSegundos: s.atrasoSegundos ?? 0,
     texto: s.texto,
     midiaId: s.midiaId,
     botoes: parseJson<Botao[]>(s.botoesJson, []),
@@ -196,7 +205,12 @@ export function editorView(s: StepRow) {
   };
 }
 
-const byOrder = (a: StepRow, b: StepRow) => a.atrasoMinutos - b.atrasoMinutos || a.ordem - b.ordem;
+/** Atraso total da etapa em ms. */
+const atrasoMs = (s: { atrasoMinutos: number; atrasoSegundos?: number }) => (s.atrasoMinutos * 60 + (s.atrasoSegundos ?? 0)) * 1000;
+/** Atraso com segundos (10 s, 1 min 30 s…): sai no horário exato, sem a regra de 1 por minuto. */
+const ehRapida = (s: { atrasoSegundos?: number }) => Boolean(s.atrasoSegundos);
+
+const byOrder = (a: StepRow, b: StepRow) => atrasoMs(a) - atrasoMs(b) || a.ordem - b.ordem;
 const GATILHO_ORDER: Record<string, number> = Object.fromEntries(GATILHOS.map((g, i) => [g, i]));
 const byGatilho = (a: StepRow, b: StepRow) => GATILHO_ORDER[a.gatilho] - GATILHO_ORDER[b.gatilho] || byOrder(a, b);
 
@@ -237,9 +251,11 @@ export function spaceRunAts(times: number[], taken: number[] = [], gap = MIN_GAP
     const g = gaps?.[i] ?? gap;
     let at = t;
     for (;;) {
-      const clash = used.find((u) => Math.abs(u.t - at) < Math.max(g, u.g));
+      // com etapa rápida no par, vale a distância curta
+      const dist = (o: number) => (Math.min(g, o) <= GAP_RAPIDO_MS ? GAP_RAPIDO_MS : Math.max(g, o));
+      const clash = used.find((u) => Math.abs(u.t - at) < dist(u.g));
       if (clash === undefined) break;
-      at = clash.t + Math.max(g, clash.g);
+      at = clash.t + dist(clash.g);
     }
     used.push({ t: at, g });
     out[i] = at;
@@ -273,13 +289,13 @@ async function schedule(
   alsoTaken: number[] = [],
 ) {
   if (!steps.length) return 0;
-  const raw = steps.map((s) => base.getTime() + sign * s.atrasoMinutos * 60_000);
+  const raw = steps.map((s) => base.getTime() + sign * atrasoMs(s));
   const shifted = shiftQuiet(raw, await quietCfg(botId));
   const spaced = spaceRunAts(
     shifted.map((x) => x.at),
     [...(await takenTimes(botId, telegramUserId)), ...alsoTaken],
     MIN_GAP_MS,
-    shifted.map((x) => (x.quiet ? QUIET_GAP_MS : MIN_GAP_MS)),
+    shifted.map((x, i) => (x.quiet ? QUIET_GAP_MS : ehRapida(steps[i]) ? GAP_RAPIDO_MS : MIN_GAP_MS)),
   );
   await prisma.followUp.createMany({
     data: steps.map((s, i) => ({
@@ -287,9 +303,10 @@ async function schedule(
       telegramUserId,
       type: FLOW_TYPE,
       runAt: new Date(spaced[i]),
-      payloadJson: JSON.stringify({ stepId: s.id, gatilho: s.gatilho, ...extra }),
+      payloadJson: JSON.stringify({ stepId: s.id, gatilho: s.gatilho, ...(ehRapida(s) ? { rapida: true } : {}), ...extra }),
     })),
   });
+  if (steps.some(ehRapida)) (await import("./flow-despacho")).despacharDepois({ botId, telegramUserId });
   return steps.length;
 }
 
@@ -307,7 +324,7 @@ export async function onStartFlow(botId: string, chatId: number, opts: { sendImm
   await cancelPending({ botId, telegramUserId: userId, gatilhos: ["start", "apos_start", "sem_compra"] });
 
   const sendNow = opts.sendImmediate !== false;
-  const first = sendNow ? steps.find((s) => s.gatilho === "start" && s.atrasoMinutos === 0) : undefined;
+  const first = sendNow ? steps.find((s) => s.gatilho === "start" && atrasoMs(s) === 0) : undefined;
   const later = steps.filter((s) => s !== first);
   await schedule(botId, userId, later, new Date(), {}, 1, first ? [Date.now()] : []);
 
@@ -350,7 +367,7 @@ export async function onX1Flow(botId: string, telegramUserId: string, ctx: X1Ctx
   const steps = await activeSteps(botId, ["x1"]);
   if (!steps.length) return { agendadas: 0, enviadaNaHora: false };
   await cancelPending({ botId, telegramUserId, gatilhos: ["x1"] });
-  const first = steps.find((s) => s.atrasoMinutos === 0);
+  const first = steps.find((s) => atrasoMs(s) === 0);
   const later = steps.filter((s) => s !== first);
   await schedule(botId, telegramUserId, later, new Date(), { x1: ctx }, 1, first ? [Date.now()] : []);
   if (!first) return { agendadas: later.length, enviadaNaHora: false };
@@ -394,7 +411,7 @@ export async function onMembershipFlow(m: { id: string; botId: string; telegramU
   const extra = { membershipId: m.id, expiresAt: m.expiresAt.toISOString() };
   const now = Date.now();
   const vencendo = steps.filter(
-    (s) => s.gatilho === "vencendo" && m.expiresAt.getTime() - s.atrasoMinutos * 60_000 > now,
+    (s) => s.gatilho === "vencendo" && m.expiresAt.getTime() - atrasoMs(s) > now,
   );
   const vencido = steps.filter((s) => s.gatilho === "vencido");
   await schedule(m.botId, m.telegramUserId, vencendo, m.expiresAt, extra, -1);
@@ -652,7 +669,7 @@ export async function sendStep(
  *  rescheduled = horário de silêncio, o próprio job já foi reagendado).
  */
 export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date }) {
-  const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean; x1?: X1Ctx }>(
+  const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean; rapida?: boolean; x1?: X1Ctx }>(
     job.payloadJson,
     {},
   );
@@ -721,15 +738,17 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
     }
   }
 
-  // nunca duas etapas no mesmo minuto para o mesmo lead
-  const recent = await prisma.followUp.count({
+  // nunca duas etapas no mesmo minuto para o mesmo lead (as rápidas já foram espaçadas no agendamento)
+  const recent = payload.rapida ? 0 : await prisma.followUp.count({
     where: {
       botId: job.botId,
       telegramUserId: job.telegramUserId,
       type: FLOW_TYPE,
       status: "sent",
       id: { not: job.id },
-      updatedAt: { gt: new Date(Date.now() - MIN_GAP_MS) },
+      // folga: a anterior pode ter levado alguns segundos para sair
+      updatedAt: { gt: new Date(Date.now() - MIN_GAP_MS + 15_000) },
+      NOT: { payloadJson: { contains: '"rapida":true' } },
     },
   });
   if (recent) return "deferred" as const;
@@ -801,6 +820,7 @@ function toData(s: z.infer<typeof stepInputSchema>) {
   return {
     gatilho: s.gatilho,
     atrasoMinutos: s.atrasoMinutos,
+    atrasoSegundos: s.atrasoSegundos ?? 0,
     texto: s.texto,
     midiaId: s.midiaId ?? null,
     botoesJson: JSON.stringify(s.botoes),
@@ -841,7 +861,7 @@ export async function createSteps(botId: string, input: StepInput[], opts: { pub
 export async function updateStep(stepId: string, patch: StepPatch) {
   const cur = await prisma.flowStep.findUnique({ where: { id: stepId } });
   if (!cur) throw new Error("Etapa não encontrada");
-  const p = stepPatchSchema.parse(patch);
+  const p = lerPatch(patch);
   await validateRefs(cur.botId, [
     {
       midiaId: p.midiaId ?? cur.midiaId,
@@ -854,10 +874,17 @@ export async function updateStep(stepId: string, patch: StepPatch) {
   return stepView(step);
 }
 
+/** Quem manda só atrasoMinutos quer o atraso inteiro: zera os segundos antigos. */
+function lerPatch(patch: StepPatch): StepPatch {
+  const p = stepPatchSchema.parse(patch);
+  return p.atrasoMinutos !== undefined && p.atrasoSegundos === undefined ? { ...p, atrasoSegundos: 0 } : p;
+}
+
 function patchToData(p: StepPatch) {
   return {
     ...(p.gatilho !== undefined ? { gatilho: p.gatilho } : {}),
     ...(p.atrasoMinutos !== undefined ? { atrasoMinutos: p.atrasoMinutos } : {}),
+    ...(p.atrasoSegundos !== undefined ? { atrasoSegundos: p.atrasoSegundos } : {}),
     ...(p.texto !== undefined ? { texto: p.texto } : {}),
     ...(p.midiaId !== undefined ? { midiaId: p.midiaId } : {}),
     ...(p.botoes !== undefined ? { botoesJson: JSON.stringify(p.botoes) } : {}),
@@ -875,7 +902,7 @@ function patchToData(p: StepPatch) {
 export async function saveDraftEdit(botId: string, stepId: string, patch: StepPatch) {
   const cur = await prisma.flowStep.findFirst({ where: { id: stepId, botId } });
   if (!cur) throw new Error("Etapa não encontrada");
-  const p = stepPatchSchema.parse(patch);
+  const p = lerPatch(patch);
   const merged = { ...editorView(cur), ...p };
   await validateRefs(botId, [
     {
@@ -996,6 +1023,7 @@ export async function testFlow(input: { botId: string; telegramUserId: string; g
   const preview = steps.map((s) => ({
     gatilho: s.gatilho,
     atrasoMinutos: s.atrasoMinutos,
+    atrasoSegundos: s.atrasoSegundos ?? 0,
     texto: s.texto.slice(0, 200),
     temMidia: Boolean(s.midiaId),
   }));

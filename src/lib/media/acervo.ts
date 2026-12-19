@@ -12,7 +12,7 @@ const DIA = 86400_000;
 
 export type UsoMidia = {
   /** etapas de fluxo (publicadas ou rascunho) que usam a mídia */
-  fluxo: { stepId: string; gatilho: string; atrasoMinutos: number; ativa: boolean }[];
+  fluxo: { stepId: string; gatilho: string; atrasoMinutos: number; atrasoSegundos?: number; ativa: boolean }[];
   start: boolean;
   postsEnviados: number;
   postsAgendados: number;
@@ -41,7 +41,7 @@ export async function usoPorMidia(botIds: string[]) {
     prisma.bot.findMany({ where: { id: { in: botIds } }, select: { startMediaId: true } }),
     prisma.flowStep.findMany({
       where: { botId: { in: botIds }, midiaId: { not: null } },
-      select: { id: true, midiaId: true, gatilho: true, atrasoMinutos: true, ativo: true, publicado: true, excluirAoPublicar: true },
+      select: { id: true, midiaId: true, gatilho: true, atrasoMinutos: true, atrasoSegundos: true, ativo: true, publicado: true, excluirAoPublicar: true },
     }),
     prisma.channelPost.findMany({
       where: { botId: { in: botIds }, status: { in: ["sent", "scheduled", "draft"] }, NOT: { mediaIdsJson: "[]" } },
@@ -54,6 +54,7 @@ export async function usoPorMidia(botIds: string[]) {
       stepId: s.id,
       gatilho: s.gatilho,
       atrasoMinutos: s.atrasoMinutos,
+      atrasoSegundos: s.atrasoSegundos,
       ativa: s.ativo && s.publicado && !s.excluirAoPublicar,
     });
   }

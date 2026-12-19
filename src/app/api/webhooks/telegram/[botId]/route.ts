@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { handleBotUpdate } from "@/lib/funnel";
 
+/** Folga para o after() que manda as etapas com atraso em segundos e apaga mídias. */
+export const maxDuration = 150;
+
 type Ctx = { params: Promise<{ botId: string }> };
 
 export async function POST(req: Request, ctx: Ctx) {

@@ -45,6 +45,7 @@ type Step = {
   id: string;
   gatilho: Gatilho;
   atrasoMinutos: number;
+  atrasoSegundos?: number;
   texto: string;
   midiaId: string | null;
   botoes: Botao[];
@@ -77,33 +78,39 @@ type Data = {
 };
 
 const UNITS = [
-  { v: "min", label: "minutos", f: 1 },
-  { v: "h", label: "horas", f: 60 },
-  { v: "d", label: "dias", f: 1440 },
+  { v: "s", label: "segundos", f: 1 },
+  { v: "min", label: "minutos", f: 60 },
+  { v: "h", label: "horas", f: 3600 },
+  { v: "d", label: "dias", f: 86400 },
 ] as const;
 type Unit = (typeof UNITS)[number]["v"];
 
-function splitDelay(min: number): { amount: number; unit: Unit } {
-  if (min > 0 && min % 1440 === 0) return { amount: min / 1440, unit: "d" };
-  if (min > 0 && min % 60 === 0) return { amount: min / 60, unit: "h" };
-  return { amount: min, unit: "min" };
+type Atraso = { atrasoMinutos: number; atrasoSegundos?: number };
+const emSegundos = (a: Atraso) => a.atrasoMinutos * 60 + (a.atrasoSegundos ?? 0);
+const deSegundos = (seg: number) => ({ atrasoMinutos: Math.floor(seg / 60), atrasoSegundos: seg % 60 });
+
+function splitDelay(seg: number): { amount: number; unit: Unit } {
+  if (seg === 0) return { amount: 0, unit: "min" };
+  const u = [...UNITS].reverse().find((x) => seg % x.f === 0)!;
+  return { amount: seg / u.f, unit: u.v };
 }
 
-export function formatDelay(min: number, gatilho: Gatilho) {
-  if (min === 0) return gatilho === "start" || gatilho === "apos_start" ? "na hora" : gatilho === "vencendo" ? "no vencimento" : "na hora";
-  const { amount, unit } = splitDelay(min);
-  const u = unit === "d" ? (amount === 1 ? "dia" : "dias") : unit === "h" ? "h" : "min";
+export function formatDelay(atraso: Atraso, gatilho: Gatilho) {
+  const seg = emSegundos(atraso);
+  if (seg === 0) return gatilho === "start" || gatilho === "apos_start" ? "na hora" : gatilho === "vencendo" ? "no vencimento" : "na hora";
+  const { amount, unit } = splitDelay(seg);
+  const u = unit === "d" ? (amount === 1 ? "dia" : "dias") : unit === "s" ? (amount === 1 ? "segundo" : "segundos") : unit;
   return `${amount} ${u} ${GATILHO_INFO[gatilho].base}`;
 }
 
 /** Etapas que um botão pode abrir (as do x1 saem por outra conversa). */
-export function etapasParaBotao(steps: Pick<Step, "id" | "gatilho" | "atrasoMinutos" | "texto" | "publicado" | "excluirAoPublicar">[]) {
+export function etapasParaBotao(steps: Pick<Step, "id" | "gatilho" | "atrasoMinutos" | "atrasoSegundos" | "texto" | "publicado" | "excluirAoPublicar">[]) {
   return steps
     .filter((s) => s.gatilho !== "x1" && !s.excluirAoPublicar)
     .map((s) => ({
       id: s.id,
       publicado: s.publicado,
-      rotulo: `${GATILHO_INFO[s.gatilho].label} · ${formatDelay(s.atrasoMinutos, s.gatilho)} · ${strip(s.texto).slice(0, 30) || "sem texto"}`,
+      rotulo: `${GATILHO_INFO[s.gatilho].label} · ${formatDelay(s, s.gatilho)} · ${strip(s.texto).slice(0, 30) || "sem texto"}`,
     }));
 }
 
@@ -167,7 +174,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
   function select(step: Step | null) {
     setSelectedId(step?.id ?? null);
     setDraft(step ? { ...step, botoes: [...step.botoes], planos: [...step.planos] } : null);
-    setDelay(splitDelay(step?.atrasoMinutos ?? 0));
+    setDelay(splitDelay(step ? emSegundos(step) : 0));
     setMsg(null);
   }
 
@@ -187,7 +194,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     return g;
   }, [data]);
   const hasImmediateStart = (data?.steps || []).some(
-    (s) => s.gatilho === "start" && s.atrasoMinutos === 0 && s.ativo && s.publicado && !s.excluirAoPublicar,
+    (s) => s.gatilho === "start" && emSegundos(s) === 0 && s.ativo && s.publicado && !s.excluirAoPublicar,
   );
 
   function avisar(ok: boolean, text: string) {
@@ -263,7 +270,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     const factor = UNITS.find((u) => u.v === delay.unit)!.f;
     const body = {
       gatilho: draft.gatilho,
-      atrasoMinutos: Math.max(0, Math.round(delay.amount * factor)),
+      ...deSegundos(Math.max(0, Math.round(delay.amount * factor))),
       texto: draft.texto,
       midiaId: draft.midiaId,
       botoes: draft.botoes,
@@ -348,12 +355,12 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
     }
   }
 
-  const delayMin = Math.round(delay.amount * UNITS.find((u) => u.v === delay.unit)!.f);
+  const atraso = deSegundos(Math.round(delay.amount * UNITS.find((u) => u.v === delay.unit)!.f));
   const original = draft ? data?.steps.find((s) => s.id === draft.id) : undefined;
   const sujo =
     !!draft &&
     !!original &&
-    (JSON.stringify({ ...draft, atrasoMinutos: delayMin }) !== JSON.stringify({ ...original, atrasoMinutos: original.atrasoMinutos }));
+    (JSON.stringify({ ...draft, ...atraso }) !== JSON.stringify({ ...original, ...deSegundos(emSegundos(original)) }));
 
   /** Confirma antes de perder edição não salva (da etapa ou da mensagem do /start). */
   async function podeSair() {
@@ -535,7 +542,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className={`text-2xs font-medium tabular-nums ${ativo ? "text-accent" : "text-fg-3"}`}>
-                          {formatDelay(s.atrasoMinutos, s.gatilho)}
+                          {formatDelay(s, s.gatilho)}
                         </span>
                         <span className="flex gap-1">
                           {!s.publicado ? <Badge tone="warning">rascunho</Badge> : s.alterado ? <Badge tone="warning">alterada</Badge> : null}
@@ -643,7 +650,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
               <Card flush>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
                   <div className="flex items-center gap-2.5">
-                    <h3 className="text-sm font-medium text-fg">{formatDelay(delayMin, draft.gatilho)}</h3>
+                    <h3 className="text-sm font-medium text-fg">{formatDelay(atraso, draft.gatilho)}</h3>
                     {draft.publicado ? (
                       draft.alterado ? <Badge tone="warning">alteração pendente</Badge> : <Badge tone="success">publicada</Badge>
                     ) : (
@@ -690,7 +697,10 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                       </div>
                     </div>
                     <p className="mt-2 text-xs text-fg-3">
-                      {GATILHO_INFO[draft.gatilho].ajuda} O bot manda no máximo 1 etapa por minuto para cada pessoa.
+                      {GATILHO_INFO[draft.gatilho].ajuda}{" "}
+                      {atraso.atrasoSegundos
+                        ? "Com segundos, a mensagem pode sair perto das outras (pelo menos 5 s entre elas). No horário de silêncio do bot, ela espera o fim dele."
+                        : "O bot manda no máximo 1 etapa por minuto para cada pessoa."}
                     </p>
                   </section>
 
