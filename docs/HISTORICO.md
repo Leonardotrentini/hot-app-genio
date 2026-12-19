@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: foto do bot aparece no painel
+- **O que mudou:** a lista de bots e a página do bot mostram a foto de perfil que está no Telegram, e ela se atualiza logo depois de "Trocar foto". Sem foto, ou se o Telegram falhar, continua a inicial do nome. Arquivos: `GET /api/bots/[id]/photo` (novo, repassa a imagem sem expor o token), `getBotProfilePhoto` em `src/lib/telegram.ts`, `src/components/bot-avatar.tsx` e as duas telas de bots.
+- **Por quê:** a foto era enviada ao Telegram, mas o painel sempre desenhava só a inicial, parecendo que a troca não tinha funcionado.
+- **Testes:** `npm test` (244 testes, 4 novos em `tests/foto-bot.test.ts`), `npx tsc --noEmit` e lint dos arquivos alterados sem erros. Não testado no navegador nem com o Telegram de verdade.
+- **Pendente:** conferir no painel com um bot real. Sem migração nem variável nova.
+
 ## 2026-12-18: vídeo sem esticar e mídia postada direto no cofre
 - **O que mudou:** (1) o upload de vídeo para o cofre (`uploadToVault`, usado na importação e no worker) agora manda `width`, `height` e `duration` no `sendVideo`, lidos do próprio MP4 sem ffmpeg (`src/lib/media/mp4-info.ts`, considera a rotação de vídeo de celular). (2) Foto/vídeo postado à mão no canal-cofre entra sozinho na Biblioteca do bot como mídia pronta (`source = "cofre"`, `sourceRef = chatId:messageId`). A 1ª hashtag da legenda vira a pasta (`#vip`); sem hashtag, pasta `cofre`. Ignora o que já está na Biblioteca (mesmo file_id). Arquivos: `src/lib/media/cofre-captura.ts`, `src/lib/funnel.ts` (channel_post do cofre), `README.md`, instruções do MCP (versão 1.10.0).
 - **Por quê:** os vídeos da Tamires saíam "esticados" no Telegram. A Bot API não lê as dimensões do arquivo; sem width/height o Telegram usa uma proporção padrão e o file_id guardado herda o erro. Reencodar o arquivo (faststart) não resolveu; o mesmo vídeo enviado pelo app do Telegram fica certo. Postar no cofre também evita o limite de download do Drive.

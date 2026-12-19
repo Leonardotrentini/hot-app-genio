@@ -11,7 +11,7 @@ import { usePhotoPicker } from "@/components/photo-button";
 import { VAULT_LABEL, type VaultStatus } from "@/components/vault-section";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { ActionMenu, Sheet } from "@/components/overlays";
-import { BotAvatar } from "@/components/bot-avatar";
+import { BotAvatar, fotoDoBotMudou } from "@/components/bot-avatar";
 
 type Bot = {
   id: string;
@@ -193,7 +193,11 @@ function BotCard({
   const foto = usePhotoPicker({
     endpoint: `/api/bots/${bot.id}/photo`,
     confirmText: `Vai para o perfil do ${nome} no Telegram.`,
-    onDone: (m, ok) => (ok ? toast.success(`${nome}: ${m}`) : toast.error(m)),
+    onDone: (m, ok) => {
+      if (!ok) return void toast.error(m);
+      toast.success(`${nome}: ${m}`);
+      fotoDoBotMudou(bot.id);
+    },
   });
 
   return (
@@ -203,7 +207,7 @@ function BotCard({
       <Link href={`/bots/${bot.id}`} className="absolute inset-0 rounded-[var(--radius-card)]" aria-label={`Abrir ${bot.name}`} />
 
       <div className="pointer-events-none relative flex items-start gap-3 p-5 pb-4">
-        <BotAvatar name={bot.name} size={40} cor={bot.modelo?.cor} />
+        <BotAvatar botId={bot.id} name={bot.name} size={40} cor={bot.modelo?.cor} />
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium text-fg transition-colors group-hover:text-white">{bot.name}</div>
           <div className="truncate text-xs text-fg-3">{nome}</div>

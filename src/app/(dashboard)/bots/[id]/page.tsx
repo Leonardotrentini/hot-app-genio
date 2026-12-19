@@ -12,7 +12,7 @@ import { VaultSection, VAULT_LABEL, type VaultStatus } from "@/components/vault-
 import { usePhotoPicker } from "@/components/photo-button";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { TelegramPreview } from "@/components/telegram-preview";
-import { BotAvatar } from "@/components/bot-avatar";
+import { BotAvatar, fotoDoBotMudou } from "@/components/bot-avatar";
 
 type BotDetail = {
   id: string;
@@ -93,7 +93,7 @@ function BotPage() {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         {bot ? (
           <div className="flex min-w-0 items-center gap-3.5">
-            <BotAvatar name={bot.name} size={48} />
+            <BotAvatar botId={bot.id} name={bot.name} size={48} />
             <div className="min-w-0">
               <h1 className="truncate text-2xl font-semibold tracking-[-0.02em] text-fg">{bot.name}</h1>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-3">
@@ -181,7 +181,11 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
   const foto = usePhotoPicker({
     endpoint: `/api/bots/${bot.id}/photo`,
     confirmText: `Vai para o perfil do ${nome} no Telegram.`,
-    onDone: (m, ok) => (ok ? toast.success(m) : toast.error(m)),
+    onDone: (m, ok) => {
+      if (!ok) return void toast.error(m);
+      toast.success(m);
+      fotoDoBotMudou(bot.id);
+    },
   });
 
   async function patch(body: Record<string, unknown>, ok: string) {

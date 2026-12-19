@@ -74,6 +74,27 @@ export async function setBotProfilePhoto(tokenEnc: string, jpeg: Uint8Array) {
   await bot.api.setMyProfilePhoto({ type: "static", photo: new InputFile(jpeg, "photo.jpg") });
 }
 
+/** Foto de perfil atual do bot, ou null se ele não tem. `id` muda quando a foto muda. */
+export async function getBotProfilePhoto(tokenEnc: string) {
+  const { api } = createTelegramClient(tokenEnc);
+  const me = await api.getMe();
+  const { photos } = await api.getUserProfilePhotos(me.id, { limit: 1 });
+  // tamanhos do menor para o maior: o primeiro com 320px já basta para o avatar
+  const tamanhos = photos[0];
+  if (!tamanhos?.length) return null;
+  const foto = tamanhos.find((t) => t.width >= 320) ?? tamanhos[tamanhos.length - 1];
+  return {
+    id: foto.file_unique_id,
+    baixar: async () => {
+      const { file_path } = await api.getFile(foto.file_id);
+      if (!file_path) throw new Error("Telegram não devolveu o arquivo");
+      const r = await fetch(`https://api.telegram.org/file/bot${decrypt(tokenEnc)}/${file_path}`);
+      if (!r.ok) throw new Error(`Telegram respondeu ${r.status} ao baixar a foto`);
+      return r.arrayBuffer();
+    },
+  };
+}
+
 /** Troca o nome de exibição do bot no Telegram (o que aparece no topo da conversa). */
 export async function setBotDisplayName(tokenEnc: string, name: string) {
   const bot = createTelegramClient(tokenEnc);
