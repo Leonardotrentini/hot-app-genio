@@ -2,7 +2,8 @@
 
 /** Prévia de uma mensagem do bot como ela aparece no Telegram (tema escuro do app). */
 import { Fragment, useState, type ReactNode } from "react";
-import { Film, ImageIcon, Lock, Mic, ShoppingBag, Sparkles, Timer } from "lucide-react";
+import { Film, ImageIcon, Lock, Mic, Sparkles, Timer } from "lucide-react";
+import { TEXTO_PLANOS_PADRAO } from "@/lib/botoes";
 import { VideoPrevia } from "@/components/video-previa";
 
 const TAGS_OK = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre", "a", "tg-spoiler", "blockquote"]);
@@ -99,6 +100,7 @@ function TextoEscondido({ children }: { children: ReactNode }) {
 
 function MidiaDoChat({ midia, spoiler }: { midia: { id?: string; tipo: string; nome: string }; spoiler?: boolean }) {
   const [revelada, setRevelada] = useState(false);
+  const [fotoPronta, setFotoPronta] = useState(false);
   const coberta = spoiler && !revelada && midia.tipo !== "document";
   return (
     <div className="relative overflow-hidden">
@@ -106,18 +108,18 @@ function MidiaDoChat({ midia, spoiler }: { midia: { id?: string; tipo: string; n
         {midia.id && midia.tipo === "video" ? (
           <VideoPrevia key={midia.id} id={midia.id} nome={midia.nome} />
         ) : (
-          <div className="relative flex min-h-40 w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f]">
-            {midia.tipo === "video" ? <Film className="h-7 w-7" strokeWidth={1.5} /> : <ImageIcon className="h-7 w-7" strokeWidth={1.5} />}
-            <span className="max-w-[90%] truncate text-2xs">{midia.nome}</span>
+          <div className={`relative flex w-full flex-col items-center justify-center gap-1.5 bg-[#0f1923] text-[#6d7f8f] ${fotoPronta ? "" : "min-h-40"}`}>
+            {fotoPronta ? null : midia.tipo === "video" ? <Film className="h-7 w-7" strokeWidth={1.5} /> : <ImageIcon className="h-7 w-7" strokeWidth={1.5} />}
+            {fotoPronta ? null : <span className="max-w-[90%] truncate text-2xs">{midia.nome}</span>}
             {midia.id && midia.tipo === "photo" ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 key={midia.id}
                 src={`/api/media/${midia.id}/preview`}
                 alt=""
-                onLoad={(e) => e.currentTarget.classList.remove("absolute", "opacity-0")}
+                onLoad={() => setFotoPronta(true)}
                 onError={(e) => (e.currentTarget.style.display = "none")}
-                className="absolute inset-0 order-first block max-h-[480px] w-full object-contain opacity-0"
+                className={`block max-h-[480px] w-full object-contain ${fotoPronta ? "" : "absolute inset-0 opacity-0"}`}
               />
             ) : null}
           </div>
@@ -145,6 +147,7 @@ export function TelegramPreview({
   audio,
   botoes = [],
   planos = [],
+  textoPlanos,
   hora = "12:00",
   vazio = "Escreva a mensagem para ver a prévia.",
   spoiler,
@@ -161,6 +164,8 @@ export function TelegramPreview({
   botoes?: PreviewButton[];
   /** planos mostrados depois da mensagem (botões de compra) */
   planos?: { nome: string; preco: string }[];
+  /** texto acima desses planos (em branco = o padrão) */
+  textoPlanos?: string;
   hora?: string;
   vazio?: string;
   /** mídia coberta até tocar */
@@ -174,7 +179,8 @@ export function TelegramPreview({
   /** foto do bot (sem ela, a inicial do nome) */
   avatar?: ReactNode;
 }) {
-  const textoFinal = texto.replace(/\{nome\}/g, "amor").replace(/\{plano\}/g, "VIP").replace(/\{valor\}/g, "R$ 19,90");
+  const comVars = (t: string) => t.replace(/\{nome\}/g, "amor").replace(/\{plano\}/g, "VIP").replace(/\{valor\}/g, "R$ 19,90");
+  const textoFinal = comVars(texto);
   const iniciais = botName.replace(/[^\p{L}\p{N} ]/gu, "").trim().slice(0, 1).toUpperCase() || "B";
   const temConteudo = textoFinal.trim() || midia || audio || botoes.length || planos.length;
 
@@ -253,14 +259,15 @@ export function TelegramPreview({
         ) : null}
 
         {planos.length ? (
-          <div className="max-w-[88%] pt-1">
-            <div className="rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2 text-[13.5px] text-[#e9edf0]">Escolha um plano 👇</div>
+          <div className="w-[min(88%,340px)] pt-1">
+            <div className="rounded-2xl rounded-bl-md bg-[#182533] px-3 py-2 text-[13.5px] leading-[1.4] break-words whitespace-pre-wrap text-[#e9edf0]">
+              {renderHtml(comVars(textoPlanos?.trim() || TEXTO_PLANOS_PADRAO))}
+            </div>
             <div className="mt-1 grid gap-1">
               {planos.map((p, i) => (
                 <div key={i} className="flex items-center justify-center gap-1.5 rounded-lg bg-[#182533]/80 px-3 py-2 text-[13px] font-medium text-white">
-                  <ShoppingBag className="h-3.5 w-3.5 text-[#6d7f8f]" />
-                  <span className="truncate">{p.nome}</span>
-                  <span className="text-[#6d7f8f]">· {p.preco}</span>
+                  <span className="min-w-0 truncate">{p.nome}</span>
+                  <span className="shrink-0 whitespace-nowrap">— {p.preco}</span>
                 </div>
               ))}
             </div>

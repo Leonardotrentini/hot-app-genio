@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: texto acima dos planos editável em cada etapa
+- **O que mudou:** (1) a etapa do fluxo com "Planos mostrados depois" ganhou o campo "Texto acima dos planos" (coluna `textoPlanos`), com emojis, formatação e variáveis. Em branco, continua "Escolha um plano:". Se a formatação for inválida, o texto sai puro, com os botões. O teste A/B usa o texto da etapa nas duas versões. (2) Prévia: a foto não mostra mais o ícone e o nome do arquivo embaixo, e o botão de plano aparece como no Telegram ("nome — preço", numa linha). (3) MCP 1.15.0: `textoPlanos` nas etapas.
+- **Por quê:** o texto era fixo no código.
+- **Testes:** `npm test` (294 testes, 4 novos em `tests/texto-planos.test.ts`), `npx tsc --noEmit`, lint dos arquivos alterados e `next build` sem erros; tela conferida no navegador com dados de mentira. Não testado com o Telegram de verdade.
+- **Pendente:** nada em produção: `prisma/manual-migrations/2026-12-19_texto_planos/up.sql` já aplicada e conferida em 2026-12-19, antes do deploy. No outro PC, `npx prisma generate`. O botão "Ver todos os planos" (`sendPlans`) ainda usa o texto fixo. Sem variável nova.
+
 ## 2026-12-19: prévia da mídia ao passar o mouse
 - **O que mudou:** (1) nas etapas do fluxo e na versão B do teste A/B, a lista de mídias virou o mesmo seletor do /start (miniaturas, pastas, busca e envio do computador). (2) Parar o mouse sobre uma mídia, na grade ou na já escolhida, abre uma prévia grande: foto ampliada ou vídeo tocando sem som (`src/components/previa-flutuante.tsx`). Vale também no /start e nos bônus. (3) Vídeo acima de 20 MB sem cópia guardada mostra a capa (`GET /api/media/[id]/miniatura`, `capaDoVideo` em `src/lib/media/previas.ts`). Na 1ª vez, o bot reenvia o vídeo ao cofre sem aviso, apaga a mensagem em seguida e guarda a capa no bucket privado `biblioteca-previas`.
 - **Por quê:** escolher pelo nome do arquivo não dava para saber o que era. A lista padrão do navegador não permite prévia.

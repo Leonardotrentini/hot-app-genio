@@ -17,7 +17,8 @@
  */
 import { z } from "zod";
 import { InlineKeyboard, type Api } from "grammy";
-import { rotuloBotao } from "./botoes";
+import { rotuloBotao, TEXTO_PLANOS_PADRAO } from "./botoes";
+import { erroDeHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
 import { registrarEvento } from "./events";
@@ -64,6 +65,7 @@ export const DESC_APAGAR =
 /** Apagar a mídia X segundos depois do envio (null = não apaga). */
 export const apagarSchema = z.number().int().min(APAGAR_MIN_S).max(APAGAR_MAX_S).nullable();
 
+const DESC_TEXTO_PLANOS = `Texto acima dos botões dos planos (HTML, aceita {nome}); vazio = "${TEXTO_PLANOS_PADRAO}"`;
 const DESC_SEGUNDOS = "0–59, somados ao atrasoMinutos (ex.: 90 s = 1 min + 30 s)";
 
 /** Validação comum ao MCP (uma etapa ou lote) e ao editor do painel. */
@@ -75,6 +77,7 @@ export const stepInputSchema = z.object({
   midiaId: z.string().nullable().optional(),
   botoes: z.array(botaoSchema).max(8).default([]),
   planos: z.array(z.string().min(1)).max(20).default([]),
+  textoPlanos: z.string().max(1000).default("").describe(DESC_TEXTO_PLANOS),
   ordem: z.number().int().min(0).default(0),
   ativo: z.boolean().default(true),
   spoiler: z.boolean().default(false).describe(DESC_SPOILER),
@@ -92,6 +95,7 @@ export const stepPatchSchema = z.object({
   midiaId: z.string().nullable().optional(),
   botoes: z.array(botaoSchema).max(8).optional(),
   planos: z.array(z.string().min(1)).max(20).optional(),
+  textoPlanos: z.string().max(1000).optional().describe(DESC_TEXTO_PLANOS),
   audioUrl: z.string().url().nullable().optional(),
   ordem: z.number().int().min(0).optional(),
   ativo: z.boolean().optional(),
@@ -114,6 +118,7 @@ type StepRow = {
   ativo: boolean;
   audioUrl?: string | null;
   planIdsJson?: string;
+  textoPlanos?: string;
   publicado?: boolean;
   rascunhoJson?: string | null;
   excluirAoPublicar?: boolean;
@@ -163,6 +168,7 @@ export function stepView(s: StepRow) {
     midiaId: s.midiaId,
     botoes: parseJson<unknown[]>(s.botoesJson, []),
     planos: parseJson<string[]>(s.planIdsJson, []),
+    textoPlanos: s.textoPlanos ?? "",
     temAudio: Boolean(s.audioUrl),
     spoiler: s.spoiler ?? false,
     protegerConteudo: s.protegerConteudo ?? false,
@@ -187,6 +193,7 @@ export function editorView(s: StepRow) {
     midiaId: s.midiaId,
     botoes: parseJson<Botao[]>(s.botoesJson, []),
     planos: parseJson<string[]>(s.planIdsJson, []),
+    textoPlanos: s.textoPlanos ?? "",
     audioUrl: s.audioUrl ?? null,
     ordem: s.ordem,
     ativo: s.ativo,
@@ -530,7 +537,7 @@ export async function markBlocked(botId: string, telegramUserId: string) {
   });
 }
 
-async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[], x1?: X1Ctx) {
+async function sendProducts(api: Api, botId: string, chatId: number, planIds: string[], texto: string, x1?: X1Ctx) {
   const plans = await prisma.plan.findMany({ where: { id: { in: planIds }, botId, isActive: true } });
   if (!plans.length) return;
   const { formatBRL } = await import("./amplopay");
@@ -542,10 +549,14 @@ async function sendProducts(api: Api, botId: string, chatId: number, planIds: st
     else kb.text(rotulo, `buy:${p.id}:0`).row();
   }
   await throttleSend(chatId);
-  await api.sendMessage(chatId, "Escolha um plano:", {
-    reply_markup: kb,
-    ...(x1 ? { business_connection_id: x1.conexao } : {}),
-  });
+  const opts = { reply_markup: kb, ...(x1 ? { business_connection_id: x1.conexao } : {}) };
+  try {
+    await api.sendMessage(chatId, texto, { ...opts, parse_mode: "HTML" });
+  } catch (e) {
+    // formatação inválida não pode deixar a pessoa sem os botões de compra
+    if (!erroDeHtml(e)) throw e;
+    await api.sendMessage(chatId, texto.replace(/<\/?(b|i|u|s|tg-spoiler)>/g, ""), opts);
+  }
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -612,11 +623,11 @@ export async function sendStep(
   const botoes = z.array(botaoSchema).safeParse(parseJson<unknown[]>(step.botoesJson, []));
   const reply_markup = await montarTeclado(botId, botoes.success ? botoes.data : [], x1);
   try {
-    const comVars = VAR_RE.test(step.texto)
-      ? fillVars(step.texto, await varsFor(botId, String(chatId), ctx))
-      : step.texto;
-    VAR_RE.lastIndex = 0;
-    const texto = x1 ? tagX1Links(comVars, x1.botUsername, x1.payload) : comVars;
+    const montar = async (t: string) => {
+      const comVars = t.search(VAR_RE) >= 0 ? fillVars(t, await varsFor(botId, String(chatId), ctx)) : t;
+      return x1 ? tagX1Links(comVars, x1.botUsername, x1.payload) : comVars;
+    };
+    const texto = await montar(step.texto);
     await throttleSend(chatId);
     if (step.midiaId) {
       const { resolveLibraryMedia } = await import("./media/library");
@@ -649,7 +660,7 @@ export async function sendStep(
       else await api.sendAudio(chatId, step.audioUrl, biz);
     }
     const planIds = parseJson<string[]>(step.planIdsJson, []);
-    if (planIds.length) await sendProducts(api, botId, chatId, planIds, x1);
+    if (planIds.length) await sendProducts(api, botId, chatId, planIds, await montar(step.textoPlanos?.trim() || TEXTO_PLANOS_PADRAO), x1);
     await evento("flow_enviado");
     return true;
   } catch (e) {
@@ -825,6 +836,7 @@ function toData(s: z.infer<typeof stepInputSchema>) {
     midiaId: s.midiaId ?? null,
     botoesJson: JSON.stringify(s.botoes),
     planIdsJson: JSON.stringify(s.planos),
+    textoPlanos: s.textoPlanos,
     ordem: s.ordem,
     ativo: s.ativo,
     spoiler: s.spoiler,
@@ -889,6 +901,7 @@ function patchToData(p: StepPatch) {
     ...(p.midiaId !== undefined ? { midiaId: p.midiaId } : {}),
     ...(p.botoes !== undefined ? { botoesJson: JSON.stringify(p.botoes) } : {}),
     ...(p.planos !== undefined ? { planIdsJson: JSON.stringify(p.planos) } : {}),
+    ...(p.textoPlanos !== undefined ? { textoPlanos: p.textoPlanos } : {}),
     ...(p.audioUrl !== undefined ? { audioUrl: p.audioUrl } : {}),
     ...(p.ordem !== undefined ? { ordem: p.ordem } : {}),
     ...(p.ativo !== undefined ? { ativo: p.ativo } : {}),

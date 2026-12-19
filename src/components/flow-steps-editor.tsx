@@ -19,7 +19,7 @@ import { FileDrop } from "@/components/file-drop";
 import { limitarApagar, MidiaPicker, ProtecaoMidia, Switch } from "@/components/midia-picker";
 import { ActionMenu } from "@/components/overlays";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
-import { problemaDoBotao, rotuloBotao, type Botao } from "@/lib/botoes";
+import { problemaDoBotao, rotuloBotao, TEXTO_PLANOS_PADRAO, type Botao } from "@/lib/botoes";
 
 const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "vencendo", "vencido", "x1"] as const;
 type Gatilho = (typeof GATILHOS)[number];
@@ -50,6 +50,7 @@ type Step = {
   midiaId: string | null;
   botoes: Botao[];
   planos: string[];
+  textoPlanos?: string;
   audioUrl: string | null;
   ordem: number;
   ativo: boolean;
@@ -272,6 +273,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
       midiaId: draft.midiaId,
       botoes: draft.botoes,
       planos: draft.planos,
+      textoPlanos: draft.textoPlanos ?? "",
       audioUrl: draft.audioUrl,
       ordem: draft.ordem,
       ativo: draft.ativo,
@@ -787,6 +789,21 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                         );
                       })}
                     </div>
+                    {draft.planos.length ? (
+                      <div className="mt-3">
+                        <Label>Texto acima dos planos</Label>
+                        <EmojiTextArea
+                          rows={2}
+                          maxLength={1000}
+                          aria-label="Texto acima dos planos"
+                          placeholder={TEXTO_PLANOS_PADRAO}
+                          style={{ fieldSizing: "content", minHeight: 64, maxHeight: 240 }}
+                          value={draft.textoPlanos ?? ""}
+                          onChange={(e) => setDraft({ ...draft, textoPlanos: e.target.value })}
+                        />
+                        <p className="mt-1.5 text-2xs text-fg-4">Em branco, sai “{TEXTO_PLANOS_PADRAO}”. Aceita a mesma formatação e variáveis da mensagem.</p>
+                      </div>
+                    ) : null}
                   </section>
 
                   <section>
@@ -919,6 +936,7 @@ function PreviewBloco({
         protegida={draft.protegerConteudo}
         apagarEm={draft.apagarAposSegundos}
         planos={planos}
+        textoPlanos={draft.textoPlanos}
       />
     </div>
   );

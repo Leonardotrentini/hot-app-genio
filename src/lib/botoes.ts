@@ -7,6 +7,9 @@ export type Botao =
   /** sem stepId = a próxima etapa da sequência daquela pessoa */
   | { tipo: "etapa"; stepId?: string | null; texto?: string };
 
+/** Texto acima dos planos quando a etapa não define o seu. */
+export const TEXTO_PLANOS_PADRAO = "Escolha um plano:";
+
 export const MAX_BOTOES = 8;
 export const MAX_TEXTO_BOTAO = 64;
 

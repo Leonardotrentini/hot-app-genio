@@ -205,6 +205,8 @@ model FlowStep {
   audioUrl       String?
   /// "Produtos": planos mostrados logo depois da mensagem (JSON de planIds)
   planIdsJson    String   @default("[]")
+  /// Texto acima dos botões desses planos (HTML; vazio = "Escolha um plano:")
+  textoPlanos    String   @default("")
   /// Rascunho/publicação: só etapas publicadas são enviadas
   publicado      Boolean  @default(true)
   publicadoEm    DateTime?
