@@ -5,6 +5,7 @@ const subir = vi.fn();
 vi.mock("@/utils/supabase/client", () => ({
   createClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: subir }) } }),
 }));
+const { comprimirSePreciso, LIMITE_DIRETO, planoCompressao } = await import("@/lib/media/comprimir-navegador");
 const { enviarUmaMidia } = await import("@/lib/media/enviar-um");
 
 const file = new File(["x"], "a.mp4", { type: "video/mp4" });
@@ -27,6 +28,23 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const enviar = () => enviarUmaMidia("b1", file, () => {}, 0);
+
+describe("vídeo grande", () => {
+  it("quanto mais longo, menor a qualidade; longo demais é recusado", () => {
+    expect(planoCompressao(60)).toMatchObject({ lado: 1080 });
+    expect(planoCompressao(5 * 60)).toMatchObject({ lado: 720 });
+    expect(planoCompressao(30 * 60)).toBeNull();
+    // vídeo + áudio cabem no limite
+    const p = planoCompressao(300)!;
+    expect(((p.videoBps + 160_000) * 300) / 8).toBeLessThan(LIMITE_DIRETO);
+  });
+  it("pequeno passa sem mexer; sem codificador no navegador, explica a saída", async () => {
+    expect(await comprimirSePreciso(file, () => {})).toBe(file);
+    const grande = Object.defineProperty(new File(["x"], "g.mp4", { type: "video/mp4" }), "size", { value: LIMITE_DIRETO + 1 });
+    await expect(enviarUmaMidia("b1", grande, () => {}, 0)).rejects.toThrow(/canal-cofre/);
+    expect(chamadas).toHaveLength(0);
+  });
+});
 
 describe("envio de um arquivo só", () => {
   it("espera ficar pronto no cofre e devolve a mídia", async () => {

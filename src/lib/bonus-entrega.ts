@@ -1,6 +1,6 @@
 /** Bônus do plano no servidor: validação ao salvar e entrega depois do pagamento. */
 import { z } from "zod";
-import { ENTREGAS_BONUS, lerBonus, MAX_BONUS, problemaDoBonus, type Bonus } from "./bonus";
+import { ENTREGAS_BONUS, lerBonus, MAX_BONUS, MAX_MIDIAS_BONUS, problemaDoBonus, type Bonus } from "./bonus";
 import { liberarCanal } from "./delivery";
 import { enviarEntrega, erroDeHtml, escaparHtml, mensagemComLinks } from "./mensagem-entrega";
 import { prisma } from "./prisma";
@@ -12,7 +12,7 @@ export const bonusSchema = z
       nome: z.string().trim().min(1).max(120),
       entrega: z.enum(ENTREGAS_BONUS),
       mensagem: z.string().max(3000).default(""),
-      midiaId: z.string().min(1).nullable().default(null),
+      midiaIds: z.array(z.string().min(1)).max(MAX_MIDIAS_BONUS).default([]),
       canalId: z.string().min(1).nullable().default(null),
       link: z.string().trim().max(1000).nullable().default(null),
     }),
@@ -23,7 +23,7 @@ export const bonusSchema = z
 export const limparBonus = (lista: Bonus[]): Bonus[] =>
   lista.map((b) => ({
     ...b,
-    midiaId: b.entrega === "privado" ? b.midiaId : null,
+    midiaIds: b.entrega === "privado" ? [...new Set(b.midiaIds)] : [],
     canalId: b.entrega === "canal" ? b.canalId : null,
     link: b.entrega === "link" ? b.link : null,
   }));
@@ -33,11 +33,11 @@ export async function validarBonus(lista: Bonus[], plano: { botId?: string | nul
   for (const b of lista) {
     const problema = problemaDoBonus(b);
     if (problema) throw new Error(problema);
-    if (!b.midiaId && !b.canalId) continue;
+    if (!b.midiaIds.length && !b.canalId) continue;
     if (!plano.botId) throw new Error(`Bônus “${b.nome}”: escolha o bot do plano para usar mídia ou canal.`);
-    if (b.midiaId) {
+    if (b.midiaIds.length) {
       const { resolveLibraryMedia } = await import("./media/library");
-      await resolveLibraryMedia(plano.botId, [b.midiaId]);
+      await resolveLibraryMedia(plano.botId, b.midiaIds);
     }
     if (b.canalId) {
       if (b.canalId === plano.channelId) throw new Error(`Bônus “${b.nome}”: esse canal já é o do plano.`);
@@ -90,17 +90,24 @@ export async function entregarBonus(order: {
           bonus: true,
         });
         await enviarEntrega(api, chatId, mensagemComLinks(texto(), "", [{ titulo: canal.title, url }]));
-      } else if (b.midiaId) {
+      } else if (b.midiaIds.length) {
         const { resolveLibraryMedia } = await import("./media/library");
         const { sendLibraryMedia } = await import("./media/send");
-        const itens = await resolveLibraryMedia(order.botId, [b.midiaId]);
-        try {
-          await sendLibraryMedia(api, chatId, itens, { text: texto() });
-        } catch (e) {
-          if (!erroDeHtml(e)) throw e;
-          await sendLibraryMedia(api, chatId, itens);
-          await enviarEntrega(api, chatId, texto());
+        const itens = await resolveLibraryMedia(order.botId, b.midiaIds);
+        // o Telegram não mistura documento com foto/vídeo no mesmo álbum
+        const grupos = [itens.filter((m) => m.tipo !== "document"), itens.filter((m) => m.tipo === "document")].filter((g) => g.length);
+        // texto com formatação inválida: vai separado, para a mídia sair de qualquer jeito
+        let textoSeparado = false;
+        for (const [i, grupo] of grupos.entries()) {
+          try {
+            await sendLibraryMedia(api, chatId, grupo, i === 0 ? { text: texto() } : {});
+          } catch (e) {
+            if (i > 0 || !erroDeHtml(e)) throw e;
+            await sendLibraryMedia(api, chatId, grupo);
+            textoSeparado = true;
+          }
         }
+        if (textoSeparado) await enviarEntrega(api, chatId, texto());
       } else {
         await enviarEntrega(api, chatId, texto());
       }

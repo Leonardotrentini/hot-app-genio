@@ -67,7 +67,7 @@ import * as mailingsRoute from "@/app/api/mailings/route";
 
 const DESC_BONUS =
   "Bônus entregues depois do pagamento, cada um numa mensagem (até 5): nome (o que a pessoa ganha), mensagem (HTML, opcional) e entrega: " +
-  "privado (o bot manda mensagem e/ou midiaId da Biblioteca) | canal (canalId do mesmo bot, dura o mesmo que o plano) | link (link) | manual (você entrega; aparece em listar_pedidos_para_entrega).";
+  "privado (o bot manda mensagem e/ou midiaIds prontos da Biblioteca, até 10, em álbum) | canal (canalId do mesmo bot, dura o mesmo que o plano) | link (link) | manual (você entrega; aparece em listar_pedidos_para_entrega).";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Handler = (req: Request, ctx?: any) => Promise<Response> | Response;

@@ -5,12 +5,12 @@ import { useEffect, useState } from "react";
 import { Gift, Plus, Trash2 } from "lucide-react";
 import { EmojiInput, EmojiTextArea } from "@/components/emoji-textarea";
 import { toast } from "@/components/feedback";
-import { MidiaPicker, type MidiaItem } from "@/components/midia-picker";
+import { MidiasPicker, type MidiaItem } from "@/components/midia-picker";
 import { Button, Input, Label, Select } from "@/components/ui";
-import { bonusVazio, MAX_BONUS, type Bonus, type EntregaBonus } from "@/lib/bonus";
+import { bonusVazio, MAX_BONUS, MAX_MIDIAS_BONUS, type Bonus, type EntregaBonus } from "@/lib/bonus";
 
 const ENTREGA: Record<EntregaBonus, { label: string; ajuda: string }> = {
-  privado: { label: "No privado, pelo bot", ajuda: "O bot manda o texto e a mídia na conversa, logo depois do pagamento." },
+  privado: { label: "No privado, pelo bot", ajuda: "O bot manda o texto e as mídias na conversa, logo depois do pagamento." },
   canal: { label: "Acesso a outro canal", ajuda: "O bot manda um convite só dessa pessoa. O acesso dura o mesmo que o plano." },
   link: { label: "Link", ajuda: "O bot manda o link (pasta, grupo, site…) na conversa." },
   manual: {
@@ -24,13 +24,20 @@ export function BonusEditor({
   canais,
   value,
   onChange,
+  onEnviando,
 }: {
   botId: string;
   /** canais que podem ser bônus (sem o canal do próprio plano) */
   canais: { id: string; title: string }[];
   value: Bonus[];
   onChange: (fn: (atual: Bonus[]) => Bonus[]) => void;
+  /** há arquivo subindo: segure o "Salvar" */
+  onEnviando: (sim: boolean) => void;
 }) {
+  const [enviando, setEnviando] = useState(0);
+  const [versao, setVersao] = useState(0);
+  useEffect(() => onEnviando(enviando > 0), [enviando, onEnviando]);
+
   const usaMidia = value.some((b) => b.entrega === "privado");
   const [carregado, setCarregado] = useState<{ botId: string; itens: MidiaItem[] } | null>(null);
   const midias = carregado?.botId === botId ? carregado.itens : null;
@@ -45,13 +52,13 @@ export function BonusEditor({
       })
       .catch(() => {
         if (!vivo) return;
-        setCarregado({ botId, itens: [] });
+        setCarregado((c) => (c?.botId === botId ? c : { botId, itens: [] }));
         toast.error("Não deu para carregar as mídias do cofre");
       });
     return () => {
       vivo = false;
     };
-  }, [botId, usaMidia]);
+  }, [botId, usaMidia, versao]);
 
   return (
     <section className="space-y-3 border-t border-line pt-5">
@@ -85,9 +92,11 @@ export function BonusEditor({
               </div>
               <button
                 type="button"
+                // com arquivo subindo, remover trocaria a posição dos bônus
+                disabled={enviando > 0}
                 aria-label={`Remover bônus ${b.nome || i + 1}`}
                 onClick={() => onChange((l) => l.filter((_, j) => j !== i))}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-fg-4 transition-colors hover:bg-red-500/10 hover:text-red-300"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-fg-4 disabled:pointer-events-none disabled:opacity-40 transition-colors hover:bg-red-500/10 hover:text-red-300"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -125,14 +134,17 @@ export function BonusEditor({
             ) : null}
             {b.entrega === "privado" ? (
               <div>
-                <Label>Foto ou vídeo</Label>
+                <Label>Fotos e vídeos</Label>
                 {botId ? (
-                  <MidiaPicker
+                  <MidiasPicker
                     key={botId}
                     botId={botId}
                     midias={midias}
-                    value={b.midiaId}
-                    onChange={(midiaId) => mudar({ midiaId })}
+                    value={b.midiaIds}
+                    max={MAX_MIDIAS_BONUS}
+                    onChange={(fn) => onChange((l) => l.map((x, j) => (j === i ? { ...x, midiaIds: fn(x.midiaIds) } : x)))}
+                    onEnviando={(sim) => setEnviando((n) => n + (sim ? 1 : -1))}
+                    onAbrirCofre={() => setVersao((v) => v + 1)}
                     onEnviada={(m) =>
                       setCarregado((c) => ({ botId, itens: [...(c?.botId === botId ? c.itens : []).filter((x) => x.id !== m.id), m] }))
                     }
@@ -140,6 +152,9 @@ export function BonusEditor({
                 ) : (
                   <p className="text-xs text-fg-3">Escolha o bot do plano para usar mídia.</p>
                 )}
+                <p className="mt-1.5 text-2xs text-fg-4">
+                  Até {MAX_MIDIAS_BONUS}, enviados juntos. Vídeo acima de 49 MB é diminuído aqui no navegador antes de subir: deixe esta aba aberta.
+                </p>
               </div>
             ) : null}
             <div>

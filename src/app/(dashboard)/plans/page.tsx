@@ -305,11 +305,17 @@ function PlanoSheet({
   );
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
   const canais = channels.filter((c) => !form.botId || c.botId === form.botId);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setErro("");
+    // Enter num campo também envia o formulário
+    if (enviando) {
+      setErro("Espere os arquivos do bônus terminarem de subir.");
+      return;
+    }
     const priceCents = Math.round(Number(form.price.replace(/\./g, "").replace(",", ".")) * 100);
     if (!Number.isFinite(priceCents) || priceCents < 0) {
       setErro("Preço inválido. Use, por exemplo, 19,90.");
@@ -376,7 +382,7 @@ function PlanoSheet({
           <Button variant="secondary" type="button" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" form="form-plano" loading={salvando}>
+          <Button type="submit" form="form-plano" loading={salvando} disabled={enviando} title={enviando ? "Espere os arquivos do bônus terminarem de subir" : undefined}>
             {plano ? "Salvar alterações" : "Criar plano"}
           </Button>
         </>
@@ -392,7 +398,7 @@ function PlanoSheet({
             <Label>Bot</Label>
             <Select value={form.botId} onChange={(e) =>
                 // mídia e canal são do bot: trocar o bot limpa os dois, inclusive nos bônus
-                setForm({ ...form, botId: e.target.value, channelId: "", bonus: form.bonus.map((b) => ({ ...b, midiaId: null, canalId: null })) })
+                setForm({ ...form, botId: e.target.value, channelId: "", bonus: form.bonus.map((b) => ({ ...b, midiaIds: [], canalId: null })) })
               }>
               <option value="">Todos os bots</option>
               {bots.map((b) => (
@@ -486,6 +492,7 @@ function PlanoSheet({
           canais={form.botId ? canais.filter((c) => form.deliveryType !== "channel" || c.id !== form.channelId) : []}
           value={form.bonus}
           onChange={(fn) => setForm((f) => ({ ...f, bonus: fn(f.bonus) }))}
+          onEnviando={setEnviando}
         />
 
         {erro ? <p className="rounded-lg border border-red-400/20 bg-red-500/10 px-3 py-2 text-xs text-red-300">{erro}</p> : null}

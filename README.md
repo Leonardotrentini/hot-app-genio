@@ -33,7 +33,7 @@ Login: `admin@local.dev` / `admin123`
 
 Em **Planos**, cada plano aceita até 5 bônus. Eles saem depois do acesso, cada um numa mensagem, uma vez por pagamento:
 
-- **No privado, pelo bot:** texto e/ou foto ou vídeo do cofre.
+- **No privado, pelo bot:** texto e/ou até 10 fotos e vídeos, do cofre ou do computador. Vídeo acima de 49 MB é diminuído no navegador (Chrome ou Edge) antes de subir; com mais de uns 10 minutos, poste no canal-cofre pelo app do Telegram e escolha do cofre.
 - **Acesso a outro canal:** convite individual; dura o mesmo que o plano.
 - **Link:** o bot manda o endereço.
 - **Manual:** o bot avisa que vem em breve e o pedido fica marcado em **Transações** até "Bônus entregue".

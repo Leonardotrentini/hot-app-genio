@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileText, Film, Image as ImageIcon, Lock, Plus, Search, Sparkles, Timer, Upload, X } from "lucide-react";
 import { Button, EmptyState, Input, Spinner } from "@/components/ui";
 import { toast } from "@/components/feedback";
-import { enviarUmaMidia } from "@/lib/media/enviar-um";
+import { enviarUmaMidia, type FaseEnvio } from "@/lib/media/enviar-um";
 import { Sheet } from "@/components/overlays";
 
 export type MidiaItem = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
@@ -34,6 +34,91 @@ function Miniatura({ midia }: { midia: { id: string; tipo: string } }) {
 const OPCAO =
   "flex h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong text-sm text-fg-2 transition-colors hover:border-white/25 hover:bg-white/[0.03] hover:text-fg";
 
+const ACEITA = "video/*,image/jpeg,image/png,image/webp";
+
+const textoFase = (f: FaseEnvio) =>
+  f.fase === "comprimindo"
+    ? `Diminuindo o vídeo para caber no Telegram… ${f.pct ?? 0}%`
+    : f.fase === "subindo"
+      ? "Enviando o arquivo…"
+      : "Guardando no cofre do Telegram…";
+
+/** Envia arquivos do computador, um depois do outro. `pronta` só é chamada se a tela ainda está aberta. */
+function useEnvio(botId: string, opts: { onEnviada: (m: MidiaItem) => void; pronta: (m: MidiaItem) => void }) {
+  const [andamento, setAndamento] = useState<string | null>(null);
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
+
+  async function enviar(arquivos: File[]) {
+    const ok: MidiaItem[] = [];
+    for (const [i, file] of arquivos.entries()) {
+      // saiu da tela: o que já subiu fica no cofre, o resto não é enviado
+      if (!montado.current) break;
+      const prefixo = arquivos.length > 1 ? `${i + 1} de ${arquivos.length} · ` : "";
+      try {
+        const m = await enviarUmaMidia(botId, file, (f) => setAndamento(prefixo + textoFase(f)));
+        ok.push(m);
+        opts.onEnviada(m);
+        if (montado.current) opts.pronta(m);
+      } catch (e) {
+        toast.error(arquivos.length > 1 ? `${file.name}: não enviado` : "Arquivo não enviado", {
+          descricao: e instanceof Error ? e.message : "Falha no envio",
+        });
+      }
+    }
+    setAndamento(null);
+    if (!ok.length) return;
+    const quais = ok.length === 1 ? ok[0].nome : `${ok.length} arquivos`;
+    toast.success(montado.current ? `${quais}: no cofre e ${ok.length === 1 ? "escolhido" : "escolhidos"}. Falta salvar.` : `${quais}: já no cofre`);
+  }
+  return { andamento, enviar };
+}
+
+function Andamento({ texto }: { texto: string }) {
+  return (
+    <div role="status" className="flex min-h-14 items-center justify-center gap-2.5 rounded-lg border border-line-strong bg-field px-3 py-2 text-sm text-fg-2">
+      <Spinner /> {texto}
+    </div>
+  );
+}
+
+function Escolhida({ id, midias, children }: { id: string; midias: MidiaItem[] | null; children: React.ReactNode }) {
+  const atual = midias?.find((m) => m.id === id);
+  const tipo = atual?.tipo === "video" ? "Vídeo" : atual?.tipo === "photo" ? "Foto" : "Documento";
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line-strong bg-field p-2">
+      <span className="h-12 w-12 shrink-0 overflow-hidden rounded-md">
+        <Miniatura key={atual?.id ?? "sem"} midia={atual ?? { id, tipo: "none" }} />
+      </span>
+      <div className="min-w-[8rem] flex-1">
+        <div className="truncate text-sm text-fg">{atual?.nome ?? (midias ? "Mídia indisponível" : "Carregando…")}</div>
+        <div className="truncate text-xs text-fg-3">
+          {atual ? `${tipo} · ${atual.pasta || "sem pasta"}` : midias ? "Não está pronta na Biblioteca deste bot" : ""}
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Opcoes({ onCofre, onComputador }: { onCofre: () => void; onComputador: () => void }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <button type="button" onClick={onCofre} className={OPCAO}>
+        <Plus className="h-4 w-4" /> Escolher do cofre
+      </button>
+      <button type="button" onClick={onComputador} className={OPCAO}>
+        <Upload className="h-4 w-4" /> Enviar do computador
+      </button>
+    </div>
+  );
+}
+
 export function MidiaPicker({
   botId,
   midias,
@@ -49,62 +134,27 @@ export function MidiaPicker({
   /** arquivo novo pronto no cofre: acrescente em `midias` */
   onEnviada: (m: MidiaItem) => void;
 }) {
-  const [fase, setFase] = useState<"subindo" | "cofre" | null>(null);
+  const { andamento, enviar } = useEnvio(botId, { onEnviada, pronta: (m) => onChange(m.id) });
   const arquivo = useRef<HTMLInputElement>(null);
-  const montado = useRef(true);
-  useEffect(() => {
-    montado.current = true;
-    return () => {
-      montado.current = false;
-    };
-  }, []);
-
-  async function enviar(file: File) {
-    try {
-      const m = await enviarUmaMidia(botId, file, setFase);
-      onEnviada(m);
-      // se a pessoa já saiu desta mensagem, o arquivo só entra na lista
-      if (montado.current) onChange(m.id);
-      toast.success(montado.current ? "Arquivo no cofre e escolhido. Falta salvar a mensagem." : `${m.nome} já está no cofre`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha no envio");
-    } finally {
-      setFase(null);
-    }
-  }
-
   const [aberto, setAberto] = useState(false);
-  const atual = value ? midias?.find((m) => m.id === value) : undefined;
-  const tipo = atual?.tipo === "video" ? "Vídeo" : atual?.tipo === "photo" ? "Foto" : "Documento";
 
   return (
     <>
       <input
         ref={arquivo}
         type="file"
-        accept="video/*,image/jpeg,image/png,image/webp"
+        accept={ACEITA}
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f) void enviar(f);
+          if (f) void enviar([f]);
         }}
       />
-      {fase ? (
-        <div role="status" className="flex h-14 items-center justify-center gap-2.5 rounded-lg border border-line-strong bg-field text-sm text-fg-2">
-          <Spinner /> {fase === "subindo" ? "Enviando o arquivo…" : "Guardando no cofre do Telegram…"}
-        </div>
+      {andamento ? (
+        <Andamento texto={andamento} />
       ) : value ? (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line-strong bg-field p-2">
-          <span className="h-12 w-12 shrink-0 overflow-hidden rounded-md">
-            <Miniatura key={atual?.id ?? "sem"} midia={atual ?? { id: value, tipo: "none" }} />
-          </span>
-          <div className="min-w-[8rem] flex-1">
-            <div className="truncate text-sm text-fg">{atual?.nome ?? (midias ? "Mídia indisponível" : "Carregando…")}</div>
-            <div className="truncate text-xs text-fg-3">
-              {atual ? `${tipo} · ${atual.pasta || "sem pasta"}` : midias ? "Não está pronta na Biblioteca deste bot" : ""}
-            </div>
-          </div>
+        <Escolhida id={value} midias={midias}>
           <Button type="button" size="sm" variant="secondary" onClick={() => setAberto(true)}>
             Trocar
           </Button>
@@ -114,16 +164,9 @@ export function MidiaPicker({
           <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)} aria-label="Remover mídia">
             <X className="h-3.5 w-3.5" />
           </Button>
-        </div>
+        </Escolhida>
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <button type="button" onClick={() => setAberto(true)} className={OPCAO}>
-            <Plus className="h-4 w-4" /> Escolher do cofre
-          </button>
-          <button type="button" onClick={() => arquivo.current?.click()} className={OPCAO}>
-            <Upload className="h-4 w-4" /> Enviar do computador
-          </button>
-        </div>
+        <Opcoes onCofre={() => setAberto(true)} onComputador={() => arquivo.current?.click()} />
       )}
       <Sheet
         open={aberto}
@@ -134,7 +177,7 @@ export function MidiaPicker({
       >
         <Grade
           midias={midias}
-          value={value}
+          value={value ? [value] : []}
           onPick={(id) => {
             onChange(id);
             setAberto(false);
@@ -145,7 +188,113 @@ export function MidiaPicker({
   );
 }
 
-function Grade({ midias, value, onPick }: { midias: MidiaItem[] | null; value: string | null; onPick: (id: string) => void }) {
+/** Como o MidiaPicker, para várias mídias em ordem. */
+export function MidiasPicker({
+  botId,
+  midias,
+  value,
+  max,
+  onChange,
+  onEnviada,
+  onEnviando,
+  onAbrirCofre,
+}: {
+  botId: string;
+  midias: MidiaItem[] | null;
+  value: string[];
+  max: number;
+  onChange: (fn: (atual: string[]) => string[]) => void;
+  onEnviada: (m: MidiaItem) => void;
+  /** há arquivo subindo: quem usa deve segurar o "Salvar" */
+  onEnviando: (sim: boolean) => void;
+  /** hora de buscar mídias novas (ex.: vídeo recém-postado no canal-cofre) */
+  onAbrirCofre: () => void;
+}) {
+  const { andamento, enviar } = useEnvio(botId, {
+    onEnviada,
+    pronta: (m) => onChange((l) => (l.includes(m.id) || l.length >= max ? l : [...l, m.id])),
+  });
+  const arquivo = useRef<HTMLInputElement>(null);
+  const [aberto, setAberto] = useState(false);
+  const vagas = max - value.length;
+
+  async function enviarVarios(lista: File[]) {
+    if (lista.length > vagas) toast.error(`Cabem até ${max} mídias por bônus`, { descricao: `Vou enviar só ${vagas} destes arquivos.` });
+    onEnviando(true);
+    try {
+      await enviar(lista.slice(0, vagas));
+    } finally {
+      onEnviando(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <input
+        ref={arquivo}
+        type="file"
+        multiple
+        accept={ACEITA}
+        className="hidden"
+        onChange={(e) => {
+          const lista = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (lista.length) void enviarVarios(lista);
+        }}
+      />
+      {value.map((id) => (
+        <Escolhida key={id} id={id} midias={midias}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => onChange((l) => l.filter((x) => x !== id))} aria-label="Remover mídia">
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </Escolhida>
+      ))}
+      {andamento ? (
+        <Andamento texto={andamento} />
+      ) : vagas > 0 ? (
+        <Opcoes
+          onCofre={() => {
+            onAbrirCofre();
+            setAberto(true);
+          }}
+          onComputador={() => arquivo.current?.click()}
+        />
+      ) : null}
+      <Sheet
+        open={aberto}
+        onClose={() => setAberto(false)}
+        title="Mídias do cofre"
+        description={`Escolha até ${max}. Elas são enviadas na ordem em que você marcar.`}
+        width={600}
+        footer={
+          <Button type="button" onClick={() => setAberto(false)}>
+            Pronto ({value.length})
+          </Button>
+        }
+      >
+        <Grade
+          midias={midias}
+          value={value}
+          numerar
+          onPick={(id) => onChange((l) => (l.includes(id) ? l.filter((x) => x !== id) : l.length >= max ? l : [...l, id]))}
+        />
+      </Sheet>
+    </div>
+  );
+}
+
+function Grade({
+  midias,
+  value,
+  onPick,
+  numerar,
+}: {
+  midias: MidiaItem[] | null;
+  value: string[];
+  onPick: (id: string) => void;
+  /** mostra a posição de envio em vez do ✓ */
+  numerar?: boolean;
+}) {
   const [pasta, setPasta] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [limite, setLimite] = useState(POR_VEZ);
@@ -210,7 +359,8 @@ function Grade({ midias, value, onPick }: { midias: MidiaItem[] | null; value: s
       {lista.length === 0 ? <p className="py-8 text-center text-sm text-fg-3">Nenhuma mídia encontrada.</p> : null}
       <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
         {lista.slice(0, limite).map((m) => {
-          const on = m.id === value;
+          const pos = value.indexOf(m.id);
+          const on = pos >= 0;
           return (
             <button key={m.id} type="button" aria-pressed={on} title={m.nome} onClick={() => onPick(m.id)} className="group min-w-0 text-left">
               <span
@@ -220,8 +370,8 @@ function Grade({ midias, value, onPick }: { midias: MidiaItem[] | null; value: s
               >
                 <Miniatura midia={m} />
                 {on ? (
-                  <span className="absolute top-1.5 right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-accent-fg">
-                    <Check className="h-3 w-3" />
+                  <span className="absolute top-1.5 right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-2xs font-semibold text-accent-fg">
+                    {numerar ? pos + 1 : <Check className="h-3 w-3" />}
                   </span>
                 ) : null}
               </span>

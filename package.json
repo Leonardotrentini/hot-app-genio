@@ -27,6 +27,7 @@
     "grammy": "^1.48.0",
     "jose": "^6.2.18",
     "lucide-react": "^1.91.0",
+    "mediabunny": "^1.66.8",
     "next": "16.4.6",
     "prisma": "^6.19.3",
     "react": "19.3.0",

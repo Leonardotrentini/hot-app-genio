@@ -1,4 +1,5 @@
 /** Navegador: envia UM arquivo do computador para o cofre do bot e espera ficar pronto (mesma fila da Biblioteca). */
+import { comprimirSePreciso } from "./comprimir-navegador";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 
 /** Pasta da Biblioteca onde ficam os arquivos enviados um a um. */
@@ -6,6 +7,8 @@ export const PASTA_AVULSAS = "avulsas";
 const ESPERA_MAX_MS = 5 * 60_000;
 
 export type MidiaEnviada = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
+/** pct só em "comprimindo" */
+export type FaseEnvio = { fase: "comprimindo" | "subindo" | "cofre"; pct?: number };
 type Item = MidiaEnviada & { status: string; erro?: string | null };
 
 async function post(url: string, body?: unknown) {
@@ -20,11 +23,12 @@ async function post(url: string, body?: unknown) {
 
 export async function enviarUmaMidia(
   botId: string,
-  file: File,
-  onFase: (fase: "subindo" | "cofre") => void,
+  original: File,
+  onFase: (f: FaseEnvio) => void,
   pausaMs = 2000,
 ): Promise<MidiaEnviada> {
-  onFase("subindo");
+  const file = await comprimirSePreciso(original, (pct) => onFase({ fase: "comprimindo", pct }));
+  onFase({ fase: "subindo" });
   const inicio = await post("/api/media/uploads", {
     botId,
     pasta: PASTA_AVULSAS,
@@ -45,7 +49,7 @@ export async function enviarUmaMidia(
   });
   if (error) throw new Error(`Falha ao subir o arquivo: ${error.message}`);
 
-  onFase("cofre");
+  onFase({ fase: "cofre" });
   const limite = Date.now() + ESPERA_MAX_MS;
   while (Date.now() < limite) {
     // falha passageira aqui não perde o arquivo: ele já está na fila (o cron também processa)

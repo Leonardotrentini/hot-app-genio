@@ -92,7 +92,7 @@ export function StartMessageCampos({
           onChange={(id) => form.mudar({ startMediaId: id })}
           onEnviada={onEnviada}
         />
-        <p className="mt-1.5 text-2xs text-fg-4">Uma foto ou um vídeo, até 50 MB. O arquivo enviado fica guardado no cofre, na pasta “avulsas”.</p>
+        <p className="mt-1.5 text-2xs text-fg-4">Uma foto ou um vídeo. Vídeo acima de 49 MB é diminuído no navegador antes de subir. O arquivo enviado fica guardado no cofre, na pasta “avulsas”.</p>
       </div>
       <div>
         <Label>Mensagem</Label>

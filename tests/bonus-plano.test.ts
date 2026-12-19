@@ -3,7 +3,7 @@ import { fakePrisma } from "./helpers";
 
 const db = { ...fakePrisma(), inviteLink: { create: vi.fn() } };
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-const api = { sendMessage: vi.fn(), sendPhoto: vi.fn(), unbanChatMember: vi.fn() };
+const api = { sendMessage: vi.fn(), sendPhoto: vi.fn(), sendVideo: vi.fn(), sendDocument: vi.fn(), sendMediaGroup: vi.fn(), unbanChatMember: vi.fn() };
 vi.mock("@/lib/telegram", () => ({
   createTelegramClient: () => ({ api }),
   createChannelInvite: async () => ({ invite_link: "https://t.me/+convite" }),
@@ -66,7 +66,7 @@ describe("entrega do plano", () => {
 
 describe("entrega dos bônus", () => {
   it("privado: só texto, ou a mídia com a legenda", async () => {
-    await entregarBonus(pedido(b({ mensagem: "Aproveita 😈" }), b({ nome: "Foto", midiaId: "m1" })));
+    await entregarBonus(pedido(b({ mensagem: "Aproveita 😈" }), b({ nome: "Foto", midiaIds: ["m1"] })));
     expect(textos()[0]).toBe("🎁 <b>Bônus: Pack</b>\n\nAproveita 😈");
     expect(api.sendPhoto).toHaveBeenCalledWith(55, "F", expect.objectContaining({ caption: "🎁 <b>Bônus: Foto</b>" }));
   });
@@ -87,6 +87,19 @@ describe("entrega dos bônus", () => {
     expect(r.falhas).toEqual(["A"]);
     expect(textos()).toHaveLength(2);
   });
+  it("várias mídias vão num álbum, na ordem; documento sai separado", async () => {
+    const m = (id: string, tipo: string) => ({ id, botId: "b1", status: "ready", telegramFileId: id.toUpperCase(), tipo, nomeArquivo: id });
+    db.media.findMany.mockResolvedValue([m("v1", "video"), m("v2", "video"), m("d1", "document")]);
+    await entregarBonus(pedido(b({ midiaIds: ["v2", "d1", "v1"] })));
+    const album = api.sendMediaGroup.mock.calls[0][1];
+    expect(album.map((x: { media: string }) => x.media)).toEqual(["V2", "V1"]);
+    expect(album[0].caption).toContain("Bônus: Pack");
+    expect(album[1].caption).toBeUndefined();
+    expect(api.sendDocument).toHaveBeenCalledTimes(1);
+  });
+  it("bônus salvo no formato antigo (uma mídia) continua valendo", () => {
+    expect(lerBonus('[{"nome":"A","entrega":"privado","midiaId":"m1"}]')[0].midiaIds).toEqual(["m1"]);
+  });
   it("plano sem bônus não envia nada", async () => {
     await entregarBonus(pedido());
     expect(api.sendMessage).not.toHaveBeenCalled();
@@ -100,11 +113,11 @@ describe("validação", () => {
     await expect(validarBonus([b({ entrega: "link", link: "drive" })], p)).rejects.toThrow(/https/);
     await expect(validarBonus([b({ entrega: "canal", canalId: "c1" })], p)).rejects.toThrow(/já é o do plano/);
     await expect(validarBonus([b({ entrega: "canal", canalId: "c2" })], { botId: "b2" })).rejects.toThrow(/não pertence/);
-    await expect(validarBonus([b({ midiaId: "m1" })], { botId: "b2" })).rejects.toThrow(/outro bot/);
-    await expect(validarBonus([b({ midiaId: "m1" }), b({ entrega: "canal", canalId: "c2" })], p)).resolves.toBeUndefined();
+    await expect(validarBonus([b({ midiaIds: ["m1"] })], { botId: "b2" })).rejects.toThrow(/outro bot/);
+    await expect(validarBonus([b({ midiaIds: ["m1"] }), b({ entrega: "canal", canalId: "c2" })], p)).resolves.toBeUndefined();
   });
   it("guarda só o campo da entrega escolhida e lê JSON inválido como vazio", () => {
-    expect(limparBonus([b({ entrega: "link", link: "https://x", midiaId: "m1", canalId: "c2" })])[0]).toMatchObject({ link: "https://x", midiaId: null, canalId: null });
+    expect(limparBonus([b({ entrega: "link", link: "https://x", midiaIds: ["m1"], canalId: "c2" })])[0]).toMatchObject({ link: "https://x", midiaIds: [], canalId: null });
     expect(lerBonus("{oi")).toEqual([]);
     expect(lerBonus(null)).toEqual([]);
   });
