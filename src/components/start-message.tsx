@@ -67,7 +67,17 @@ export function useStartMessage(botId: string, salvo: StartConfig | null, onSave
 }
 export type StartForm = ReturnType<typeof useStartMessage>;
 
-export function StartMessageCampos({ form, midias }: { form: StartForm; midias: MidiaItem[] | null }) {
+export function StartMessageCampos({
+  botId,
+  form,
+  midias,
+  onEnviada,
+}: {
+  botId: string;
+  form: StartForm;
+  midias: MidiaItem[] | null;
+  onEnviada: (m: MidiaItem) => void;
+}) {
   const v = form.valor;
   if (!v) return null;
   return (
@@ -75,7 +85,14 @@ export function StartMessageCampos({ form, midias }: { form: StartForm; midias: 
     <fieldset disabled={form.salvando} className="min-w-0 space-y-4">
       <div>
         <Label>Mídia</Label>
-        <MidiaPicker midias={midias} value={v.startMediaId} onChange={(id) => form.mudar({ startMediaId: id })} />
+        <MidiaPicker
+          botId={botId}
+          midias={midias}
+          value={v.startMediaId}
+          onChange={(id) => form.mudar({ startMediaId: id })}
+          onEnviada={onEnviada}
+        />
+        <p className="mt-1.5 text-2xs text-fg-4">Uma foto ou um vídeo, até 50 MB. O arquivo enviado fica guardado no cofre, na pasta “avulsas”.</p>
       </div>
       <div>
         <Label>Mensagem</Label>

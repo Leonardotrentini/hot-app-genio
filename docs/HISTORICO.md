@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-19: enviar uma foto ou um vídeo direto na mensagem do /start
+- **O que mudou:** a mídia do /start (Configurações e Fluxo) ganhou "Enviar do computador": sobe um arquivo por vez, espera ele chegar ao cofre e já o deixa escolhido; falta só salvar. O arquivo entra na Biblioteca do bot, na pasta `avulsas`. Usa as mesmas rotas e a mesma fila da Biblioteca, com o mesmo limite de 50 MB. Arquivos: `src/lib/media/enviar-um.ts`, `src/components/midia-picker.tsx`, `src/components/start-message.tsx`.
+- **Por quê:** trocar a mídia do /start sem precisar abrir a Biblioteca.
+- **Testes:** `npm test` (251 testes, 4 novos em `tests/enviar-um.test.ts`), `npx tsc --noEmit` e lint sem erros. Tela conferida no navegador com respostas de mentira. Não testado com Supabase e Telegram de verdade.
+- **Pendente:** enviar um vídeo real e dar /start no bot. Sem migração nem variável nova.
+
 ## 2026-12-19: /start com mídia do cofre, também no Fluxo, e filtro novo das mensagens
 - **O que mudou:** (1) a mensagem padrão do /start aceita foto ou vídeo do cofre, escolhido numa grade com miniaturas, pastas e busca, com spoiler, proteção e "apagar após". (2) Ela também aparece no topo do Fluxo ("Mensagem padrão") e é a mesma de Configurações. Salvar vale na hora, sem rascunho. Se houver etapa "No /start" com atraso 0, aparece como "substituída". (3) No Fluxo, os filtros por momento viraram uma grade sem barra de rolagem, e "Nova mensagem" em "Todos" pergunta quando ela sai (antes criava sempre em "Sem compra"). Trocar de mensagem ou criar outra avisa se houver alteração não salva. Arquivos: `src/components/start-message.tsx`, `src/components/midia-picker.tsx`, `src/components/flow-steps-editor.tsx`, página do bot, `PATCH /api/bots/[id]` (campos `startMediaId`, `startSpoiler`, `startProtegerConteudo`, `startApagarAposSegundos`; recusa mídia de outro bot ou que não está pronta).
 - **Por quê:** a mídia do /start já existia no banco e no MCP, mas não dava para escolher pelo painel.

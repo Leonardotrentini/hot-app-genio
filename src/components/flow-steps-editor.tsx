@@ -599,7 +599,12 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                   </p>
                 </div>
                 <div className="p-5">
-                  <StartMessageCampos form={start} midias={data.midias} />
+                  <StartMessageCampos
+                    botId={botId}
+                    form={start}
+                    midias={data.midias}
+                    onEnviada={(m) => setData((d) => (d ? { ...d, midias: [...d.midias.filter((x) => x.id !== m.id), m] } : d))}
+                  />
                 </div>
                 <div className="border-t border-line bg-white/[0.015] px-5 py-3">
                   <StartMessageSalvar form={start} />

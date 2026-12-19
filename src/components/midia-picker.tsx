@@ -2,9 +2,11 @@
 
 /** Escolha de mídia da Biblioteca (guardada no canal-cofre) e opções de proteção dela. */
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Check, FileText, Film, Image as ImageIcon, Lock, Plus, Search, Sparkles, Timer, X } from "lucide-react";
-import { Button, EmptyState, Input } from "@/components/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, FileText, Film, Image as ImageIcon, Lock, Plus, Search, Sparkles, Timer, Upload, X } from "lucide-react";
+import { Button, EmptyState, Input, Spinner } from "@/components/ui";
+import { toast } from "@/components/feedback";
+import { enviarUmaMidia } from "@/lib/media/enviar-um";
 import { Sheet } from "@/components/overlays";
 
 export type MidiaItem = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
@@ -29,28 +31,75 @@ function Miniatura({ midia }: { midia: { id: string; tipo: string } }) {
   );
 }
 
+const OPCAO =
+  "flex h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong text-sm text-fg-2 transition-colors hover:border-white/25 hover:bg-white/[0.03] hover:text-fg";
+
 export function MidiaPicker({
+  botId,
   midias,
   value,
   onChange,
+  onEnviada,
 }: {
+  botId: string;
   /** mídias prontas do bot; null = carregando */
   midias: MidiaItem[] | null;
   value: string | null;
   onChange: (id: string | null) => void;
+  /** arquivo novo pronto no cofre: acrescente em `midias` */
+  onEnviada: (m: MidiaItem) => void;
 }) {
+  const [fase, setFase] = useState<"subindo" | "cofre" | null>(null);
+  const arquivo = useRef<HTMLInputElement>(null);
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => {
+      montado.current = false;
+    };
+  }, []);
+
+  async function enviar(file: File) {
+    try {
+      const m = await enviarUmaMidia(botId, file, setFase);
+      onEnviada(m);
+      // se a pessoa já saiu desta mensagem, o arquivo só entra na lista
+      if (montado.current) onChange(m.id);
+      toast.success(montado.current ? "Arquivo no cofre e escolhido. Falta salvar a mensagem." : `${m.nome} já está no cofre`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha no envio");
+    } finally {
+      setFase(null);
+    }
+  }
+
   const [aberto, setAberto] = useState(false);
   const atual = value ? midias?.find((m) => m.id === value) : undefined;
   const tipo = atual?.tipo === "video" ? "Vídeo" : atual?.tipo === "photo" ? "Foto" : "Documento";
 
   return (
     <>
-      {value ? (
-        <div className="flex items-center gap-3 rounded-lg border border-line-strong bg-field p-2">
+      <input
+        ref={arquivo}
+        type="file"
+        accept="video/*,image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void enviar(f);
+        }}
+      />
+      {fase ? (
+        <div role="status" className="flex h-14 items-center justify-center gap-2.5 rounded-lg border border-line-strong bg-field text-sm text-fg-2">
+          <Spinner /> {fase === "subindo" ? "Enviando o arquivo…" : "Guardando no cofre do Telegram…"}
+        </div>
+      ) : value ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line-strong bg-field p-2">
           <span className="h-12 w-12 shrink-0 overflow-hidden rounded-md">
             <Miniatura key={atual?.id ?? "sem"} midia={atual ?? { id: value, tipo: "none" }} />
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[8rem] flex-1">
             <div className="truncate text-sm text-fg">{atual?.nome ?? (midias ? "Mídia indisponível" : "Carregando…")}</div>
             <div className="truncate text-xs text-fg-3">
               {atual ? `${tipo} · ${atual.pasta || "sem pasta"}` : midias ? "Não está pronta na Biblioteca deste bot" : ""}
@@ -59,18 +108,22 @@ export function MidiaPicker({
           <Button type="button" size="sm" variant="secondary" onClick={() => setAberto(true)}>
             Trocar
           </Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => arquivo.current?.click()}>
+            <Upload className="h-3.5 w-3.5" /> Enviar outra
+          </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)} aria-label="Remover mídia">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
       ) : (
-        <button
-          type="button"
-          onClick={() => setAberto(true)}
-          className="flex h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong text-sm text-fg-2 transition-colors hover:border-white/25 hover:bg-white/[0.03] hover:text-fg"
-        >
-          <Plus className="h-4 w-4" /> Escolher foto ou vídeo do cofre
-        </button>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button type="button" onClick={() => setAberto(true)} className={OPCAO}>
+            <Plus className="h-4 w-4" /> Escolher do cofre
+          </button>
+          <button type="button" onClick={() => arquivo.current?.click()} className={OPCAO}>
+            <Upload className="h-4 w-4" /> Enviar do computador
+          </button>
+        </div>
       )}
       <Sheet
         open={aberto}

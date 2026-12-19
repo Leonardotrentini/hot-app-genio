@@ -265,7 +265,7 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
             title="Mensagem padrão do /start"
             description="Usada quando o fluxo não tem uma etapa “No /start” com atraso 0."
           />
-          <StartMessageCampos form={start} midias={midias} />
+          <StartMessageCampos botId={bot.id} form={start} midias={midias} onEnviada={(m) => setMidias((l) => [...(l ?? []).filter((x) => x.id !== m.id), m])} />
           <div className="mt-4">
             <StartMessageSalvar form={start} />
           </div>
