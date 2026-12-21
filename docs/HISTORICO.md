@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-21: fluxo do /start pausa enquanto há PIX pendente
+- **O que mudou:** etapas "Sem compra" e "Após o start" não saem enquanto a pessoa tem PIX válido no bot. Voltam 10 min depois do vencimento, com 1 min entre as que foram adiadas. Quem paga continua tendo as "Sem compra" canceladas. A recuperação de PIX não mudou. Arquivo: `src/lib/flow-steps.ts` (`runFlowJob`).
+- **Por quê:** a recuperação e o fluxo saíam juntos e enchiam o chat.
+- **Investigado, sem mudança:** relato de que "todas as fotos do fluxo apagam em 20 s" no bot da Tamires. As 549 exclusões gravadas batem, uma a uma, com os envios de 4 etapas de vídeo configuradas com 20 ou 25 s. Nenhuma foto, botão ou mensagem do /start foi apagada, e não há exclusão repetida nem com erro.
+- **Testes:** 3 novos em `tests/sem-compra-pix.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros.
+- **Pendente:** se a ideia é os vídeos ficarem no chat, tirar "Apagar depois de" dessas etapas no painel. Sem migração nem variável nova.
+
 ## 2026-12-21: PIX sem duplicar e mais rápido
 - **O que mudou:** (1) tocar em comprar responde na hora com "⏳ Gerando seu acesso, amor… só um instante 💕". (2) Se já existe PIX pendente e válido para o mesmo plano, valor e tipo de compra, o bot reenvia esse mesmo PIX. Não cria outra cobrança, evento nem recuperação. PIX com menos de 1 min para vencer não é reaproveitado. (3) Dois toques ao mesmo tempo: o segundo só recebe "seu Pix já está sendo gerado 💕" (trava por bot e pessoa, até 90 s). (4) O PIX vai para a pessoa logo depois de salvo; recuperação, evento, conversão do Meta e registro na conversa ficam para depois da resposta. Arquivo: `src/lib/funnel.ts`.
 - **Por quê:** o PIX levava uns 9 s e cada toque criava um novo (houve 8 em 2 min para a mesma pessoa).

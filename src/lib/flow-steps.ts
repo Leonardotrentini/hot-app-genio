@@ -22,6 +22,7 @@ import { erroDeHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
 import { registrarEvento } from "./events";
+import { PIX_VALIDADE_MS } from "./amplopay";
 import { APAGAR_MAX_S, APAGAR_MIN_S } from "./pending-deletions";
 import { QUIET_GAP_MS, quietEndFor, shiftQuiet, type QuietCfg } from "./quiet-hours";
 
@@ -682,10 +683,26 @@ export async function sendStep(
   }
 }
 
+/** Folga depois do vencimento do PIX antes de a sequência do /start voltar. */
+export const FOLGA_PIX_MS = 10 * 60_000;
+
+/** Vencimento (ms) do PIX pendente do lead neste bot, ou null se não há PIX valendo. */
+async function pixValendoAte(botId: string, telegramUserId: string) {
+  const agora = Date.now();
+  const o = await prisma.order.findFirst({
+    where: { botId, telegramUserId, status: "pending", createdAt: { gt: new Date(agora - PIX_VALIDADE_MS) } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true, expiresAt: true },
+  });
+  if (!o) return null;
+  const vence = (o.expiresAt ?? new Date(o.createdAt.getTime() + PIX_VALIDADE_MS)).getTime();
+  return vence > agora ? vence : null;
+}
+
 /**
  * Executa um FollowUp flow_v2. "sent" | "skipped" | "blocked" | "deferred" | "rescheduled"
  * (deferred = outra etapa saiu para o mesmo lead há menos de 1 min: reagendar;
- *  rescheduled = horário de silêncio, o próprio job já foi reagendado).
+ *  rescheduled = PIX pendente ou horário de silêncio, o próprio job já foi reagendado).
  */
 export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date }) {
   const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean; rapida?: boolean; x1?: X1Ctx }>(
@@ -733,6 +750,17 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
       select: { status: true },
     });
     if (lead?.status === "blocked") return "skipped" as const;
+  }
+
+  // com PIX valendo, só a recuperação de PIX fala com a pessoa: a sequência volta 10 min depois do vencimento
+  if (!payload.teste && (payload.gatilho === "sem_compra" || payload.gatilho === "apos_start")) {
+    const vence = await pixValendoAte(job.botId, job.telegramUserId);
+    if (vence !== null) {
+      // várias etapas adiadas pelo mesmo PIX não podem voltar juntas
+      const [at] = spaceRunAts([vence + FOLGA_PIX_MS], await takenTimes(job.botId, job.telegramUserId));
+      await prisma.followUp.update({ where: { id: job.id }, data: { status: "pending", runAt: new Date(at) } });
+      return "rescheduled" as const;
+    }
   }
 
   // horário de silêncio: reagenda para o fim dele (1 a cada 5 min por lead)
