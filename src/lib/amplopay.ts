@@ -4,6 +4,11 @@ import { decrypt } from "./crypto";
 
 const AMPLOPAY_BASE = "https://app.amplopay.com/api/v1";
 
+/** Validade do PIX gerado. */
+export const PIX_VALIDADE_MS = 30 * 60 * 1000;
+/** AmploPay rejeita cobrança < R$ 2,00. */
+export const valorCobrado = (cents: number) => Math.max(200, Math.round(cents));
+
 export type PixCharge = {
   id: string;
   identifier: string;
@@ -112,10 +117,9 @@ export async function createPixCharge(input: {
   callbackUrl?: string;
 }): Promise<PixCharge> {
   const keys = await loadKeys();
-  const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + PIX_VALIDADE_MS);
   const identifier = input.identifier || `hot_${randomBytes(8).toString("hex")}`;
-  // AmploPay rejeita cobrança < R$ 2,00
-  const safeCents = Math.max(200, Math.round(input.amountCents));
+  const safeCents = valorCobrado(input.amountCents);
   const amountBrl = centsToBrl(safeCents);
 
   const hasKeys = Boolean(keys.publicKey && keys.secretKey);

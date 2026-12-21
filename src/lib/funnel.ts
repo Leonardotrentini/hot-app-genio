@@ -1,12 +1,14 @@
-import { InlineKeyboard } from "grammy";
+import { InlineKeyboard, type Api } from "grammy";
 import { botoesDoStart, efeitoDe } from "./botoes";
 import { erroDeHtml, escaparHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
-import { createPixCharge, formatBRL, getTransactionStatus, isPaidStatus } from "./amplopay";
+import { createPixCharge, formatBRL, getTransactionStatus, isPaidStatus, PIX_VALIDADE_MS, valorCobrado } from "./amplopay";
 import { deliverPlanAccess, notifySale } from "./delivery";
 import { logMessage } from "./conversations";
 import { atribuicao, registrarEvento, registrarPixPago, registrarReacoes, registrarStart } from "./events";
+import { isBlockedError } from "./tg-throttle";
+import { depoisDaResposta, pegarTrava, soltarTrava } from "./travas";
 
 function fillPix(template: string, vars: Record<string, string>) {
   return template
@@ -165,7 +167,7 @@ async function maybeOrderBump(botId: string, chatId: number, planId: string) {
   return true;
 }
 
-export async function createAndSendPix(input: {
+type PixInput = {
   botId: string;
   planId: string;
   chatId: number;
@@ -174,18 +176,55 @@ export async function createAndSendPix(input: {
   discountPct?: number;
   extraCents?: number;
   offerId?: string;
-}) {
+  /** Já existe um PIX igual e ainda válido: reenvia esse em vez de criar outra cobrança. */
+  reaproveitar?: boolean;
+};
+
+/** PIX com menos que isso para vencer não é reenviado: não daria tempo de pagar. */
+const PIX_MARGEM_MS = 60_000;
+
+/** PIX pendente e válido do lead para o mesmo plano, valor e tipo de compra. */
+async function pixPendenteIgual(input: PixInput, amountCents: number) {
+  const agora = Date.now();
+  return prisma.order.findFirst({
+    where: {
+      botId: input.botId,
+      telegramUserId: String(input.chatId),
+      planId: input.planId,
+      amountCents,
+      type: input.type || "principal",
+      offerId: input.offerId ?? null,
+      status: "pending",
+      pixCopyPaste: { not: null },
+      OR: [
+        { expiresAt: { gt: new Date(agora + PIX_MARGEM_MS) } },
+        { expiresAt: null, createdAt: { gt: new Date(agora - PIX_VALIDADE_MS + PIX_MARGEM_MS) } },
+      ],
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function createAndSendPix(input: PixInput) {
   const plan = await prisma.plan.findUnique({ where: { id: input.planId }, include: { bot: true } });
   if (!plan?.bot) return;
+  const { bot } = plan;
   let amount = input.discountPct
     ? Math.round(plan.priceCents * (1 - input.discountPct / 100))
     : plan.priceCents;
   if (input.extraCents) amount += input.extraCents;
 
+  const pendente = input.reaproveitar ? await pixPendenteIgual(input, valorCobrado(amount)) : null;
+  if (pendente) {
+    await enviarPix(input, bot.tokenEnc, plan.name, pendente);
+    await depoisDaResposta(() => registrarPixNaConversa(input, pendente, "reenviado"));
+    return pendente;
+  }
+
   const appUrl = process.env.APP_URL || "http://localhost:3000";
   const charge = await createPixCharge({
     amountCents: amount,
-    description: `${plan.name} - ${plan.bot.name}`,
+    description: `${plan.name} - ${bot.name}`,
     customerName: input.username || `tg_${input.chatId}`,
     customerEmail: `tg${input.chatId}@hotops.local`,
     productId: plan.amplopayExternalId || plan.id,
@@ -213,60 +252,57 @@ export async function createAndSendPix(input: {
     },
   });
 
-  const attr = await atribuicao(input.botId, String(input.chatId));
-  await registrarEvento({
-    tipo: "pix_gerado",
-    botId: input.botId,
-    telegramUserId: String(input.chatId),
-    orderId: order.id,
-    valorCents: amount,
-    origem: attr.origem,
-    stepId: attr.stepId,
-    meta: { tipoPedido: order.type, planId: plan.id, ...(input.discountPct ? { descontoPct: input.discountPct } : {}) },
-  });
-  {
-    const { dispararConversao } = await import("./tracking");
-    await dispararConversao({
-      tipo: "pix_gerado",
-      botId: input.botId,
-      telegramUserId: String(input.chatId),
-      orderId: order.id,
-      valorCents: amount,
-      planName: plan.name,
-    });
+  // o PIX já existe: evento, conversão e recuperação valem mesmo se o envio falhar, menos para quem bloqueou o bot
+  let bloqueou = false;
+  try {
+    await enviarPix(input, bot.tokenEnc, plan.name, order);
+  } catch (e) {
+    bloqueou = isBlockedError(e);
+    throw e;
+  } finally {
+    await depoisDaResposta(() => registrarPixGerado(input, order, plan.name, { agendar: !bloqueou }));
   }
+  return order;
+}
 
-  const { schedulePixCadence } = await import("./followups");
-  await schedulePixCadence({
-    botId: input.botId,
-    orderId: order.id,
-    telegramUserId: String(input.chatId),
-  });
+type PedidoPix = {
+  id: string;
+  type: string;
+  amountCents: number;
+  pixCopyPaste: string | null;
+  pixQrImageUrl: string | null;
+  createdAt: Date;
+  expiresAt: Date | null;
+};
 
+/** Mensagens do PIX: instrução, copia-e-cola, QR e botões. */
+async function enviarPix(input: PixInput, tokenEnc: string, planName: string, order: PedidoPix) {
   const pixCfg = await getPixSettings();
-  const tg = createTelegramClient(plan.bot.tokenEnc);
-  const minutes = String(Math.max(1, Math.round((charge.expiresAt.getTime() - Date.now()) / 60000)));
+  const tg = createTelegramClient(tokenEnc);
+  const copyPaste = order.pixCopyPaste || "";
+  const vence = order.expiresAt?.getTime() ?? order.createdAt.getTime() + PIX_VALIDADE_MS;
+  const minutes = String(Math.max(1, Math.round((vence - Date.now()) / 60000)));
   const vars = {
-    plan: plan.name,
-    value: formatBRL(amount).replace("R$", "").trim(),
+    plan: planName,
+    value: formatBRL(order.amountCents).replace("R$", "").trim(),
     minutes,
-    pix: charge.copyPaste,
+    pix: copyPaste,
   };
 
   const instruction = fillPix(pixCfg.instructionMessage, vars);
   await tg.api.sendMessage(input.chatId, instruction, { parse_mode: "Markdown" });
 
   if (!pixCfg.humanizedMode) {
-    await tg.api.sendMessage(input.chatId, `${pixCfg.copyLabel}\n\n<pre>${charge.copyPaste}</pre>`, {
+    await tg.api.sendMessage(input.chatId, `${pixCfg.copyLabel}\n\n<pre>${copyPaste}</pre>`, {
       parse_mode: "HTML",
     });
   } else {
-    await tg.api.sendMessage(input.chatId, `<pre>${charge.copyPaste}</pre>`, { parse_mode: "HTML" });
+    await tg.api.sendMessage(input.chatId, `<pre>${copyPaste}</pre>`, { parse_mode: "HTML" });
   }
 
-  if (!pixCfg.disableQr && charge.qrImageUrl) {
+  if (!pixCfg.disableQr && order.pixQrImageUrl) {
     try {
-      await tg.api.sendPhoto(input.chatId, charge.qrImageUrl, { caption: "QR Code PIX" });
+      await tg.api.sendPhoto(input.chatId, order.pixQrImageUrl, { caption: "QR Code PIX" });
     } catch {
       // ignore
     }
@@ -279,16 +315,73 @@ export async function createAndSendPix(input: {
   await tg.api.sendMessage(input.chatId, pixCfg.expireMessage.replace("{minutes}", minutes), {
     reply_markup: kb,
   });
+}
 
-  await logMessage({
+function registrarPixNaConversa(input: PixInput, order: PedidoPix, acao: "gerado" | "reenviado") {
+  return logMessage({
     botId: input.botId,
     telegramUserId: String(input.chatId),
     telegramUsername: input.username,
     direction: "bot",
-    text: `PIX ${formatBRL(amount)} gerado (${order.type})`,
+    text: `PIX ${formatBRL(order.amountCents)} ${acao} (${order.type})`,
   });
+}
 
-  return order;
+/** O que não pode atrasar o PIX na tela do lead: recuperação, evento, conversão e registro na conversa. */
+async function registrarPixGerado(input: PixInput, order: PedidoPix, planName: string, opts: { agendar: boolean }) {
+  const telegramUserId = String(input.chatId);
+  if (opts.agendar) {
+    try {
+      const { schedulePixCadence } = await import("./followups");
+      await schedulePixCadence({ botId: input.botId, orderId: order.id, telegramUserId });
+    } catch (e) {
+      console.error("[pix] recuperação não agendada", order.id, e instanceof Error ? e.message : e);
+    }
+  }
+
+  const attr = await atribuicao(input.botId, telegramUserId);
+  await registrarEvento({
+    tipo: "pix_gerado",
+    botId: input.botId,
+    telegramUserId,
+    orderId: order.id,
+    valorCents: order.amountCents,
+    origem: attr.origem,
+    stepId: attr.stepId,
+    meta: { tipoPedido: order.type, planId: input.planId, ...(input.discountPct ? { descontoPct: input.discountPct } : {}) },
+  });
+  const { dispararConversao } = await import("./tracking");
+  await dispararConversao({
+    tipo: "pix_gerado",
+    botId: input.botId,
+    telegramUserId,
+    orderId: order.id,
+    valorCents: order.amountCents,
+    planName,
+  });
+  // logMessage reativa o lead: não pode desfazer o bloqueio que acabou de ser marcado
+  if (opts.agendar) await registrarPixNaConversa(input, order, "gerado");
+}
+
+/** Validade da trava do PIX, caso a função morra sem soltar (o gateway pode levar uns 30 s com as novas tentativas). */
+const TRAVA_PIX_MS = 90_000;
+
+/** Clique de compra: responde na hora e nunca gera dois PIX ao mesmo tempo para a mesma pessoa. */
+async function pixPorClique(api: Api, input: PixInput, mensagemDeErro: (err: string) => string) {
+  const trava = `pix:${input.botId}:${input.chatId}`;
+  if (!(await pegarTrava(trava, TRAVA_PIX_MS))) {
+    await api.sendMessage(input.chatId, "seu Pix já está sendo gerado 💕");
+    return;
+  }
+  try {
+    await api.sendMessage(input.chatId, "⏳ Gerando seu acesso, amor… só um instante 💕");
+    await createAndSendPix({ ...input, reaproveitar: true });
+  } catch (e) {
+    if (isBlockedError(e)) throw e; // o webhook marca o bloqueio
+    await api.sendMessage(input.chatId, mensagemDeErro(e instanceof Error ? e.message : String(e)));
+  } finally {
+    await soltarTrava(trava);
+  }
 }
 
 async function sendDownsell(botId: string, chatId: number) {
@@ -601,22 +694,29 @@ export async function handleBotUpdate(botId: string, update: any) {
     const username = cq.from?.username;
     const data = cq.data as string;
     await tg.api.answerCallbackQuery(cq.id).catch(() => undefined);
-    await logMessage({
-      botId,
-      telegramUserId: String(chatId),
-      telegramUsername: username,
-      direction: "in",
-      text: `[callback] ${data}`,
-    });
-    if (cq.message.chat.type === "private") {
-      const [acao, alvo] = data.split(":");
-      await registrarEvento({
-        tipo: "clique",
+    const registrarClique = async () => {
+      await logMessage({
         botId,
         telegramUserId: String(chatId),
-        meta: { acao, ...(alvo ? { alvo } : {}) },
+        telegramUsername: username,
+        direction: "in",
+        text: `[callback] ${data}`,
       });
-    }
+      if (cq.message.chat.type === "private") {
+        const [acao, alvo] = data.split(":");
+        await registrarEvento({
+          tipo: "clique",
+          botId,
+          telegramUserId: String(chatId),
+          meta: { acao, ...(alvo ? { alvo } : {}) },
+        });
+      }
+    };
+    // clique de compra: a pessoa está esperando o PIX, então o registro anda em paralelo
+    const registro = registrarClique();
+    const compra = /^(buy|bump_yes|bump_no):/.test(data);
+    if (!compra) await registro;
+    const registrado = registro.catch((e) => console.error("[clique]", e instanceof Error ? e.message : e));
 
     if (data.startsWith("flow:")) {
       const { handleFlowCallback } = await import("./flow-runtime");
@@ -660,26 +760,23 @@ export async function handleBotUpdate(botId: string, update: any) {
       const discountPct = Number(discountRaw || 0);
       const showedBump = discountPct === 0 ? await maybeOrderBump(botId, chatId, planId) : false;
       if (!showedBump) {
-        try {
-          await createAndSendPix({
+        await pixPorClique(
+          tg.api,
+          {
             botId,
             planId,
             chatId,
             username,
             type: discountPct > 0 ? "downsell" : "principal",
             discountPct: discountPct || undefined,
-          });
-        } catch (e) {
-          const err = e instanceof Error ? e.message : String(e);
-          const blocked = err.includes("403");
-          await tg.api.sendMessage(
-            chatId,
-            blocked
+          },
+          (err) =>
+            err.includes("403")
               ? "⚠️ Gateway de pagamento temporariamente bloqueado. Tente de novo em 1 minuto."
               : `⚠️ Não consegui gerar o PIX agora. Tente novamente.\n\n${err.slice(0, 180)}`,
-          );
-        }
+        ).finally(() => registrado);
       }
+      await registrado;
       return;
     }
 
@@ -695,12 +792,11 @@ export async function handleBotUpdate(botId: string, update: any) {
         extraCents = bump?.priceCents || 0;
         offerId = bump?.id;
       }
-      try {
-        await createAndSendPix({ botId, planId, chatId, username, type, extraCents, offerId });
-      } catch (e) {
-        const err = e instanceof Error ? e.message : String(e);
-        await tg.api.sendMessage(chatId, `⚠️ Falha ao gerar PIX: ${err.slice(0, 180)}`);
-      }
+      await pixPorClique(
+        tg.api,
+        { botId, planId, chatId, username, type, extraCents, offerId },
+        (err) => `⚠️ Falha ao gerar PIX: ${err.slice(0, 180)}`,
+      ).finally(() => registrado);
       return;
     }
 

@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-21: PIX sem duplicar e mais rápido
+- **O que mudou:** (1) tocar em comprar responde na hora com "⏳ Gerando seu acesso, amor… só um instante 💕". (2) Se já existe PIX pendente e válido para o mesmo plano, valor e tipo de compra, o bot reenvia esse mesmo PIX. Não cria outra cobrança, evento nem recuperação. PIX com menos de 1 min para vencer não é reaproveitado. (3) Dois toques ao mesmo tempo: o segundo só recebe "seu Pix já está sendo gerado 💕" (trava por bot e pessoa, até 90 s). (4) O PIX vai para a pessoa logo depois de salvo; recuperação, evento, conversão do Meta e registro na conversa ficam para depois da resposta. Arquivo: `src/lib/funnel.ts`.
+- **Por quê:** o PIX levava uns 9 s e cada toque criava um novo (houve 8 em 2 min para a mesma pessoa).
+- **Decisões:** com order bump ativo, a oferta vem antes e o aviso só aparece depois da resposta a ela. "Gerar PIX" pelo painel (Conversas) continua criando sempre um novo.
+- **Testes:** 7 novos em `tests/pix-pendente.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros. Não testado com PIX nem Telegram de verdade.
+- **Pendente:** tocar em comprar duas vezes num bot real e medir o tempo. A demora do gateway não depende do código. Sem variável nova.
+
 ## 2026-12-21: bloqueio do bot não trava mais o webhook
 - **O que mudou:** (1) quando a pessoa bloqueou o bot (403), o webhook marca o lead como bloqueado, cancela os envios dele e responde 200. Erros 400 que sempre se repetem ("chat not found", "query is too old" etc.) também respondem 200. Rede, 5xx e 429 continuam 500, para o Telegram tentar de novo. (2) O mesmo update do mesmo bot é ignorado por 24 h (tabela nova `travas`, `src/lib/travas.ts`), a não ser que a 1ª tentativa tenha dado erro passageiro. O cron de 5 minutos limpa as vencidas.
 - **Por quê:** o Telegram reenviava sem parar o /start de quem bloqueou. Eram 9 pessoas gerando cerca de 75 "starts" por hora, com a cadência reagendada a cada vez.
