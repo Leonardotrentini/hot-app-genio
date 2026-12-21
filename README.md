@@ -106,7 +106,12 @@ Use ngrok/cloudflared, defina `APP_URL` e registre webhook no bot.
 ## AmploPay
 
 Em **Pagamentos**: desative MOCK e salve Public/Secret Key.  
-Webhook: `POST /api/webhooks/amplopay`
+Webhook: `POST /api/webhooks/amplopay`. Cadastre o token dele em `AMPLOPAY_WEBHOOK_TOKEN`: com o token, o pagamento é
+aceito na hora; sem ele, cada aviso precisa ser confirmado por consulta.
+
+A AmploPay limita as consultas de status (erro 429). Quando isso acontece, o sistema para de consultar pelo tempo que ela
+pede, o pedido continua pendente e quem avisou que pagou é conferido primeiro, pelo cron de 1 minuto
+(`src/lib/confirmar-pagamento.ts`). Um PIX só vence depois de confirmado que não foi pago (ou após 24 h sem resposta).
 
 ## MCP (usar o HOT Ops pelo Claude)
 

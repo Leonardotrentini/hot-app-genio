@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getTransactionStatus, isPaidStatus } from "@/lib/amplopay";
-import { markOrderPaid } from "@/lib/funnel";
+import { confirmarPedido } from "@/lib/confirmar-pagamento";
 import { planDeliveryChannelIds } from "@/lib/delivery";
 import { getChatMemberCount } from "@/lib/telegram";
 
@@ -38,12 +37,9 @@ export async function GET(req: Request) {
     for (const order of pending) {
       if (!order.amplopayId || order.amplopayId.startsWith("mock_")) continue;
       try {
-        const tx = await getTransactionStatus(order.amplopayId);
-        const status = String(tx?.status || tx?.transaction?.status || "");
-        if (isPaidStatus(status)) {
-          await markOrderPaid(order.id);
-          syncedPaid += 1;
-        }
+        const situacao = await confirmarPedido(order);
+        if (situacao === "pausa") break; // limite da AmploPay: o cron confere o resto
+        if (situacao === "pago") syncedPaid += 1;
       } catch {
         // ignore individual sync failures
       }

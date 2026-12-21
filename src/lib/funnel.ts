@@ -3,7 +3,8 @@ import { botoesDoStart, efeitoDe } from "./botoes";
 import { erroDeHtml, escaparHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
-import { createPixCharge, formatBRL, getTransactionStatus, isPaidStatus, PIX_VALIDADE_MS, valorCobrado } from "./amplopay";
+import { createPixCharge, formatBRL, PIX_VALIDADE_MS, valorCobrado } from "./amplopay";
+import { confirmarPedido, pedirConferencia } from "./confirmar-pagamento";
 import { deliverPlanAccess, notifySale } from "./delivery";
 import { logMessage } from "./conversations";
 import { atribuicao, registrarEvento, registrarPixPago, registrarReacoes, registrarStart } from "./events";
@@ -818,12 +819,13 @@ export async function handleBotUpdate(botId: string, update: any) {
         return;
       }
       if (order.amplopayId) {
-        const tx = await getTransactionStatus(order.amplopayId);
-        if (tx && isPaidStatus(tx.status)) {
-          await markOrderPaid(order.id);
+        const situacao = await confirmarPedido(order);
+        if (situacao === "pago") {
           await tg.api.sendMessage(chatId, "Pagamento confirmado ✅");
           return;
         }
+        // não deu para consultar: o cron de 1 minuto confere e entrega sozinho
+        if (situacao !== "nao_pago") await pedirConferencia(order.id);
       }
       await tg.api.sendMessage(chatId, "Ainda não identificamos o pagamento. Tente novamente em instantes.");
       return;
@@ -983,59 +985,57 @@ export async function handleBotUpdate(botId: string, update: any) {
   }
 }
 
+/** Sem conseguir confirmar na AmploPay por este tempo depois do vencimento, vence assim mesmo. */
+const VENCER_SEM_CONFIRMAR_MS = 24 * 3600_000;
+
+/** Vence os PIX fora do prazo, só depois de a AmploPay confirmar que não foram pagos. */
 export async function expirePendingOrdersAndDownsell() {
   let expired = 0;
   let downsells = 0;
-  for (let cycle = 0; cycle < 5; cycle++) {
-    const due = await prisma.order.findMany({
-      where: { status: "pending", expiresAt: { lte: new Date() } },
-      take: 50,
-    });
-    if (!due.length) break;
-    for (const o of due) {
-      if (o.amplopayId && !o.amplopayId.startsWith("mock_")) {
-        try {
-          const tx = await getTransactionStatus(o.amplopayId);
-          if (tx && isPaidStatus(tx.status)) {
-            await markOrderPaid(o.id);
-            continue;
-          }
-        } catch {
-          // segue para expirar
-        }
-      }
+  const due = await prisma.order.findMany({
+    where: { status: "pending", expiresAt: { lte: new Date() } },
+    orderBy: { expiresAt: "asc" },
+    take: 250,
+  });
+  for (const o of due) {
+    const situacao = await confirmarPedido(o);
+    if (situacao === "pago") continue;
+    if (situacao !== "nao_pago") {
+      // não deu para consultar: fica pendente e a próxima rodada tenta de novo
+      if (!o.expiresAt || Date.now() - o.expiresAt.getTime() < VENCER_SEM_CONFIRMAR_MS) continue;
+      console.error("[pagamento] vencido sem confirmação da AmploPay", o.id);
+    }
 
-      const claimed = await prisma.order.updateMany({
-        where: { id: o.id, status: "pending" },
-        data: { status: "expired" },
+    const claimed = await prisma.order.updateMany({
+      where: { id: o.id, status: "pending" },
+      data: { status: "expired" },
+    });
+    if (claimed.count === 0) continue;
+    expired += 1;
+    await registrarEvento({
+      tipo: "pix_expirado",
+      botId: o.botId,
+      telegramUserId: o.telegramUserId,
+      orderId: o.id,
+      valorCents: o.amountCents,
+    });
+    const { cancelOrderFollowUps } = await import("./followups");
+    await cancelOrderFollowUps(o.id, { keepAfterExpiry: true });
+    if (o.downsellSentAt) continue;
+    // Pedidos com a recuperação nova: o desconto (se houver) vem das etapas configuradas.
+    const hasRecovery = await prisma.followUp.count({
+      where: { orderId: o.id, type: { in: ["pix_recovery", "pix_recovery_late"] } },
+    });
+    if (hasRecovery > 0) continue;
+    try {
+      await sendDownsell(o.botId, Number(o.telegramUserId));
+      await prisma.order.update({
+        where: { id: o.id },
+        data: { downsellSentAt: new Date() },
       });
-      if (claimed.count === 0) continue;
-      expired += 1;
-      await registrarEvento({
-        tipo: "pix_expirado",
-        botId: o.botId,
-        telegramUserId: o.telegramUserId,
-        orderId: o.id,
-        valorCents: o.amountCents,
-      });
-      const { cancelOrderFollowUps } = await import("./followups");
-      await cancelOrderFollowUps(o.id, { keepAfterExpiry: true });
-      if (o.downsellSentAt) continue;
-      // Pedidos com a recuperação nova: o desconto (se houver) vem das etapas configuradas.
-      const hasRecovery = await prisma.followUp.count({
-        where: { orderId: o.id, type: { in: ["pix_recovery", "pix_recovery_late"] } },
-      });
-      if (hasRecovery > 0) continue;
-      try {
-        await sendDownsell(o.botId, Number(o.telegramUserId));
-        await prisma.order.update({
-          where: { id: o.id },
-          data: { downsellSentAt: new Date() },
-        });
-        downsells += 1;
-      } catch {
-        // ignore
-      }
+      downsells += 1;
+    } catch {
+      // ignore
     }
   }
   return { expired, downsells };

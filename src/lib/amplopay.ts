@@ -91,18 +91,34 @@ export async function verifyAmploPayCredentials() {
   }
 }
 
-export async function getTransactionStatus(transactionId: string) {
-  const keys = await loadKeys();
-  if (!keys.publicKey || !keys.secretKey) return null;
+/** Resposta da consulta: `pausaMs` = limite de consultas ou queda, só vale tentar de novo depois disso. */
+export type Consulta = { ok: true; status: string } | { ok: false; motivo: string; pausaMs?: number };
 
-  const url = new URL(`${AMPLOPAY_BASE}/gateway/transactions`);
-  url.searchParams.set("id", transactionId);
+const QUEDA_MS = 30_000;
 
-  const res = await fetch(url.toString(), {
-    headers: authHeaders(keys.publicKey, keys.secretKey),
-  });
-  if (!res.ok) return null;
-  return res.json();
+/** Status de uma cobrança. Falha na consulta NÃO quer dizer que não foi paga. Nunca lança erro. */
+export async function consultarTransacao(transactionId: string): Promise<Consulta> {
+  try {
+    const keys = await loadKeys();
+    if (!keys.publicKey || !keys.secretKey) return { ok: false, motivo: "credenciais ausentes" };
+
+    const url = new URL(`${AMPLOPAY_BASE}/gateway/transactions`);
+    url.searchParams.set("id", transactionId);
+    const res = await fetch(url.toString(), {
+      headers: authHeaders(keys.publicKey, keys.secretKey),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 429) {
+      const s = Number(res.headers.get("retry-after")) || 60;
+      return { ok: false, motivo: "limite de consultas", pausaMs: Math.min(300, Math.max(5, s + 1)) * 1000 };
+    }
+    if (!res.ok) return { ok: false, motivo: `HTTP ${res.status}`, ...(res.status >= 500 ? { pausaMs: QUEDA_MS } : {}) };
+    const tx = await res.json();
+    const status = String(tx?.status || tx?.transaction?.status || "");
+    return status ? { ok: true, status } : { ok: false, motivo: "resposta sem status" };
+  } catch (e) {
+    return { ok: false, motivo: e instanceof Error ? e.message : String(e), pausaMs: QUEDA_MS };
+  }
 }
 
 export async function createPixCharge(input: {

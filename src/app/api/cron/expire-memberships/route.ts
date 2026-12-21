@@ -4,7 +4,8 @@ import { expirePendingOrdersAndDownsell } from "@/lib/funnel";
 import { processDueChannelPosts } from "@/lib/channel-posts";
 import { processDueFollowUps } from "@/lib/followups";
 import { processDueMailings } from "@/lib/mailings";
-import { retryMissingDeliveries, syncPendingAmploPayPayments } from "@/lib/payment-sync";
+import { conferirPedidos, confirmarAvisados } from "@/lib/confirmar-pagamento";
+import { retryMissingDeliveries } from "@/lib/payment-sync";
 import { processMediaQueue } from "@/lib/media/library";
 import { verifyAllVaults } from "@/lib/vault";
 import { processarApagamentosVencidos } from "@/lib/pending-deletions";
@@ -28,12 +29,15 @@ export async function GET(req: Request) {
 
   await limparTravas().catch((e) => console.error("[travas] limpar", e instanceof Error ? e.message : e));
 
-  const amplopaySync = await syncPendingAmploPayPayments();
+  // a AmploPay limita as consultas: primeiro quem avisou que pagou, depois os vencendo e por fim o resto
+  const erro = (e: unknown) => ({ error: e instanceof Error ? e.message : String(e) });
+  const avisados = await confirmarAvisados().catch(erro);
+  const orders = await expirePendingOrdersAndDownsell().catch(erro);
+  const amplopaySync = await conferirPedidos().catch(erro);
   const deliveryRetry = await retryMissingDeliveries();
 
-  const [memberships, orders, posts, followUps, mailings] = await Promise.all([
+  const [memberships, posts, followUps, mailings] = await Promise.all([
     expireDueMemberships(),
-    expirePendingOrdersAndDownsell(),
     processDueChannelPosts(),
     processDueFollowUps(),
     processDueMailings(),
@@ -53,6 +57,7 @@ export async function GET(req: Request) {
     ok: true,
     apagadas,
     vaults,
+    avisados,
     amplopaySync,
     deliveryRetry,
     memberships,

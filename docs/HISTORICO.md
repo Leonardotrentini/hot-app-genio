@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-21: pagamento não se perde quando a AmploPay limita as consultas
+- **O que mudou:** (1) "não pago" e "não consegui consultar" agora são respostas diferentes (`consultarTransacao` em `src/lib/amplopay.ts`, no lugar de `getTransactionStatus`; regras em `src/lib/confirmar-pagamento.ts`). (2) Depois de um 429 ou queda, ninguém consulta até acabar a pausa pedida pela AmploPay. (3) Aviso de pagamento ou toque em "Já paguei" que não pôde ser conferido entra numa fila; o cron de 1 minuto confere e entrega. (4) O PIX só vence depois de confirmado que não foi pago; sem resposta por 24 h, vence assim mesmo. (5) Vencidos das últimas 48 h continuam sendo conferidos, até 3 por rodada. (6) Webhook sem o token certo: consulta a cobrança gravada no nosso pedido, e não o id recebido. Antes dava para confirmar com o id de uma cobrança paga e liberar outro pedido.
+- **Por quê:** a AmploPay responde 429 depois de uma ou duas consultas seguidas, e isso era lido como "não pago". O aviso levava 401 e o pedido vencia sem nova conferência.
+- **Testes:** 12 novos em `tests/confirmar-pagamento.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros. Lint sem erro novo. Não testado com um pagamento de verdade.
+- **Pendente:** cadastrar `AMPLOPAY_WEBHOOK_TOKEN` na Vercel e pagar um PIX real para conferir a entrega. Não achamos documentação pública do limite de consultas. Usa a tabela `travas`, sem migração nova.
+
 ## 2026-12-21: recuperação de PIX com mídia protegida e no horário
 - **O que mudou:** (1) cada etapa da recuperação tem "Spoiler" e "Proteger", ligados por padrão. Valem para a mídia enviada pelo painel e para a da Biblioteca; as opções aparecem na tela quando a etapa tem mídia. O código copia-e-cola vai em mensagem à parte e continua copiável. (2) A recuperação sai também no cron de 1 minuto (antes, só no de 5). Esse cron deixa as etapas do fluxo com o `despacharEtapas`, para não quebrar a distância entre elas. (3) Como o cron de 1 minuto pode chegar antes de o pedido ser marcado como vencido, a etapa passou a olhar também o horário do vencimento: não manda lembrete nem botões de um PIX que já venceu. (4) MCP 1.17.0: `spoiler` e `protegerConteudo` em `salvar_recuperacao_pix` e `listar_recuperacao_pix`.
 - **Atenção:** etapas já salvas e envios já agendados não têm esses campos, então também passam a sair com spoiler e proteção.

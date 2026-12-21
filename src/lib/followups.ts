@@ -1,7 +1,7 @@
 import { InlineKeyboard } from "grammy";
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
-import { formatBRL, getTransactionStatus, isPaidStatus } from "./amplopay";
+import { formatBRL } from "./amplopay";
 
 export async function schedulePixCadence(input: {
   botId: string;
@@ -25,7 +25,7 @@ export async function cancelOrderFollowUps(orderId: string, opts?: { keepAfterEx
 
 /** Reserva e manda um envio agendado. Se outro processo já pegou, não faz nada. */
 export async function processFollowUp(id: string): Promise<"sent" | "skipped" | "failed"> {
-  const { markOrderPaid, sendPlans } = await import("./funnel");
+  const { sendPlans } = await import("./funnel");
   const claimed = await prisma.followUp.updateMany({
     where: { id, status: "pending" },
     data: { status: "processing" },
@@ -54,9 +54,8 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
         return "skipped";
       }
       if (job.order.amplopayId && !job.order.amplopayId.startsWith("mock_")) {
-        const tx = await getTransactionStatus(job.order.amplopayId);
-        if (tx && isPaidStatus(tx.status)) {
-          await markOrderPaid(job.order.id);
+        const { confirmarPedido } = await import("./confirmar-pagamento");
+        if ((await confirmarPedido(job.order)) === "pago") {
           await prisma.followUp.update({
             where: { id: job.id },
             data: { status: "cancelled" },
