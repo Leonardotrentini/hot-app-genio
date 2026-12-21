@@ -27,3 +27,12 @@ export function isBlockedError(e: unknown) {
   const err = e as { error_code?: number; description?: string };
   return err?.error_code === 403;
 }
+
+const SEM_REENVIO = ["chat not found", "user is deactivated", "query is too old", "message is not modified"];
+
+/** 400 que dá o mesmo erro sempre: não adianta o Telegram reenviar o update. */
+export function erroSemReenvio(e: unknown) {
+  const err = e as { error_code?: number; description?: string };
+  const d = String(err?.description || "").toLowerCase();
+  return err?.error_code === 400 && SEM_REENVIO.some((x) => d.includes(x));
+}

@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-21: bloqueio do bot não trava mais o webhook
+- **O que mudou:** (1) quando a pessoa bloqueou o bot (403), o webhook marca o lead como bloqueado, cancela os envios dele e responde 200. Erros 400 que sempre se repetem ("chat not found", "query is too old" etc.) também respondem 200. Rede, 5xx e 429 continuam 500, para o Telegram tentar de novo. (2) O mesmo update do mesmo bot é ignorado por 24 h (tabela nova `travas`, `src/lib/travas.ts`), a não ser que a 1ª tentativa tenha dado erro passageiro. O cron de 5 minutos limpa as vencidas.
+- **Por quê:** o Telegram reenviava sem parar o /start de quem bloqueou. Eram 9 pessoas gerando cerca de 75 "starts" por hora, com a cadência reagendada a cada vez.
+- **Testes:** 6 novos em `tests/webhook-telegram.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros. Trava conferida no Postgres de produção: de 10 tentativas ao mesmo tempo, só 1 pegou. Lint: 34 erros antigos, nenhum novo.
+- **Pendente:** nada em produção: `prisma/manual-migrations/2026-12-21_travas/up.sql` já aplicada e conferida em 2026-12-21, antes do deploy. No outro PC, `npx prisma generate`. Os "starts" repetidos já gravados continuam nos relatórios. Sem variável nova.
+
 ## 2026-12-19: rastreamento pronto para rodar anúncio
 - **O que mudou:** (1) "Entrou no grupo" não dispara mais em canal de entrega de plano nem em cofre (`canalFechado` em `src/lib/tracking.ts`); continua valendo para o grupo de prévias e para quem chega por link `/go`. (2) Tela de Rastreamento: explicação de cada destino, "x1" renomeado para "Conta pessoal (x1 sem bot)", cofres fora da lista de grupos, "Copiar link" e "Excluir" nos links, parâmetros de URL para o anúncio, aviso de pixel com código de teste e botão para tirá-lo, e texto dizendo que o webhook é opcional. (3) Cadastrar o @ de um bot como conta pessoal é recusado com a orientação certa.
 - **Por quê:** a entrada de compradores no VIP contaria como entrada no grupo de prévias, e a tela não deixava claro que um bot de x1 usa o destino "Bot".

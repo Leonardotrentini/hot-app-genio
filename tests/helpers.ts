@@ -45,6 +45,9 @@ export function fakePrisma() {
     x1Conversa: model(),
     x1Venda: model(),
     pendingDeletion: model(),
+    trava: model(),
+    /** travas: 1 = pegou, 0 = outro processo está com ela */
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: vi.fn(async (ops: unknown[]) => Promise.all(ops)),
   };
 }

@@ -767,3 +767,12 @@ model PendingDeletion {
   @@index([status, deleteAt])
   @@map("pending_deletions")
 }
+
+/// Trava curta com validade (src/lib/travas.ts): update do Telegram já recebido, PIX sendo gerado.
+model Trava {
+  id        String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("travas")
+}
