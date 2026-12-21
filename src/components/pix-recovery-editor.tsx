@@ -13,6 +13,10 @@ type Step = {
   text: string;
   mediaUrl?: string | null;
   mediaType?: "photo" | "video" | null;
+  /** mídia da Biblioteca, escolhida pelo MCP */
+  mediaId?: string | null;
+  spoiler: boolean;
+  protegerConteudo: boolean;
   pixButtons: boolean;
   showPlans: boolean;
   discountPct?: number | null;
@@ -92,6 +96,8 @@ export function PixRecoveryEditor({
                 when: "after_expiry",
                 delayMinutes: 1440,
                 text: "Oi {nome}, ainda dá tempo 😘",
+                spoiler: true,
+                protegerConteudo: true,
                 pixButtons: false,
                 showPlans: true,
                 discountPct: null,
@@ -310,6 +316,26 @@ export function PixRecoveryEditor({
                   </>
                 ) : null}
               </div>
+              {s.mediaUrl || s.mediaId ? (
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-fg">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={s.spoiler}
+                      onChange={(e) => update(s.id, { spoiler: e.target.checked })}
+                    />
+                    Spoiler (só aparece ao tocar)
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={s.protegerConteudo}
+                      onChange={(e) => update(s.id, { protegerConteudo: e.target.checked })}
+                    />
+                    Proteger (sem encaminhar nem salvar)
+                  </label>
+                </div>
+              ) : null}
 
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-fg">
                 <label className="flex items-center gap-2">

@@ -24,6 +24,10 @@ export const recoveryStepSchema = z.object({
   mediaType: z.enum(["photo", "video"]).nullable().optional(),
   /** Mídia da Biblioteca do bot (alternativa ao upload do painel) */
   mediaId: z.string().nullable().optional(),
+  /** Mídia coberta de faíscas até a pessoa tocar (has_spoiler) */
+  spoiler: z.boolean().default(true),
+  /** Mídia sem encaminhar nem salvar (protect_content) */
+  protegerConteudo: z.boolean().default(true),
   pixButtons: z.boolean().default(false),
   showPlans: z.boolean().default(false),
   discountPct: z.number().int().min(0).max(90).nullable().optional(),
@@ -45,6 +49,8 @@ export const DEFAULT_RECOVERY: RecoveryConfig = {
       when: "after_pix",
       delayMinutes: 10,
       text: "⏰ Lembrete: seu PIX de {valor} ainda está pendente.\n\nPague agora para liberar o acesso.",
+      spoiler: true,
+      protegerConteudo: true,
       pixButtons: true,
       showPlans: false,
       discountPct: null,
@@ -54,6 +60,8 @@ export const DEFAULT_RECOVERY: RecoveryConfig = {
       when: "after_pix",
       delayMinutes: 20,
       text: "🔥 Última chance! O PIX de {valor} expira em breve.\n\nToque em Verificar após pagar.",
+      spoiler: true,
+      protegerConteudo: true,
       pixButtons: true,
       showPlans: false,
       discountPct: null,
@@ -63,6 +71,8 @@ export const DEFAULT_RECOVERY: RecoveryConfig = {
       when: "after_expiry",
       delayMinutes: 0,
       text: "😉 Seu PIX venceu, mas separei 10% de desconto pra você. Escolha:",
+      spoiler: true,
+      protegerConteudo: true,
       pixButtons: false,
       showPlans: true,
       discountPct: 10,
@@ -170,6 +180,7 @@ export async function sendRecoveryStep(input: {
     status: string;
     amountCents: number;
     createdAt: Date;
+    expiresAt?: Date | null;
     pixCopyPaste: string | null;
     plan: { name: string } | null;
   };
@@ -186,7 +197,9 @@ export async function sendRecoveryStep(input: {
     },
   });
   if (order.status === "paid" || paidAfter > 0) return false;
-  if (step.when === "after_pix" && order.status !== "pending") return false;
+  // o cron de 1 minuto pode chegar antes de o pedido virar "expired": vale também o horário do vencimento
+  const venceu = order.status !== "pending" || Boolean(order.expiresAt && order.expiresAt.getTime() <= Date.now());
+  if (step.when === "after_pix" && venceu) return false;
 
   const { formatBRL } = await import("./amplopay");
   const lead = await prisma.lead.findFirst({
@@ -199,7 +212,7 @@ export async function sendRecoveryStep(input: {
     nome: lead?.firstName || "amor",
   });
 
-  const pixLive = step.pixButtons && order.status === "pending";
+  const pixLive = step.pixButtons && !venceu;
   const kb = pixLive
     ? new InlineKeyboard()
         .text("🔎 Já paguei", `verify:${order.id}`)
@@ -217,7 +230,12 @@ export async function sendRecoveryStep(input: {
       const { resolveLibraryMedia } = await import("./media/library");
       const { sendLibraryMedia } = await import("./media/send");
       const items = await resolveLibraryMedia(botId, [step.mediaId]);
-      await sendLibraryMedia(tg.api as never, chatId, items, { text, replyMarkup: kb });
+      await sendLibraryMedia(tg.api as never, chatId, items, {
+        text,
+        replyMarkup: kb,
+        spoiler: step.spoiler,
+        proteger: step.protegerConteudo,
+      });
       sentLibrary = true;
     } catch (e) {
       console.error("[pix-recovery] mídia da biblioteca falhou, enviando só texto", e);
@@ -227,9 +245,14 @@ export async function sendRecoveryStep(input: {
   if (sentLibrary) {
     // já foi com a legenda
   } else if (step.mediaUrl) {
-    const caption = text.slice(0, 1024) || undefined;
-    if (step.mediaType === "video") await tg.api.sendVideo(chatId, step.mediaUrl, { caption, ...extra });
-    else await tg.api.sendPhoto(chatId, step.mediaUrl, { caption, ...extra });
+    const midia = {
+      caption: text.slice(0, 1024) || undefined,
+      ...extra,
+      ...(step.spoiler ? { has_spoiler: true } : {}),
+      ...(step.protegerConteudo ? { protect_content: true } : {}),
+    };
+    if (step.mediaType === "video") await tg.api.sendVideo(chatId, step.mediaUrl, midia);
+    else await tg.api.sendPhoto(chatId, step.mediaUrl, midia);
   } else if (text && !textGoesInPlans) {
     await tg.api.sendMessage(chatId, text, extra);
   }

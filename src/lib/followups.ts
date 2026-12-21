@@ -191,9 +191,10 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
   return "failed";
 }
 
-export async function processDueFollowUps(limit = 40) {
+/** semFluxo: deixa as etapas flow_v2 para o despacharEtapas, que respeita a distância entre elas. */
+export async function processDueFollowUps(limit = 40, opts: { semFluxo?: boolean } = {}) {
   const due = await prisma.followUp.findMany({
-    where: { status: "pending", runAt: { lte: new Date() } },
+    where: { status: "pending", runAt: { lte: new Date() }, ...(opts.semFluxo ? { type: { not: "flow_v2" } } : {}) },
     orderBy: { runAt: "asc" },
     take: limit,
     select: { id: true },

@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-21: recuperação de PIX com mídia protegida e no horário
+- **O que mudou:** (1) cada etapa da recuperação tem "Spoiler" e "Proteger", ligados por padrão. Valem para a mídia enviada pelo painel e para a da Biblioteca; as opções aparecem na tela quando a etapa tem mídia. O código copia-e-cola vai em mensagem à parte e continua copiável. (2) A recuperação sai também no cron de 1 minuto (antes, só no de 5). Esse cron deixa as etapas do fluxo com o `despacharEtapas`, para não quebrar a distância entre elas. (3) Como o cron de 1 minuto pode chegar antes de o pedido ser marcado como vencido, a etapa passou a olhar também o horário do vencimento: não manda lembrete nem botões de um PIX que já venceu. (4) MCP 1.17.0: `spoiler` e `protegerConteudo` em `salvar_recuperacao_pix` e `listar_recuperacao_pix`.
+- **Atenção:** etapas já salvas e envios já agendados não têm esses campos, então também passam a sair com spoiler e proteção.
+- **Testes:** 7 novos em `tests/recuperacao-midia.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros. Lint sem erro novo. Tela não aberta no navegador e envio não testado com Telegram de verdade.
+- **Pendente:** nada. Sem migração nem variável nova.
+
 ## 2026-12-21: fluxo do /start pausa enquanto há PIX pendente
 - **O que mudou:** etapas "Sem compra" e "Após o start" não saem enquanto a pessoa tem PIX válido no bot. Voltam 10 min depois do vencimento, com 1 min entre as que foram adiadas. Quem paga continua tendo as "Sem compra" canceladas. A recuperação de PIX não mudou. Arquivo: `src/lib/flow-steps.ts` (`runFlowJob`).
 - **Por quê:** a recuperação e o fluxo saíam juntos e enchiam o chat.

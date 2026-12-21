@@ -1536,6 +1536,8 @@ export const tools: McpTool[] = [
           texto: s.text,
           midiaId: s.mediaId ?? null,
           temMidiaDoPainel: Boolean(s.mediaUrl),
+          spoiler: s.spoiler,
+          protegerConteudo: s.protegerConteudo,
           botoesPix: s.pixButtons,
           mostrarPlanos: s.showPlans,
           descontoPct: s.discountPct ?? null,
@@ -1549,7 +1551,7 @@ export const tools: McpTool[] = [
     description:
       "Substitui a recuperação de PIX do bot (até 10 etapas). quando: apos_gerar_pix (cancelada se pagar ou o PIX vencer) " +
       "ou apos_vencer_pix. Texto aceita {nome}, {plano} e {valor}. botoesPix = botões Já paguei/Copiar PIX (só antes de vencer). " +
-      "mostrarPlanos + descontoPct = lista de planos com desconto. midiaId = mídia pronta da Biblioteca do bot. " +
+      "mostrarPlanos + descontoPct = lista de planos com desconto. midiaId = mídia pronta da Biblioteca do bot; ela sai com spoiler e protegerConteudo, a não ser que venham false. " +
       "Vale para os próximos PIX gerados.",
     input: z.object({
       botId: id,
@@ -1561,6 +1563,8 @@ export const tools: McpTool[] = [
             esperarMinutos: z.number().int().min(0).max(60 * 24 * 7),
             texto: z.string().max(3500).default(""),
             midiaId: z.string().nullable().optional(),
+            spoiler: z.boolean().default(true).describe(DESC_SPOILER),
+            protegerConteudo: z.boolean().default(true).describe(DESC_PROTEGER),
             botoesPix: z.boolean().default(false),
             mostrarPlanos: z.boolean().default(false),
             descontoPct: z.number().int().min(0).max(90).nullable().optional(),
@@ -1587,6 +1591,8 @@ export const tools: McpTool[] = [
           mediaId: e.midiaId ?? null,
           mediaUrl: null,
           mediaType: null,
+          spoiler: e.spoiler,
+          protegerConteudo: e.protegerConteudo,
           pixButtons: e.botoesPix,
           showPlans: e.mostrarPlanos,
           discountPct: e.descontoPct ?? null,
