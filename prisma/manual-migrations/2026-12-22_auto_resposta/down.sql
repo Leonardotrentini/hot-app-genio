@@ -1,0 +1,2 @@
+ALTER TABLE "Bot" DROP COLUMN IF EXISTS "autoRespostaPixTexto";
+ALTER TABLE "Bot" DROP COLUMN IF EXISTS "autoRespostaTexto";

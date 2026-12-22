@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: auto-resposta quando o lead escreve no bot
+- **O que mudou:** quem escreve um texto no bot recebe uma mensagem curta com os botões dos planos ativos. Com PIX pendente, recebe como pagar no copia e cola e os botões Copiar PIX e Já paguei do PIX dele. No máximo uma a cada 30 minutos por lead. Fica desligada até o bot ter um texto: painel, em Bots → bot → Configurações → Auto-resposta, ou `textoAutoResposta` e `textoAutoRespostaPix` em `atualizar_bot` (MCP). Aparece em Conversas com `[auto-resposta]`. Código em `src/lib/auto-resposta.ts`.
+- **Por quê:** quem escrevia ficava sem resposta. Ela usa um tipo próprio na fila (`auto_resposta`), então não pula nem atrasa etapas. Para manter 1 minuto entre mensagens, é ela que espera (`vagaNaConversa` em `src/lib/conversa.ts`): sai na hora se ninguém falou no último minuto e nada sai no próximo; sem vaga em 10 minutos, não sai. Durante a recuperação, os planos vão com o desconto que o lead já recebeu.
+- **Testes:** `tests/auto-resposta.test.ts` (18); `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo. Não testado com um lead de verdade, e o cartão do painel não foi conferido no navegador.
+- **Pendente:** escrever o texto em cada bot que for usar. A migração `2026-12-22_auto_resposta` (duas colunas novas em `Bot`) já foi aplicada em produção. Sem variável nova.
+
 ## 2026-12-22: mudar a legenda de um post já enviado
 - **O que mudou:** o botão "Trocar mídia" virou "Editar legenda e mídia" (ou só "Editar legenda" em álbum e post de texto): muda a legenda, a mídia ou as duas no mesmo post do canal. Os links do bot levam o código do post, os botões ficam, e a tela avisa se a legenda perdeu o link. `trocar-midia` virou `editar-enviado` (`src/lib/editar-enviado.ts`, `POST /api/channel-posts/editar-enviado`). MCP 1.19.0: `editar_post_enviado` no lugar de `trocar_midia_post`.
 - **Por quê:** a foto nova nem sempre combina com o texto que estava no post.

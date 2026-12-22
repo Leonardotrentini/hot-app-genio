@@ -47,6 +47,7 @@ import {
   updateStep,
 } from "@/lib/flow-steps";
 import { lerBonus } from "@/lib/bonus";
+import { AUTO_RESPOSTA_PIX_PADRAO, MAX_AUTO_RESPOSTA } from "@/lib/auto-resposta-texto";
 import { botoesDoStart, EFEITO_IDS, MAX_BOTOES, type Botao } from "@/lib/botoes";
 import { bonusSchema } from "@/lib/bonus-entrega";
 import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
@@ -201,6 +202,7 @@ export const tools: McpTool[] = [
         cofre: v.definido ? { titulo: v.titulo, chatId: v.chatId, status: v.status } : { status: "nao_definido" },
         botoesStart: extra ? botoesDoStart(extra) : [],
         efeitoStart: extra?.startEfeito ?? null,
+        autoResposta: { ativa: Boolean(b.autoRespostaTexto), texto: b.autoRespostaTexto || null, textoPix: b.autoRespostaPixTexto || AUTO_RESPOSTA_PIX_PADRAO },
         midiaStartId: extra?.startMediaId ?? null,
         spoilerStart: extra?.startSpoiler ?? false,
         protegerConteudoStart: extra?.startProtegerConteudo ?? false,
@@ -466,7 +468,8 @@ export const tools: McpTool[] = [
       "Altera um bot: mensagem do /start, mídia do /start (midiaStartId da biblioteca; null remove), ativar/pausar e o botão " +
       "do /start: textoBotaoPlanos, botaoPlanosAtivo:false (sem botão — use em bot sem planos) ou urlBotao (o botão vira link; " +
       "null volta a mostrar os planos). Pausar desliga as vendas desse bot. Mídia do /start: spoilerStart (faíscas), " +
-      "protegerConteudoStart (sem encaminhar/salvar) e apagarStartAposSegundos (5–3600, null não apaga; o botão fica no chat).",
+      "protegerConteudoStart (sem encaminhar/salvar) e apagarStartAposSegundos (5–3600, null não apaga; o botão fica no chat). " +
+      "Auto-resposta quando o lead escreve no bot: textoAutoResposta (liga; vazio ou null desliga) e textoAutoRespostaPix (quem tem PIX pendente).",
     input: z.object({
       botId: id,
       mensagemStart: z.string().optional(),
@@ -480,9 +483,21 @@ export const tools: McpTool[] = [
       spoilerStart: z.boolean().optional().describe(DESC_SPOILER),
       protegerConteudoStart: z.boolean().optional().describe(DESC_PROTEGER),
       apagarStartAposSegundos: apagarSchema.optional().describe(DESC_APAGAR),
+      textoAutoResposta: z
+        .string()
+        .max(MAX_AUTO_RESPOSTA)
+        .nullable()
+        .optional()
+        .describe("Mensagem curta quando o lead escreve um texto no bot; vai com os botões dos planos ativos. Aceita {nome}. No máximo 1 a cada 30 min por lead. Vazio ou null = desligada"),
+      textoAutoRespostaPix: z
+        .string()
+        .max(MAX_AUTO_RESPOSTA)
+        .nullable()
+        .optional()
+        .describe("No lugar dela, para quem tem PIX pendente; vai com os botões Copiar PIX e Já paguei. Aceita {nome}, {plano} e {valor}. Vazio ou null = texto padrão"),
     }),
     annotations: { destructiveHint: false, idempotentHint: true },
-    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao, botoesStart, efeitoStart, spoilerStart, protegerConteudoStart, apagarStartAposSegundos }) => {
+    run: async ({ botId, mensagemStart, midiaStartId, ativo, textoBotaoPlanos, botaoPlanosAtivo, urlBotao, botoesStart, efeitoStart, spoilerStart, protegerConteudoStart, apagarStartAposSegundos, textoAutoResposta, textoAutoRespostaPix }) => {
       if (botoesStart === undefined && (textoBotaoPlanos !== undefined || botaoPlanosAtivo !== undefined || urlBotao !== undefined)) {
         const b = await prisma.bot.findUnique({ where: { id: botId }, select: { startBotoesJson: true } });
         if (b?.startBotoesJson) throw new Error("Este bot tem botões próprios no /start: altere por botoesStart (veja os atuais em ver_bot)");
@@ -500,7 +515,7 @@ export const tools: McpTool[] = [
           data: midiaData,
           select: { startMediaId: true, startSpoiler: true, startProtegerConteudo: true, startApagarAposSegundos: true },
         });
-        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined && botaoPlanosAtivo === undefined && urlBotao === undefined && botoesStart === undefined && efeitoStart === undefined) {
+        if (mensagemStart === undefined && ativo === undefined && textoBotaoPlanos === undefined && botaoPlanosAtivo === undefined && urlBotao === undefined && botoesStart === undefined && efeitoStart === undefined && textoAutoResposta === undefined && textoAutoRespostaPix === undefined) {
           return {
             ok: true,
             botId,
@@ -521,6 +536,8 @@ export const tools: McpTool[] = [
           ...(botaoPlanosAtivo !== undefined ? { ctaEnabled: botaoPlanosAtivo } : {}),
           ...(botoesStart !== undefined ? { startBotoes: botoesStart as Botao[] | null } : {}),
           ...(efeitoStart !== undefined ? { startEfeito: efeitoStart } : {}),
+          ...(textoAutoResposta !== undefined ? { autoRespostaTexto: textoAutoResposta } : {}),
+          ...(textoAutoRespostaPix !== undefined ? { autoRespostaPixTexto: textoAutoRespostaPix } : {}),
           ...(urlBotao !== undefined ? { ctaUrl: urlBotao, ...(urlBotao ? { ctaEnabled: true } : {}) } : {}),
         },
       });

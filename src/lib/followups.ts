@@ -156,6 +156,13 @@ async function enviarFollowUp(job: Job): Promise<Resultado> {
           data: { downsellSentAt: new Date() },
         });
       }
+    } else if (job.type === "auto_resposta") {
+      const { enviarAutoResposta } = await import("./auto-resposta");
+      const r = await enviarAutoResposta(job, tg.api);
+      if (r !== true) {
+        await prisma.followUp.update({ where: { id: job.id }, data: r ? { status: "pending", runAt: r } : { status: "cancelled" } });
+        return "skipped";
+      }
     } else if (job.type === "flow_step") {
       const payload = JSON.parse(job.payloadJson || "{}") as {
         stepId?: string;

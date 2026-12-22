@@ -3,6 +3,7 @@
  * Vale entre todas as filas (sequência do /start, recuperação de PIX e avisos de acesso).
  */
 import { PIX_VALIDADE_MS } from "./amplopay";
+import { limitarDesconto } from "./botoes";
 import { prisma } from "./prisma";
 import { pegarTrava, soltarTrava } from "./travas";
 
@@ -32,16 +33,16 @@ export const dadosPulado = (payloadJson: string, motivo: MotivoPulo) => ({
 
 type Lead = { botId: string; telegramUserId: string };
 
-/** Há PIX pendente e ainda valendo do lead neste bot? */
-async function pixValendo({ botId, telegramUserId }: Lead) {
+/** PIX pendente e ainda valendo do lead neste bot (o mais novo). */
+export async function pixValendo({ botId, telegramUserId }: Lead) {
   const agora = Date.now();
   const o = await prisma.order.findFirst({
     where: { botId, telegramUserId, status: "pending", createdAt: { gt: new Date(agora - PIX_VALIDADE_MS) } },
     orderBy: { createdAt: "desc" },
-    select: { createdAt: true, expiresAt: true },
+    include: { plan: { select: { name: true } } },
   });
-  if (!o) return false;
-  return (o.expiresAt?.getTime() ?? o.createdAt.getTime() + PIX_VALIDADE_MS) > agora;
+  if (!o) return null;
+  return (o.expiresAt?.getTime() ?? o.createdAt.getTime() + PIX_VALIDADE_MS) > agora ? o : null;
 }
 
 /**
@@ -96,6 +97,55 @@ export async function falouAgoraPouco(job: Lead & { id: string; type: string; pa
     if (eu.rapida || outra.rapida) return false;
     return r.updatedAt.getTime() > agora - INTERVALO_MS + FOLGA_ENVIO_MS;
   });
+}
+
+/** Envio na fila há mais que isso não vai sair agora. */
+const ATRASO_MAX_MS = 5 * 60_000;
+/** Folga para a etapa vizinha, que leva alguns segundos para sair. */
+const RESPIRO_MS = 5_000;
+
+/**
+ * Primeiro horário em que cabe uma mensagem fora da cadência: 1 minuto depois da última automática e 1 minuto
+ * antes da próxima, para nenhuma etapa precisar esperar por ela. null = não há vaga até `limite`.
+ */
+export async function vagaNaConversa(lead: Lead, limite: Date) {
+  const agora = Date.now();
+  const { botId, telegramUserId } = lead;
+  const base = { botId, telegramUserId, type: { in: TIPOS } };
+  const [enviadas, fila, emRecuperacao] = await Promise.all([
+    prisma.followUp.findMany({ where: { ...base, status: "sent", updatedAt: { gt: new Date(agora - INTERVALO_MS) } }, select: { updatedAt: true } }),
+    prisma.followUp.findMany({
+      where: {
+        ...base,
+        status: { in: ["pending", "processing"] },
+        runAt: { gt: new Date(agora - ATRASO_MAX_MS), lt: new Date(limite.getTime() + INTERVALO_MS) },
+      },
+      orderBy: { runAt: "asc" },
+      select: { type: true, payloadJson: true, runAt: true },
+    }),
+    recuperacaoNaConversa(lead),
+  ]);
+  let vaga = Math.max(agora, ...enviadas.map((e) => e.updatedAt.getTime() + INTERVALO_MS));
+  for (const f of fila) {
+    // com a recuperação falando, as etapas do fluxo vão ser puladas e não ocupam lugar
+    if (emRecuperacao && f.type === "flow_v2" && lerPayload(f.payloadJson).gatilho !== "apos_compra") continue;
+    const sai = Math.max(f.runAt.getTime(), agora);
+    if (vaga < sai + INTERVALO_MS && sai < vaga + INTERVALO_MS) vaga = sai + INTERVALO_MS + RESPIRO_MS;
+  }
+  return vaga <= limite.getTime() ? new Date(vaga) : null;
+}
+
+/** Desconto que o lead já tem na recuperação em andamento (0 = nenhum). */
+export async function descontoEmAberto({ botId, telegramUserId }: Lead) {
+  const daRecuperacao = { botId, telegramUserId, type: "pix_recovery_late" };
+  const proxima = await prisma.followUp.findFirst({ where: { ...daRecuperacao, status: "pending" }, orderBy: { runAt: "asc" } });
+  if (!proxima) return 0;
+  const ultima = await prisma.followUp.findFirst({
+    where: { ...daRecuperacao, orderId: proxima.orderId, status: "sent" },
+    orderBy: { updatedAt: "desc" },
+  });
+  const step = ultima ? (lerPayload(ultima.payloadJson).step as { discountPct?: number | null } | undefined) : undefined;
+  return limitarDesconto(Math.max(Number(step?.discountPct) || 0, Number(lerPayload(proxima.payloadJson).descontoDoPedido) || 0));
 }
 
 const TRAVA_ENVIO_MS = 90_000;

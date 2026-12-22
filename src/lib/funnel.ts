@@ -682,6 +682,12 @@ export async function handleBotUpdate(botId: string, update: any) {
       if (!ran && !sentSteps) await sendWelcome(botId, chatId, username);
       return;
     }
+
+    if (bot.autoRespostaTexto?.trim()) {
+      const { autoResponder, ehTextoLivre } = await import("./auto-resposta");
+      if (ehTextoLivre(msg.text)) await autoResponder({ botId, telegramUserId: String(chatId) });
+      return;
+    }
   }
 
   const cq = update.callback_query;

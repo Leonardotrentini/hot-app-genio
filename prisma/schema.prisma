@@ -77,6 +77,9 @@ model Bot {
   startBotoesJson String?
   /// Animação ao chegar: chave de EFEITOS em src/lib/botoes.ts
   startEfeito     String?
+  /// Resposta quando o lead escreve no bot (vazio = desligada) e a versão para quem tem PIX pendente (vazio = texto padrão)
+  autoRespostaTexto    String?
+  autoRespostaPixTexto String?
   media         Media[]
   mediaImportJobs MediaImportJob[]
   flowSteps     FlowStep[]

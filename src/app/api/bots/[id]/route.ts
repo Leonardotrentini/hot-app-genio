@@ -5,6 +5,7 @@ import { deleteBotWebhook, getWebhookInfo, setBotWebhook } from "@/lib/telegram"
 import { resolveLibraryMedia } from "@/lib/media/library";
 import { botoesDoStart, EFEITO_IDS, MAX_BOTOES } from "@/lib/botoes";
 import { botaoSchema, validateRefs } from "@/lib/flow-steps";
+import { MAX_AUTO_RESPOSTA } from "@/lib/auto-resposta-texto";
 import { botFlowSchema, parseBotFlow, seedFlowFromBot } from "@/lib/bot-flow";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,6 +20,9 @@ const patchSchema = z.object({
   /** null volta ao botão único (ctaText/ctaUrl) */
   startBotoes: z.array(botaoSchema).max(MAX_BOTOES).nullable().optional(),
   startEfeito: z.enum(EFEITO_IDS).nullable().optional(),
+  /** vazio ou null desliga */
+  autoRespostaTexto: z.string().trim().max(MAX_AUTO_RESPOSTA).nullable().optional(),
+  autoRespostaPixTexto: z.string().trim().max(MAX_AUTO_RESPOSTA).nullable().optional(),
   isActive: z.boolean().optional(),
   registerWebhook: z.boolean().optional(),
   ctaEnabled: z.boolean().optional(),
@@ -90,6 +94,8 @@ export async function GET(_req: Request, ctx: Ctx) {
     startApagarAposSegundos: bot.startApagarAposSegundos,
     startBotoes: botoesDoStart(bot),
     startEfeito: bot.startEfeito,
+    autoRespostaTexto: bot.autoRespostaTexto,
+    autoRespostaPixTexto: bot.autoRespostaPixTexto,
     ctaEnabled: bot.ctaEnabled,
     ctaText: bot.ctaText,
     mode: bot.mode,
@@ -183,6 +189,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     quietEnabled: updated.quietEnabled,
     quietStart: updated.quietStart,
     quietEnd: updated.quietEnd,
+    autoRespostaTexto: updated.autoRespostaTexto,
+    autoRespostaPixTexto: updated.autoRespostaPixTexto,
     mode: updated.mode,
     flowGraph: updated.flowGraph,
   });

@@ -40,6 +40,15 @@ Em **Planos**, cada plano aceita até 5 bônus. Eles saem depois do acesso, cada
 
 Se o bot não conseguir enviar um bônus, ele também aparece em Transações para entregar à mão.
 
+## Auto-resposta
+
+Quando o lead escreve um texto no bot (que não seja comando), ele recebe uma mensagem curta com os botões dos planos ativos.
+Com PIX pendente, recebe como pagar no copia e cola e os botões do PIX dele. Configure em Bots → bot → Configurações →
+Auto-resposta, ou no MCP (`atualizar_bot`: `textoAutoResposta` e `textoAutoRespostaPix`). Mensagem vazia = desligada.
+
+Sai no máximo uma a cada 30 minutos por lead e não mexe na sequência do fluxo: se outra mensagem automática saiu há menos
+de 1 minuto ou vai sair no próximo, a resposta espera a vez dela (até 10 minutos).
+
 ## Mídia protegida nas etapas (Cadência)
 
 Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP). A mensagem padrão do /start tem as mesmas opções, em Configurações ou no topo do Fluxo do bot (no MCP, `atualizar_bot`):
