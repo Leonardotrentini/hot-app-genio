@@ -101,7 +101,8 @@ Reprogramar e Apagar embaixo de cada um. Na lista, use **Ver como no Telegram**.
 
 **Editar legenda e mídia** (posts já enviados): muda a legenda, a foto/vídeo ou as duas no próprio canal, sem mudar o lugar
 nem os botões. A mídia nova vem da Biblioteca ou do computador; a antiga fica na Biblioteca, na pasta `trocadas`. Em álbum e
-post só de texto muda só o texto. No MCP: `editar_post_enviado`.
+post só de texto muda só o texto. Post antigo, enviado antes de o painel guardar o número da mensagem, pede o link do post na
+primeira edição. No MCP: `editar_post_enviado`.
 
 ## Botões nos posts de canal
 

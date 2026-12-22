@@ -3,7 +3,7 @@ import { fakePrisma } from "./helpers";
 
 const db = fakePrisma();
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-const { editarPostEnviado, motivoNaoEdita, motivoNaoTroca } = await import("@/lib/editar-enviado");
+const { editarPostEnviado, lerLinkDoPost, motivoNaoEdita, motivoNaoTroca, precisaDoLink, vincularPostPeloLink } = await import("@/lib/editar-enviado");
 
 const post = (o: Record<string, unknown> = {}) => ({
   id: "p1", status: "sent", botId: "b1", message: 'oi <a href="https://t.me/x_bot?start=previas">vem</a>', mediaType: "video",
@@ -154,5 +154,60 @@ describe("mudar a legenda de um post enviado", () => {
     expect(motivoNaoEdita(post({ telegramMessageIdsJson: "[]" }))).toMatch(/à mão/);
     expect(motivoNaoEdita(post({ mediaType: "album" }))).toBeNull();
     expect(api.editMessageCaption).not.toHaveBeenCalled();
+  });
+});
+
+describe("post antigo, sem o id da mensagem: libera pelo link", () => {
+  const sentAt = new Date("2026-12-11T15:00:22Z");
+  const antigo = (o: Record<string, unknown> = {}) => post({ telegramMessageIdsJson: "[]", sentAt, channelId: "c1", ...o });
+  const apiLink = { getChat: vi.fn(), forwardMessage: vi.fn(), deleteMessage: vi.fn() };
+  const vincular = (link = "https://t.me/c/300/12") => vincularPostPeloLink({ postId: "p1", link }, apiLink as never);
+  const copia = (date: number, o: Record<string, unknown> = { video: { file_id: "V" } }) => ({
+    message_id: 9, forward_origin: { type: "channel", date }, ...o,
+  });
+
+  beforeEach(() => {
+    db.channelPost.findUnique.mockResolvedValue(antigo());
+    db.channelPost.findMany.mockResolvedValue([]);
+    apiLink.getChat.mockResolvedValue({ username: "Previas_Canal" });
+    apiLink.deleteMessage.mockResolvedValue(true);
+    apiLink.forwardMessage.mockResolvedValue(copia(sentAt.getTime() / 1000 - 20));
+  });
+
+  it("lê link privado e público e recusa o resto", () => {
+    expect(lerLinkDoPost(" https://t.me/c/300/12?single ")).toEqual({ canal: { interno: "300" }, msgId: 12 });
+    expect(lerLinkDoPost("t.me/Previas_Canal/7")).toEqual({ canal: { username: "previas_canal" }, msgId: 7 });
+    for (const l of ["https://t.me/+abc", "https://t.me/x_bot?start=1", "https://evil.com/c/300/12", "12"]) expect(lerLinkDoPost(l)).toBeNull();
+  });
+
+  it("confere canal, mídia e hora, apaga a cópia e guarda o id", async () => {
+    expect(await vincular()).toMatchObject({ ok: true, podeTrocarMidia: true });
+    expect(apiLink.forwardMessage).toHaveBeenCalledWith("-100200", "-100300", 12, { disable_notification: true });
+    expect(apiLink.deleteMessage).toHaveBeenCalledWith("-100200", 9);
+    expect(db.channelPost.update.mock.calls[0][0].data).toEqual({ telegramMessageIdsJson: "[12]" });
+    await vincular("https://t.me/previas_canal/12");
+    expect(db.channelPost.update).toHaveBeenCalledTimes(2);
+  });
+
+  it("link de outro canal, de outro post ou apagado: não guarda nada", async () => {
+    await expect(vincular("https://t.me/c/999/12")).rejects.toThrow(/outro canal/);
+    await expect(vincular("https://t.me/outro_canal/12")).rejects.toThrow(/outro canal/);
+    expect(apiLink.forwardMessage).not.toHaveBeenCalled();
+    apiLink.forwardMessage.mockResolvedValue(copia(sentAt.getTime() / 1000 - 3600));
+    await expect(vincular()).rejects.toThrow(/outro post/);
+    apiLink.forwardMessage.mockResolvedValue(copia(sentAt.getTime() / 1000, {}));
+    await expect(vincular()).rejects.toThrow(/outro post/);
+    apiLink.forwardMessage.mockRejectedValue(new Error("message to forward not found"));
+    await expect(vincular()).rejects.toThrow(/não existe mais/);
+    db.channelPost.findMany.mockResolvedValue([{ telegramMessageIdsJson: "[11,12]" }]);
+    await expect(vincular()).rejects.toThrow(/outro post do histórico/);
+    expect(db.channelPost.update).not.toHaveBeenCalled();
+  });
+
+  it("só vale para post enviado, sem id e que não é álbum", () => {
+    expect(precisaDoLink(antigo())).toBe(true);
+    expect(precisaDoLink(post())).toBe(false);
+    expect(precisaDoLink(antigo({ mediaType: "album" }))).toBe(false);
+    expect(precisaDoLink(antigo({ status: "scheduled" }))).toBe(false);
   });
 });

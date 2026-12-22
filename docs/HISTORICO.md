@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: editar também os posts antigos, pelo link
+- **O que mudou:** posts enviados antes de o painel guardar o id da mensagem ganharam o botão de editar. Na primeira vez, a pessoa cola o link do post no Telegram; o servidor confere canal, mídia e hora de envio (por uma cópia encaminhada ao cofre e apagada em seguida), guarda o id e abre a edição (`vincularPostPeloLink` em `src/lib/editar-enviado.ts`, `POST /api/channel-posts/vincular-link`).
+- **Por quê:** o botão não aparecia nos posts de 11/12, e o Telegram não informa ao bot o id de mensagens antigas.
+- **Testes:** 4 novos em `tests/editar-enviado.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint só com o erro antigo da tela de Canais. Tela conferida no navegador com dados falsos. Não testado num canal de verdade.
+- **Pendente:** não vale para álbum antigo; o bot precisa de cofre. No MCP, o post antigo precisa ser liberado antes pelo painel. Sem migração nem variável nova.
+
 ## 2026-12-22: auto-resposta quando o lead escreve no bot
 - **O que mudou:** quem escreve um texto no bot recebe uma mensagem curta com os botões dos planos ativos. Com PIX pendente, recebe como pagar no copia e cola e os botões Copiar PIX e Já paguei do PIX dele. No máximo uma a cada 30 minutos por lead. Fica desligada até o bot ter um texto: painel, em Bots → bot → Configurações → Auto-resposta, ou `textoAutoResposta` e `textoAutoRespostaPix` em `atualizar_bot` (MCP). Aparece em Conversas com `[auto-resposta]`. Código em `src/lib/auto-resposta.ts`.
 - **Por quê:** quem escrevia ficava sem resposta. Ela usa um tipo próprio na fila (`auto_resposta`), então não pula nem atrasa etapas. Para manter 1 minuto entre mensagens, é ela que espera (`vagaNaConversa` em `src/lib/conversa.ts`): sai na hora se ninguém falou no último minuto e nada sai no próximo; sem vaga em 10 minutos, não sai. Durante a recuperação, os planos vão com o desconto que o lead já recebeu.

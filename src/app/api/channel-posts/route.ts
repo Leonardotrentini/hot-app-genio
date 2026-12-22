@@ -4,7 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { modeloDaReq, viaBot } from "@/lib/modelos";
 import { deleteChannelPosts, publishChannelPost } from "@/lib/channel-posts";
-import { motivoNaoEdita, motivoNaoTroca } from "@/lib/editar-enviado";
+import { motivoNaoEdita, motivoNaoTroca, precisaDoLink } from "@/lib/editar-enviado";
 import { parseBrazilLocalDateTime } from "@/lib/security";
 import { resolveLibraryMedia, validateAlbum } from "@/lib/media/library";
 import { botoesParaGravar, botoesSchema, parseBotoes } from "@/lib/channel-buttons";
@@ -52,6 +52,7 @@ export async function GET(req: Request) {
       botoesQueSaem: parseBotoes(p.botoesJson ?? botoesPadraoJson),
       midias: idsOf(p.mediaIdsJson).map((id) => mediaById.get(id) ?? { id, nomeArquivo: "(mídia excluída)", pasta: "", tipo: "none" }),
       podeEditarNoCanal: motivoNaoEdita({ ...p, telegramMessageIdsJson }) === null,
+      precisaDoLink: precisaDoLink({ ...p, telegramMessageIdsJson }),
       podeTrocarMidia: motivoNaoTroca({ ...p, telegramMessageIdsJson }) === null,
       podeApagarNoCanal: p.status === "sent" && telegramMessageIdsJson !== "[]",
     })),

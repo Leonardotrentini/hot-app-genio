@@ -101,6 +101,8 @@ type PostRow = {
   podeTrocarMidia?: boolean;
   /** enviado e com o id da mensagem guardado: dá para mudar a legenda no próprio canal */
   podeEditarNoCanal?: boolean;
+  /** enviado antes de o painel guardar o id da mensagem: a edição pede o link do post */
+  precisaDoLink?: boolean;
   /** botões próprios (null = usa os padrão do canal) */
   botoes?: BotaoUrl[] | null;
   /** botões que aparecem de fato */
@@ -1079,7 +1081,7 @@ function PostHistory({
                       <CalendarClock className="h-3 w-3" /> Reprogramar
                     </button>
                   ) : null}
-                  {p.podeEditarNoCanal ? (
+                  {p.podeEditarNoCanal || p.precisaDoLink ? (
                     <button
                       type="button"
                       className="inline-flex items-center gap-1 text-xs text-fg-2 hover:text-fg disabled:opacity-40"
@@ -1087,7 +1089,7 @@ function PostHistory({
                       onClick={() => setMudando(p)}
                       title="Muda este post no próprio canal, no mesmo lugar"
                     >
-                      <Pencil className="h-3 w-3" /> {p.podeTrocarMidia ? "Editar legenda e mídia" : "Editar legenda"}
+                      <Pencil className="h-3 w-3" /> {p.podeTrocarMidia || (p.precisaDoLink && p.mediaType !== "none") ? "Editar legenda e mídia" : "Editar legenda"}
                     </button>
                   ) : null}
                   <button
@@ -1246,7 +1248,18 @@ function PostHistory({
           </Card>
         );
       })}
-      {mudando ? (
+      {mudando?.precisaDoLink ? (
+        <LinkDoPostSheet
+          key={`link-${mudando.id}`}
+          post={mudando}
+          onClose={() => setMudando(null)}
+          onPronto={(podeTrocarMidia) => {
+            // segue direto para a edição, sem esperar a lista recarregar
+            setMudando({ ...mudando, precisaDoLink: false, podeEditarNoCanal: true, podeTrocarMidia });
+            onChanged();
+          }}
+        />
+      ) : mudando ? (
         <EditarEnviadoSheet
           key={mudando.id}
           post={mudando}
@@ -1278,6 +1291,93 @@ function PostHistory({
         </Card>
       ) : null}
     </div>
+  );
+}
+
+/** Post antigo: pede o link do post no Telegram, uma vez só, para liberar a edição. */
+function LinkDoPostSheet({
+  post,
+  onClose,
+  onPronto,
+}: {
+  post: PostRow;
+  onClose: () => void;
+  onPronto: (podeTrocarMidia: boolean) => void;
+}) {
+  const [link, setLink] = useState("");
+  const [conferindo, setConferindo] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function conferir() {
+    if (!link.trim() || conferindo) return;
+    setConferindo(true);
+    setErr(null);
+    try {
+      const r = await fetch("/api/channel-posts/vincular-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: post.id, link: link.trim() }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setErr(d.error || "Falha ao conferir o link");
+        return;
+      }
+      onPronto(Boolean(d.podeTrocarMidia));
+    } catch {
+      setErr("A conexão caiu. Tente de novo.");
+    } finally {
+      setConferindo(false);
+    }
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Cole o link do post"
+      description={`${post.channel?.title || "Canal"} · só na primeira vez que você edita este post`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={conferindo}>
+            Cancelar
+          </Button>
+          <Button onClick={() => void conferir()} disabled={!link.trim() || conferindo}>
+            {conferindo ? "Conferindo…" : "Continuar"}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-fg-2">
+          Este post saiu antes de o painel guardar o número da mensagem. Com o link, o painel acha o post no canal.
+        </p>
+        <div className="rounded-lg border border-line p-3 text-sm">
+          <p className="text-2xs text-fg-3">
+            Procure este post{post.sentAt ? `, de ${new Date(post.sentAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}:
+          </p>
+          <p className="mt-1 line-clamp-3 text-fg">{post.message.replace(/<[^>]+>/g, "") || "(sem texto)"}</p>
+        </div>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-fg-2">
+          <li>Abra o canal no Telegram e ache o post.</li>
+          <li>Clique nele com o botão direito (no celular, toque nele) e escolha copiar o link.</li>
+          <li>Cole aqui embaixo.</li>
+        </ol>
+        <div className="space-y-1.5">
+          <Label>Link do post</Label>
+          <Input
+            aria-label="Link do post"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void conferir();
+            }}
+            placeholder="https://t.me/c/1234567890/12"
+          />
+        </div>
+        {err ? <p className="text-sm text-red-300">{err}</p> : null}
+      </div>
+    </Sheet>
   );
 }
 

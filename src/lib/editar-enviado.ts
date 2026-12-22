@@ -62,6 +62,75 @@ function erroDoTelegram(e: unknown) {
   return `O Telegram recusou: ${msg.slice(0, 160)}`;
 }
 
+/** Post enviado antes de o painel guardar o id da mensagem: dá para recuperar pelo link do post. */
+export function precisaDoLink(p: PostSalvo) {
+  return p.status === "sent" && !lista(p.telegramMessageIdsJson).length && p.mediaType !== "album" && lista(p.mediaIdsJson).length <= 1;
+}
+
+/** Link de post de canal: t.me/c/<número>/<id> (privado) ou t.me/<usuario>/<id> (público). */
+export function lerLinkDoPost(link: string): { canal: { interno: string } | { username: string }; msgId: number } | null {
+  const m = link.trim().match(/^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/(?:c\/(\d+)|([A-Za-z]\w{3,31}))\/(\d{1,10})\/?(?:\?\S*)?$/i);
+  if (!m) return null;
+  return { canal: m[1] ? { interno: m[1] } : { username: m[2].toLowerCase() }, msgId: Number(m[3]) };
+}
+
+type Original = Encaminhada & { forward_origin?: { type: string; date: number } };
+export type LinkApi = Pick<EdicaoApi, "deleteMessage"> & {
+  getChat(chatId: string): Promise<{ username?: string }>;
+  forwardMessage(chatId: string, fromChatId: string, messageId: number, other?: object): Promise<Original>;
+};
+/** Folga entre a hora do Telegram e a gravada no painel (o envio de um vídeo pode demorar). */
+const FOLGA_MS = 5 * 60_000;
+
+/**
+ * Guarda o id da mensagem de um post antigo a partir do link. Antes confere se é mesmo este post: canal, mídia e
+ * hora de envio, lidos de uma cópia encaminhada ao cofre e apagada em seguida.
+ */
+export async function vincularPostPeloLink(input: { postId: string; link: string }, api?: LinkApi) {
+  const post = await prisma.channelPost.findUnique({ where: { id: input.postId }, include: { bot: true, channel: true } });
+  if (!post) throw new Error("Post não encontrado");
+  if (!precisaDoLink(post)) throw new Error("Este post não precisa de link ou é um álbum");
+  const lido = lerLinkDoPost(input.link);
+  if (!lido) throw new Error("Link inválido. Ele é parecido com https://t.me/c/1234567890/12");
+
+  const tg = api ?? (createTelegramClient(post.bot.tokenEnc).api as unknown as LinkApi);
+  const chatId = post.channel.chatId;
+  const outroCanal = `Esse link é de outro canal. Copie o link do post em “${post.channel.title}”`;
+  if ("interno" in lido.canal) {
+    if (`-100${lido.canal.interno}` !== chatId) throw new Error(outroCanal);
+  } else {
+    const chat = await tg.getChat(chatId).catch((e) => {
+      throw new Error(erroDoTelegram(e));
+    });
+    if (chat.username?.toLowerCase() !== lido.canal.username) throw new Error(outroCanal);
+  }
+
+  const outros = await prisma.channelPost.findMany({
+    where: { channelId: post.channelId, status: "sent", telegramMessageIdsJson: { not: "[]" } },
+    select: { telegramMessageIdsJson: true },
+  });
+  if (outros.some((o) => lista(o.telegramMessageIdsJson).includes(lido.msgId))) throw new Error("Esse link é de outro post do histórico");
+
+  const vault = post.bot.vaultChatId;
+  if (!vault) throw new Error("O bot não tem canal-cofre, e ele é preciso para conferir o post");
+  let copia: Original;
+  try {
+    copia = await tg.forwardMessage(vault, chatId, lido.msgId, { disable_notification: true });
+  } catch (e) {
+    throw new Error(erroDoTelegram(e));
+  }
+  await tg.deleteMessage(vault, copia.message_id).catch(() => undefined);
+
+  const temMidia = Boolean(copia.photo?.length || copia.video || copia.document);
+  const enviadoNoCanal = (copia.forward_origin?.date ?? 0) * 1000;
+  if (temMidia !== (post.mediaType !== "none") || !post.sentAt || Math.abs(enviadoNoCanal - post.sentAt.getTime()) > FOLGA_MS) {
+    throw new Error("Esse link é de outro post: a mídia ou a hora de envio não bate. Copie o link do post certo");
+  }
+
+  await prisma.channelPost.update({ where: { id: post.id }, data: { telegramMessageIdsJson: JSON.stringify([lido.msgId]) } });
+  return { ok: true, postId: post.id, podeTrocarMidia: temMidia };
+}
+
 const LEGENDA_MAX = 1024;
 const TEXTO_MAX = 4096;
 
