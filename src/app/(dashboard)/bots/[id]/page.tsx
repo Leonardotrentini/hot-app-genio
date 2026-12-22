@@ -13,10 +13,11 @@ import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import type { MidiaItem } from "@/components/midia-picker";
 import type { EtapaBotao, PlanoBotao } from "@/components/botoes-editor";
 import { StartMessageCampos, StartMessagePreview, StartMessageSalvar, useStartMessage, type StartConfig } from "@/components/start-message";
+import { SilencioCard, type SilencioConfig } from "@/components/silencio-card";
 import { AutoRespostaCard, type AutoRespostaConfig } from "@/components/auto-resposta-card";
 import { BotAvatar, fotoDoBotMudou } from "@/components/bot-avatar";
 
-type BotDetail = StartConfig & AutoRespostaConfig & {
+type BotDetail = StartConfig & AutoRespostaConfig & SilencioConfig & {
   id: string;
   name: string;
   username: string | null;
@@ -280,6 +281,8 @@ function Configuracoes({ bot, onChanged, onVault }: { bot: BotDetail; onChanged:
         </Card>
 
         <AutoRespostaCard bot={bot} salvar={patch} />
+
+        <SilencioCard bot={bot} salvar={patch} />
 
         <Card>
           <CardHeader title="Perfil no Telegram" description="Nome e foto que aparecem para quem conversa com o bot." />

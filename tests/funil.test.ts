@@ -58,6 +58,14 @@ describe("horário de silêncio", () => {
     expect(db.followUp.update).toHaveBeenCalledWith({ where: { id: "f" }, data: { status: "pending", runAt: new Date(t0800 + 10 * 60_000) } });
   });
 
+  it("carência só aceita horas inteiras, de 0 a 720", async () => {
+    await expect(setQuietHours({ botId: "b1", carenciaHoras: 1.5 })).rejects.toThrow(/Carência/);
+    await expect(setQuietHours({ botId: "b1", carenciaHoras: -1 })).rejects.toThrow(/Carência/);
+    db.bot.update.mockResolvedValue({ id: "b1", quietEnabled: true, quietStart: "02:00", quietEnd: "07:00", quietGraceHours: 24 });
+    expect(await setQuietHours({ botId: "b1", carenciaHoras: 24 })).toMatchObject({ carenciaHoras: 24, inicio: "02:00" });
+    expect(db.bot.update.mock.calls.at(-1)![0].data).toEqual({ quietGraceHours: 24 });
+  });
+
   it("valida HH:MM", async () => {
     await expect(setQuietHours({ botId: "b1", inicio: "25:00" })).rejects.toThrow(/inválido/);
   });

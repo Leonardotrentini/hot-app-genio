@@ -704,7 +704,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
                     <p className="mt-2 text-xs text-fg-3">
                       {GATILHO_INFO[draft.gatilho].ajuda}{" "}
                       {atraso.atrasoSegundos
-                        ? `Com segundos, a mensagem pode sair perto das outras (pelo menos 5 s entre elas). ${draft.gatilho === "start" ? "Sai 24 h por dia, mesmo no horário de silêncio do bot." : "No horário de silêncio do bot, ela espera o fim dele."}`
+                        ? `Com segundos, a mensagem pode sair perto das outras (pelo menos 5 s entre elas). ${draft.gatilho === "start" ? "Sai 24 h por dia, mesmo no horário de silêncio do bot." : "No horário de silêncio do bot, ela espera o fim dele, salvo na carência."}`
                         : "O bot manda no máximo 1 etapa por minuto para cada pessoa."}
                     </p>
                   </section>

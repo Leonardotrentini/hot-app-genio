@@ -6,6 +6,7 @@ import { resolveLibraryMedia } from "@/lib/media/library";
 import { botoesDoStart, EFEITO_IDS, MAX_BOTOES } from "@/lib/botoes";
 import { botaoSchema, validateRefs } from "@/lib/flow-steps";
 import { MAX_AUTO_RESPOSTA } from "@/lib/auto-resposta-texto";
+import { MAX_CARENCIA_H } from "@/lib/quiet-hours";
 import { botFlowSchema, parseBotFlow, seedFlowFromBot } from "@/lib/bot-flow";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -31,6 +32,7 @@ const patchSchema = z.object({
   quietEnabled: z.boolean().optional(),
   quietStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   quietEnd: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+  quietGraceHours: z.number().int().min(0).max(MAX_CARENCIA_H).optional(),
   notifyChatId: z.string().nullable().optional(),
   externalWebhookUrl: z.string().nullable().optional(),
   ignoreRepeatedStart: z.boolean().optional(),
@@ -94,6 +96,10 @@ export async function GET(_req: Request, ctx: Ctx) {
     startApagarAposSegundos: bot.startApagarAposSegundos,
     startBotoes: botoesDoStart(bot),
     startEfeito: bot.startEfeito,
+    quietEnabled: bot.quietEnabled,
+    quietStart: bot.quietStart,
+    quietEnd: bot.quietEnd,
+    quietGraceHours: bot.quietGraceHours,
     autoRespostaTexto: bot.autoRespostaTexto,
     autoRespostaPixTexto: bot.autoRespostaPixTexto,
     ctaEnabled: bot.ctaEnabled,
@@ -189,6 +195,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     quietEnabled: updated.quietEnabled,
     quietStart: updated.quietStart,
     quietEnd: updated.quietEnd,
+    quietGraceHours: updated.quietGraceHours,
     autoRespostaTexto: updated.autoRespostaTexto,
     autoRespostaPixTexto: updated.autoRespostaPixTexto,
     mode: updated.mode,

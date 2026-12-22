@@ -282,13 +282,23 @@ export function spaceRunAts(times: number[], taken: number[] = [], gap = MIN_GAP
 async function quietCfg(botId: string): Promise<QuietCfg | null> {
   const b = await prisma.bot.findUnique({
     where: { id: botId },
-    select: { quietEnabled: true, quietStart: true, quietEnd: true },
+    select: { quietEnabled: true, quietStart: true, quietEnd: true, quietGraceHours: true },
   });
   return b && typeof b.quietEnabled === "boolean" ? b : null;
 }
 
 /** O silêncio não segura o "start": a pessoa acabou de chamar o bot e está esperando a resposta. */
 const respeitaSilencio = (gatilho?: string) => gatilho !== "start";
+
+/**
+ * O silêncio segura esta etapa? Com carência no bot, sem_compra/apos_start só são seguradas quando o horário delas
+ * é X horas ou mais depois do /start. O atraso dessas etapas é contado do /start, então basta olhar para ele.
+ */
+function silencioSegura(s: { atrasoMinutos: number; atrasoSegundos?: number }, gatilho: string | undefined, cfg: QuietCfg | null) {
+  if (!respeitaSilencio(gatilho)) return false;
+  if (gatilho !== "sem_compra" && gatilho !== "apos_start") return true;
+  return !(atrasoMs(s) < (cfg?.quietGraceHours ?? 0) * 3600_000);
+}
 
 async function takenTimes(botId: string, telegramUserId: string) {
   const rows = await prisma.followUp.findMany({
@@ -309,8 +319,9 @@ async function schedule(
 ) {
   if (!steps.length) return 0;
   const raw = steps.map((s) => base.getTime() + sign * atrasoMs(s));
-  const comSilencio = steps.flatMap((s, i) => (respeitaSilencio(s.gatilho) ? [i] : []));
-  const deslocados = shiftQuiet(comSilencio.map((i) => raw[i]), await quietCfg(botId));
+  const cfg = await quietCfg(botId);
+  const comSilencio = steps.flatMap((s, i) => (silencioSegura(s, s.gatilho, cfg) ? [i] : []));
+  const deslocados = shiftQuiet(comSilencio.map((i) => raw[i]), cfg);
   const ajustados = raw.map((at) => ({ at, quiet: false }));
   comSilencio.forEach((i, k) => (ajustados[i] = deslocados[k]));
   // etapa com prazo (antes do vencimento) que o silêncio jogaria para depois dele: não sai
@@ -792,7 +803,8 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
 
   // horário de silêncio: reagenda para o fim dele (1 a cada 5 min por lead)
   if (!payload.teste && respeitaSilencio(payload.gatilho)) {
-    const end = quietEndFor(Date.now(), await quietCfg(job.botId));
+    const cfg = await quietCfg(job.botId);
+    const end = silencioSegura(step, payload.gatilho, cfg) ? quietEndFor(Date.now(), cfg) : null;
     if (end !== null) {
       const queued = await prisma.followUp.count({
         where: {

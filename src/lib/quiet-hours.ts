@@ -6,7 +6,10 @@ export const QUIET_TZ = "America/Sao_Paulo";
 export const QUIET_GAP_MS = 5 * 60_000;
 export const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-export type QuietCfg = { quietEnabled: boolean; quietStart: string; quietEnd: string };
+export type QuietCfg = { quietEnabled: boolean; quietStart: string; quietEnd: string; quietGraceHours?: number };
+
+/** Maior carência aceita: 30 dias. */
+export const MAX_CARENCIA_H = 720;
 
 const toMin = (hhmm: string) => {
   const m = HHMM.exec(hhmm);

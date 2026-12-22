@@ -308,6 +308,54 @@ describe("regras", () => {
     expect(nomes()).toEqual(["start 10 s", "start 50 s", "sem_compra 4 min"]);
   });
 
+  describe("carência do silêncio (02:00–07:00)", () => {
+    const START_17H = 5 * H; // T0 é 12:00
+    async function startAs17(quietGraceHours: number) {
+      montar({ quiet: true });
+      Object.assign(tab("bot")[0], { quietStart: "02:00", quietEnd: "07:00", quietGraceHours });
+      vi.setSystemTime(T0 + START_17H * 60_000);
+      tique = START_17H;
+      await onStartFlow("b1", LEAD);
+    }
+    const agendada = (etapa: string) => gravadas("pending").find((f) => f.etapa === etapa)!.runAt;
+    const saiuAs = (etapa: string) => enviadas().find((e) => e.etapa === etapa)!.min;
+
+    it("24 h: a etapa de 10 h sai às 03:00 e a de 60 h (05:00 do 3º dia) espera as 07:00", async () => {
+      await startAs17(24);
+      expect(agendada("sem_compra 10 h")).toEqual(new Date("2026-12-22T06:00:00Z")); // 03:00
+      expect(agendada("sem_compra 60 h")).toEqual(new Date("2026-12-24T10:00:00Z")); // 07:00
+      await ate(START_17H + 63 * H);
+      // enviadas de verdade: o motor não segura de novo a de 03:00 nem solta a de 05:00
+      expect(saiuAs("sem_compra 10 h") - START_17H - 10 * H).toBeLessThan(3);
+      expect(saiuAs("sem_compra 60 h") - START_17H).toBeGreaterThanOrEqual(62 * H);
+      expect(saiuAs("sem_compra 60 h") - START_17H - 62 * H).toBeLessThan(3);
+    });
+
+    it("0: como antes, a etapa de 10 h espera as 07:00", async () => {
+      await startAs17(0);
+      expect(agendada("sem_compra 10 h")).toEqual(new Date("2026-12-22T10:00:00Z"));
+    });
+
+    it("no limite exato (X horas depois do /start) já é segurada; vale também para apos_start", async () => {
+      montar({ quiet: true });
+      Object.assign(tab("bot")[0], { quietStart: "02:00", quietEnd: "07:00", quietGraceHours: 10 });
+      tab("flowStep").push(etapa("apos_start", 9 * H + 30), etapa("apos_start", 10 * H + 30));
+      vi.setSystemTime(T0 + START_17H * 60_000);
+      await onStartFlow("b1", LEAD);
+      expect(agendada("sem_compra 10 h")).toEqual(new Date("2026-12-22T10:00:00Z"));
+      expect(agendada(`apos_start ${(9 * H + 30) / H} h`)).toEqual(new Date("2026-12-22T05:30:00Z")); // 02:30
+      expect(agendada(`apos_start ${(10 * H + 30) / H} h`).getTime()).toBeGreaterThanOrEqual(Date.parse("2026-12-22T10:00:00Z"));
+    });
+
+    it("não muda vencendo e vencido (R7)", async () => {
+      montar({ quiet: true });
+      Object.assign(tab("bot")[0], { quietGraceHours: 720 });
+      await onMembershipFlow({ id: "m1", botId: "b1", telegramUserId: U, expiresAt: new Date("2026-12-24T10:00:00Z") });
+      expect(puladas()).toMatchObject([{ etapa: "vencendo 3 h", motivo: "silencio_vencida" }]);
+      expect(gravadas("pending").find((f) => f.etapa === "vencido 1 h")!.runAt).toEqual(new Date("2026-12-24T11:00:00Z"));
+    });
+  });
+
   it("R7: lembretes do PIX não são deslocados pelo silêncio", async () => {
     montar({ quiet: true });
     vi.setSystemTime(T0 + 13 * H * 60_000); // 01:00

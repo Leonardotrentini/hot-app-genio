@@ -1,6 +1,6 @@
 /** Funis (grupos de bots) e horário de silêncio por bot — usados pelo MCP. */
 import { prisma } from "./prisma";
-import { HHMM } from "./quiet-hours";
+import { HHMM, MAX_CARENCIA_H } from "./quiet-hours";
 
 /** Cria/atualiza o funil: os bots listados entram, os que estavam nele e não foram listados saem. */
 export async function setFunnel(input: { nome: string; botIds: string[] }) {
@@ -25,19 +25,24 @@ export async function setFunnel(input: { nome: string; botIds: string[] }) {
   };
 }
 
-export async function setQuietHours(input: { botId: string; inicio?: string; fim?: string; ativo?: boolean }) {
+export async function setQuietHours(input: { botId: string; inicio?: string; fim?: string; ativo?: boolean; carenciaHoras?: number }) {
   for (const v of [input.inicio, input.fim]) {
     if (v !== undefined && !HHMM.test(v)) throw new Error(`Horário inválido: ${v} (use HH:MM, ex.: 00:00)`);
   }
   if (input.inicio !== undefined && input.inicio === input.fim) throw new Error("Início e fim não podem ser iguais");
+  const h = input.carenciaHoras;
+  if (h !== undefined && (!Number.isInteger(h) || h < 0 || h > MAX_CARENCIA_H)) {
+    throw new Error(`Carência inválida: use horas inteiras, de 0 a ${MAX_CARENCIA_H}`);
+  }
   const b = await prisma.bot.update({
     where: { id: input.botId },
     data: {
       ...(input.inicio !== undefined ? { quietStart: input.inicio } : {}),
       ...(input.fim !== undefined ? { quietEnd: input.fim } : {}),
       ...(input.ativo !== undefined ? { quietEnabled: input.ativo } : {}),
+      ...(h !== undefined ? { quietGraceHours: h } : {}),
     },
-    select: { id: true, quietEnabled: true, quietStart: true, quietEnd: true },
+    select: { id: true, quietEnabled: true, quietStart: true, quietEnd: true, quietGraceHours: true },
   });
-  return { botId: b.id, ativo: b.quietEnabled, inicio: b.quietStart, fim: b.quietEnd, fuso: "America/Sao_Paulo" };
+  return { botId: b.id, ativo: b.quietEnabled, inicio: b.quietStart, fim: b.quietEnd, carenciaHoras: b.quietGraceHours, fuso: "America/Sao_Paulo" };
 }

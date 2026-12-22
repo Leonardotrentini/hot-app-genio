@@ -37,6 +37,8 @@ model Bot {
   quietEnabled      Boolean  @default(true)
   quietStart        String   @default("00:00")
   quietEnd          String   @default("08:00")
+  /// Carência: sem_compra/apos_start com menos de X horas do /start saem mesmo no silêncio (0 = sem carência)
+  quietGraceHours   Int      @default(0)
   /// Funil (grupo de bots): compra em qualquer bot cancela apos_start/sem_compra nos outros
   funnelId          String?
   funnel            Funnel?  @relation(fields: [funnelId], references: [id], onDelete: SetNull)

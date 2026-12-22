@@ -26,6 +26,7 @@ import { relatorio } from "@/lib/relatorio";
 import { encerrarTesteAB, iniciarTesteAB, listarTestesAB, verTesteAB } from "@/lib/ab-test";
 import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "@/lib/vault";
 import { setFunnel, setQuietHours } from "@/lib/funnels";
+import { MAX_CARENCIA_H } from "@/lib/quiet-hours";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
 import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
 import { reschedulePost } from "@/lib/channel-posts";
@@ -176,6 +177,7 @@ export const tools: McpTool[] = [
           quietEnabled: true,
           quietStart: true,
           quietEnd: true,
+          quietGraceHours: true,
           funnel: { select: { name: true, bots: { select: { id: true, name: true } } } },
           _count: { select: { media: true, flowSteps: true } },
         },
@@ -191,7 +193,7 @@ export const tools: McpTool[] = [
         botaoPlanos: b.ctaEnabled ? b.ctaText : null,
         botaoLink: b.ctaEnabled && extra?.ctaUrl ? extra.ctaUrl : null,
         horarioSilencio: extra
-          ? { ativo: extra.quietEnabled, inicio: extra.quietStart, fim: extra.quietEnd, fuso: "America/Sao_Paulo" }
+          ? { ativo: extra.quietEnabled, inicio: extra.quietStart, fim: extra.quietEnd, carenciaHoras: extra.quietGraceHours, fuso: "America/Sao_Paulo" }
           : null,
         funil: extra?.funnel ? { nome: extra.funnel.name, bots: extra.funnel.bots.filter((x) => x.id !== botId) } : null,
         modo: b.mode,
@@ -1531,12 +1533,14 @@ export const tools: McpTool[] = [
     name: "definir_horario_silencio",
     description:
       "Horário de silêncio do fluxo de um bot (fuso America/Sao_Paulo, padrão 00:00–08:00 ligado). Etapas que cairiam " +
-      "nesse intervalo saem no fim dele, uma a cada 5 min, na ordem. Não afeta as etapas do gatilho start, que saem 24 h por dia.",
+      "nesse intervalo saem no fim dele, uma a cada 5 min, na ordem. Não afeta as etapas do gatilho start, que saem 24 h por dia. Com carenciaHoras, etapas sem_compra e apos_start com menos de X horas " +
+      "do /start também saem no horário normal; vale para quem der /start dali em diante.",
     input: z.object({
       botId: id,
       inicio: z.string().optional().describe("HH:MM, ex.: 00:00"),
       fim: z.string().optional().describe("HH:MM, ex.: 08:00"),
       ativo: z.boolean().optional(),
+      carenciaHoras: z.number().int().min(0).max(MAX_CARENCIA_H).optional().describe("Silêncio só depois de X horas do /start; 0 = sem carência"),
     }),
     annotations: { idempotentHint: true },
     run: (input) => setQuietHours(input),

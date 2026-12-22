@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-22: carência do horário de silêncio
+- **O que mudou:** cada bot pode ter "silêncio só depois de X horas do /start" (0 = como antes). Etapas `sem_compra` e `apos_start` com menos de X horas do /start saem no horário normal, mesmo no silêncio; de X horas em diante, esperam o fim dele. Fica em Bots → bot → Configurações, num cartão novo que também mostra e edita o horário de silêncio (antes só dava pelo MCP), e em `definir_horario_silencio` (`carenciaHoras`). Regra em `silencioSegura` (`src/lib/flow-steps.ts`), usada ao agendar e ao enviar.
+- **O que não mudou:** start, recuperação de PIX, auto-resposta, `apos_compra`, x1 e `vencendo`/`vencido`.
+- **Por quê:** quem entra no fim da tarde perdia as mensagens da primeira madrugada, que chegavam atrasadas de manhã.
+- **Testes:** 4 novos em `tests/conversa-unica.test.ts` (carência de 24 h com silêncio 02:00–07:00) e 1 em `tests/funil.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo. Cartão conferido no navegador com dados falsos.
+- **Pendente:** a migração `2026-12-22_carencia_silencio` (coluna `quietGraceHours` em `Bot`) já foi aplicada em produção. Quem já estava na fila quando a carência for ligada mantém os horários antigos. Sem variável nova.
+
 ## 2026-12-22: Conversas com filtro por bot
 - **O que mudou:** a tela Conversas ganhou o seletor "Todos os bots", que combina com Todos / PIX pendente / PIX expirado / Pago e respeita a modelo escolhida. Ao trocar de bot, uma conversa aberta de outro bot é fechada. A lista agora avisa quando está carregando, vazia ou com erro. Arquivos: `src/app/(dashboard)/conversations/page.tsx`, `src/app/api/conversations/route.ts`.
 - **Correções:** ao trocar de filtro, a resposta atrasada do filtro anterior podia cobrir a lista ("PIX pendente" mostrando quem não tem PIX). E o filtro de PIX agora vale por bot: antes, quem gerou PIX em um bot aparecia também pela conversa em outro.
