@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-22: Conversas com filtro por bot
+- **O que mudou:** a tela Conversas ganhou o seletor "Todos os bots", que combina com Todos / PIX pendente / PIX expirado / Pago e respeita a modelo escolhida. Ao trocar de bot, uma conversa aberta de outro bot é fechada. A lista agora avisa quando está carregando, vazia ou com erro. Arquivos: `src/app/(dashboard)/conversations/page.tsx`, `src/app/api/conversations/route.ts`.
+- **Correções:** ao trocar de filtro, a resposta atrasada do filtro anterior podia cobrir a lista ("PIX pendente" mostrando quem não tem PIX). E o filtro de PIX agora vale por bot: antes, quem gerou PIX em um bot aparecia também pela conversa em outro.
+- **Por quê:** pedido para separar as conversas de cada bot.
+- **Testes:** `tests/conversas-filtro.test.ts` (4 novos); `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo. Tela conferida no navegador com dados falsos, no computador e no celular.
+- **Pendente:** nada. Sem migração nem variável nova.
+
 ## 2026-12-22: Insights do fluxo mostra onde cada lead parou
 - **O que mudou:** a página foi refeita. No topo: Entraram → Viram a oferta → Geraram Pix → Pagaram, com quantos saíram entre um e outro, o maior vazamento em uma frase e a situação atual de cada lead. A cadência mostra só as etapas já alcançadas, separa Início e Sem compra, e deixa compra, vencendo e vencido na aba Clientes. Há também recuperação de Pix por mensagem, lista de leads ao clicar em qualquer número (com link para a conversa) e atualização a cada 60 s quando o período inclui hoje. Filtro Hoje (padrão) / Ontem / 7 / 30 dias / Datas, guardado no link. Contas em `src/lib/flow-jornada.ts` (sem banco), consultas em `painelFluxo` (`src/lib/flow-insights.ts`), lista em `GET /api/flow-insights/leads`.
 - **Regras:** "Entraram" são leads únicos com /start no período (por bot), sem testes, e todo o resto é contado sobre eles, da entrada até agora. "Saíram aqui" é bloqueio, pela última etapa recebida. Quem bloqueou e voltou não conta como saída. Pix e vendas ficam na etapa anterior ao primeiro Pix do lead. Quem gerou Pix pelo botão de planos conta como quem viu a oferta. Etapa apagada do fluxo aparece como linha própria, com o horário aproximado.

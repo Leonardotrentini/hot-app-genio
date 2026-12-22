@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { Button, Card, Input, PageHeader, Select, TextArea } from "@/components/ui";
 
@@ -19,26 +19,67 @@ type Detail = Conv & {
   messages: { id: string; direction: string; text: string | null; createdAt: string }[];
 };
 
+type Bot = { id: string; name: string; username: string | null };
+
 type Plan = { id: string; name: string; botId: string | null };
 
 export default function ConversationsPage() {
   const [list, setList] = useState<Conv[]>([]);
   const [filter, setFilter] = useState("");
+  const [bots, setBots] = useState<Bot[]>([]);
+  const [botId, setBotId] = useState("");
+  const [status, setStatus] = useState<"carregando" | "ok" | "erro">("carregando");
+  const pedido = useRef(0);
   const [selected, setSelected] = useState<Detail | null>(null);
   const [text, setText] = useState("");
   const [plans, setPlans] = useState<Plan[]>([]);
   const [planId, setPlanId] = useState("");
 
   async function load() {
-    const qs = filter ? `?filter=${filter}` : "";
-    setList(await fetch(`/api/conversations${qs}`).then((r) => r.json()));
+    // só vale a resposta do último filtro: uma mais lenta não pode cobrir a lista atual
+    const n = ++pedido.current;
+    const qs = new URLSearchParams();
+    if (filter) qs.set("filter", filter);
+    if (botId) qs.set("botId", botId);
+    try {
+      const r = await fetch(`/api/conversations?${qs}`);
+      if (!r.ok) throw new Error();
+      const dados: Conv[] = await r.json();
+      if (n !== pedido.current) return;
+      setList(dados);
+      setStatus("ok");
+    } catch {
+      if (n === pedido.current) setStatus("erro");
+    }
   }
 
   useEffect(() => {
     load();
-    fetch("/api/plans").then((r) => r.json()).then(setPlans);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter]);
+  }, [filter, botId]);
+
+  useEffect(() => {
+    fetch("/api/plans").then((r) => r.json()).then(setPlans);
+    fetch("/api/bots").then((r) => (r.ok ? r.json() : [])).then(setBots).catch(() => undefined);
+  }, []);
+
+  function trocarFiltro(v: string) {
+    if (v === filter) return;
+    setList([]);
+    setStatus("carregando");
+    setFilter(v);
+  }
+
+  function trocarBot(v: string) {
+    setList([]);
+    setStatus("carregando");
+    setBotId(v);
+    // a conversa aberta é de outro bot: fecha, para não responder pelo bot errado
+    if (v && selected && selected.bot.id !== v) {
+      setSelected(null);
+      setText("");
+    }
+  }
 
   async function open(id: string) {
     const d = await fetch(`/api/conversations/${id}`).then((r) => r.json());
@@ -89,14 +130,27 @@ export default function ConversationsPage() {
   return (
     <div>
       <PageHeader title="Conversas" subtitle="Inbox dos leads e ações manuais" />
-      <div className="mb-4 flex gap-2">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Select
+          aria-label="Filtrar por bot"
+          value={botId}
+          onChange={(e) => trocarBot(e.target.value)}
+          className="w-full sm:w-72"
+        >
+          <option value="">Todos os bots</option>
+          {bots.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.username ? `${b.name} (@${b.username})` : b.name}
+            </option>
+          ))}
+        </Select>
         {[
           ["", "Todos"],
           ["pix_pending", "PIX pendente"],
           ["pix_expired", "PIX expirado"],
           ["paid", "Pago"],
         ].map(([v, l]) => (
-          <Button key={l} variant={filter === v ? "primary" : "secondary"} onClick={() => setFilter(v)}>
+          <Button key={l} variant={filter === v ? "primary" : "secondary"} onClick={() => trocarFiltro(v)}>
             {l}
           </Button>
         ))}
@@ -104,6 +158,16 @@ export default function ConversationsPage() {
 
       <div className="grid gap-4 lg:grid-cols-[340px_1fr]">
         <div className="max-h-[70vh] space-y-2 overflow-y-auto">
+          {status === "carregando" && <p className="text-sm text-fg-3">Carregando…</p>}
+          {status === "erro" && (
+            <p className="text-sm text-fg-3">
+              Não deu para carregar as conversas.{" "}
+              <button onClick={load} className="text-accent hover:underline">Tentar de novo</button>
+            </p>
+          )}
+          {status === "ok" && !list.length && (
+            <p className="text-sm text-fg-3">Nenhuma conversa com esse filtro.</p>
+          )}
           {list.map((c) => (
             <button key={c.id} onClick={() => open(c.id)} className="w-full text-left">
               <Card className={selected?.id === c.id ? "border-accent/40" : ""}>

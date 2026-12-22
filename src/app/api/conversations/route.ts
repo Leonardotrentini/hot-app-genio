@@ -9,18 +9,22 @@ export async function GET(req: Request) {
   const filter = new URL(req.url).searchParams.get("filter");
   const botId = new URL(req.url).searchParams.get("botId") || undefined;
 
-  let telegramIdsWithPix: string[] | undefined;
+  // por bot: o mesmo lead pode ter PIX em um bot e só conversa em outro
+  let comPix: { botId: string; telegramUserId: { in: string[] } }[] | undefined;
   if (filter === "pix_pending" || filter === "pix_expired" || filter === "paid") {
     const status = filter === "pix_pending" ? "pending" : filter === "pix_expired" ? "expired" : "paid";
-    const orders = await prisma.order.findMany({ where: { status, botId, ...viaBot(modeloDaReq(req)) }, select: { telegramUserId: true } });
-    telegramIdsWithPix = [...new Set(orders.map((o) => o.telegramUserId))];
+    const orders = await prisma.order.findMany({ where: { status, botId, ...viaBot(modeloDaReq(req)) }, select: { botId: true, telegramUserId: true } });
+    const porBot = new Map<string, Set<string>>();
+    for (const o of orders) porBot.set(o.botId, (porBot.get(o.botId) ?? new Set()).add(o.telegramUserId));
+    comPix = [...porBot].map(([id, leads]) => ({ botId: id, telegramUserId: { in: [...leads] } }));
+    if (!comPix.length) return NextResponse.json([]);
   }
 
   const conversations = await prisma.conversation.findMany({
     where: {
       botId,
       ...viaBot(modeloDaReq(req)),
-      telegramUserId: telegramIdsWithPix ? { in: telegramIdsWithPix } : undefined,
+      OR: comPix,
     },
     include: { bot: { select: { name: true } }, lead: true },
     orderBy: { lastMessageAt: "desc" },
