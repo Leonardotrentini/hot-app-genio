@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createTelegramClient } from "@/lib/telegram";
-import { clickPayload, fbcFromFbclid, novoClickId } from "@/lib/tracking";
+import { clickPayload, fbcFromFbclid, limparIp, novoClickId } from "@/lib/tracking";
 import { linkX1 } from "@/lib/x1";
 
 type Ctx = { params: Promise<{ slug: string }> };
@@ -49,10 +49,7 @@ export async function GET(req: Request, ctx: Ctx) {
   );
   const fbclid = corta(q.get("fbclid"));
   const fbc = corta(q.get("fbc") || cookies._fbc) || (fbclid ? fbcFromFbclid(fbclid) : null);
-  const ip = corta(
-    (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("x-real-ip"),
-    64,
-  );
+  const ip = limparIp((req.headers.get("x-forwarded-for") || "").split(",")[0]) ?? limparIp(req.headers.get("x-real-ip"));
 
   const fbp = corta(q.get("fbp") || cookies._fbp);
   const userAgent = corta(req.headers.get("user-agent"));

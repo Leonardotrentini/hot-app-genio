@@ -24,12 +24,12 @@ export async function resumoCliques(desde: Date) {
   return r ?? { cliques: 0, pessoas: 0, ligadas: 0 };
 }
 
-/** Do clique à compra, por campanha e anúncio (UTMs do clique que trouxe a pessoa). */
+/** Conta também o PIX repetido, que não vai ao Meta: aqui o número é de pedidos. Do clique à compra, por campanha e anúncio (UTMs do clique que trouxe a pessoa). */
 export function resumoPorAnuncio(desde: Date) {
   return prisma.$queryRaw<LinhaAnuncio[]>`
     WITH conv AS (
       SELECT DISTINCT ON ("eventId") "eventId", "clickId", "evento", coalesce("valorCents", 0) AS valor
-      FROM "tracking_logs" WHERE "destino" = 'capi' AND "evento" IN ('pix_gerado', 'compra') AND "createdAt" >= ${desde} AND "clickId" IS NOT NULL),
+      FROM "tracking_logs" WHERE ("destino" = 'capi' OR "resposta" = 'ignorado: repetido') AND "evento" IN ('pix_gerado', 'compra') AND "createdAt" >= ${desde} AND "clickId" IS NOT NULL),
     por_clique AS (
       SELECT "clickId", count(*) FILTER (WHERE "evento" = 'pix_gerado') AS pix, count(*) FILTER (WHERE "evento" = 'compra') AS compras,
         coalesce(sum(valor) FILTER (WHERE "evento" = 'compra'), 0) AS receita

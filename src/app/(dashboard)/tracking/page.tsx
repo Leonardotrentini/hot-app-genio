@@ -654,7 +654,7 @@ export default function TrackingPage() {
 
       <Card flush>
         <div className="p-5 pb-0">
-          <CardHeader title="Últimos disparos" description="Cada envio para a API de Conversões e para o webhook." />
+          <CardHeader title="Últimos disparos" description="Cada envio para a API de Conversões e para o webhook, e o que foi ignorado (conta de teste ou PIX repetido em 24 h)." />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -675,11 +675,15 @@ export default function TrackingPage() {
                   <td className="px-5 py-2 whitespace-nowrap">{new Date(g.createdAt).toLocaleString("pt-BR")}</td>
                   <td className="px-3 py-2">{EVENTOS[g.evento] ?? g.evento}</td>
                   <td className="px-3 py-2 font-mono text-xs">{g.eventName}</td>
-                  <td className="px-3 py-2">{g.destino === "capi" ? "API Conversões" : "Webhook"}</td>
+                  <td className="px-3 py-2">{g.destino === "capi" ? "API Conversões" : g.destino === "ignorado" ? "Não enviado" : "Webhook"}</td>
                   <td className="px-3 py-2">{g.clickId ? <Badge tone="info">anúncio</Badge> : <span className="text-fg-4">orgânico</span>}</td>
                   <td className="px-3 py-2">{g.valorCents != null ? brl(g.valorCents) : "—"}</td>
-                  <td className="px-5 py-2" title={g.ok ? "" : explicarErroMeta(g.resposta)}>
-                    <Badge tone={g.ok ? "success" : "danger"} dot>{g.ok ? "OK" : `Erro ${g.httpStatus ?? ""}`}</Badge>
+                  <td className="px-5 py-2" title={g.ok || g.destino === "ignorado" ? "" : explicarErroMeta(g.resposta)}>
+                    {g.destino === "ignorado" ? (
+                      <Badge tone="neutral" dot>{(g.resposta || "ignorado").replace(/^i/, "I")}</Badge>
+                    ) : (
+                      <Badge tone={g.ok ? "success" : "danger"} dot>{g.ok ? "OK" : `Erro ${g.httpStatus ?? ""}`}</Badge>
+                    )}
                   </td>
                 </tr>
               ))}

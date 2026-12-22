@@ -15,8 +15,10 @@
  * Tudo "melhor esforço": erro aqui nunca derruba o fluxo do bot nem do pagamento.
  */
 import { createHash, randomBytes } from "crypto";
+import { isIP } from "net";
 import { prisma } from "./prisma";
 import { decrypt } from "./crypto";
+import { idsDeTeste } from "./contas-teste";
 import { pegarTrava, soltarTrava } from "./travas";
 
 export type Conversao = "start" | "entrou_grupo" | "x1_conversa" | "pix_gerado" | "compra";
@@ -45,6 +47,13 @@ export function clickIdFromPayload(payload: string | null | undefined) {
 /** fbc no formato do Meta: fb.1.<ms>.<fbclid> */
 export function fbcFromFbclid(fbclid: string, at = Date.now()) {
   return `fb.1.${at}.${fbclid}`;
+}
+
+/** IPv4 ou IPv6 como veio. Tira só o invólucro ("[…]:porta", "::ffff:" de IPv4) e recusa o que não é IP. */
+export function limparIp(v: string | null | undefined) {
+  const s = (v || "").trim();
+  const ip = (/^\[([^\]]+)\](?::\d+)?$/.exec(s)?.[1] ?? /^([\d.]+):\d+$/.exec(s)?.[1] ?? s).replace(/^::ffff:(?=[\d.]+$)/i, "");
+  return isIP(ip) ? ip : null;
 }
 
 /** Liga um clique a um usuário do Telegram (1ª vez). Devolve o clique só se ele for desta pessoa (link repassado não conta). */
@@ -193,6 +202,25 @@ async function jaEnviado(pixelRowId: string, evId: string) {
   }
 }
 
+/** O mesmo lead gerando vários PIX no mesmo bot conta como um InitiateCheckout por dia. */
+const JANELA_PIX_MS = 24 * 3600_000;
+
+/** Já saiu um PIX deste lead neste bot, para este pixel, nas últimas 24 h? */
+async function pixRecente(pixelRowId: string, botId: string, telegramUserId: string) {
+  try {
+    const log = await prisma.trackingLog.findFirst({
+      where: { pixelRowId, botId, telegramUserId, evento: "pix_gerado", destino: "capi", ok: true, createdAt: { gt: new Date(Date.now() - JANELA_PIX_MS) } },
+      select: { id: true },
+    });
+    return Boolean(log);
+  } catch {
+    return false; // na dúvida envia
+  }
+}
+
+/** Destino do registro de um evento que não saiu: fica fora das contas de envio, que olham só "capi". */
+export const IGNORADO = "ignorado";
+
 /** Envia ao Meta; queda de rede ou erro do lado deles ganha uma segunda tentativa. */
 async function enviarCapi(p: { pixelId: string; tokenEnc: string; testEventCode: string | null }, evento: object) {
   const url = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(p.pixelId)}/events?access_token=${encodeURIComponent(decrypt(p.tokenEnc))}`;
@@ -218,9 +246,13 @@ export async function dispararConversao(input: ConversaoInput) {
     });
     if (!bot) return;
 
-    const click = input.clickId
+    const achado = input.clickId
       ? await prisma.trackingClick.findUnique({ where: { id: input.clickId } })
       : await ultimoClique(input.telegramUserId);
+    // clique de outra pessoa não empresta IP, navegador nem anúncio para este lead
+    const click = achado?.telegramUserId === input.telegramUserId ? achado : null;
+    const ip = limparIp(click?.ip);
+    const teste = idsDeTeste().includes(input.telegramUserId);
     const link = click?.linkId
       ? await prisma.smartLink.findUnique({ where: { id: click.linkId }, select: { trackingPixelId: true, name: true } })
       : null;
@@ -260,7 +292,7 @@ export async function dispararConversao(input: ConversaoInput) {
       ...(ln ? { ln: [sha(ln)] } : {}),
       ...(fbc ? { fbc } : {}),
       ...(click?.fbp ? { fbp: click.fbp } : {}),
-      ...(click?.ip ? { client_ip_address: click.ip } : {}),
+      ...(ip ? { client_ip_address: ip } : {}),
       ...(click?.userAgent ? { client_user_agent: click.userAgent } : {}),
     };
 
@@ -296,15 +328,6 @@ export async function dispararConversao(input: ConversaoInput) {
           modelo: bot.modelo?.nome,
           conta: input.x1?.conta,
         });
-        const evento = {
-          event_name: eventName,
-          event_time: eventTime,
-          event_id: evId,
-          action_source: temNavegador ? "website" : "system_generated",
-          ...(temNavegador ? { event_source_url: click?.url || appUrl || undefined } : {}),
-          user_data: userData,
-          custom_data: customData,
-        };
         const base = {
           pixelRowId: p.id,
           evento: input.tipo,
@@ -315,11 +338,27 @@ export async function dispararConversao(input: ConversaoInput) {
           clickId: click?.id ?? null,
           valorCents: input.valorCents ?? null,
         };
+        const ignorar = (motivo: "teste" | "repetido") => gravarLog({ ...base, destino: IGNORADO, ok: false, resposta: `ignorado: ${motivo}` });
+
+        if (teste) return ignorar("teste");
+        // dois PIX quase juntos: a trava cobre o intervalo até o primeiro ficar gravado
+        const travaPix = input.tipo === "pix_gerado" ? `pix24:${p.id}:${input.botId}:${input.telegramUserId}` : null;
+        if (travaPix && ((await pixRecente(p.id, input.botId, input.telegramUserId)) || !(await pegarTrava(travaPix, 60_000)))) return ignorar("repetido");
+
+        const evento = {
+          event_name: eventName,
+          event_time: eventTime,
+          event_id: evId,
+          action_source: temNavegador ? "website" : "system_generated",
+          ...(temNavegador ? { event_source_url: click?.url || appUrl || undefined } : {}),
+          user_data: userData,
+          custom_data: customData,
+        };
 
         // API de Conversões
         const r = await enviarCapi(p, evento);
         await gravarLog({ ...base, destino: "capi", ...r });
-        if (!r.ok) await soltarTrava(trava);
+        if (!r.ok) await Promise.all([soltarTrava(trava), travaPix && soltarTrava(travaPix)]);
 
         // Webhook extra
         if (p.webhookUrl) {

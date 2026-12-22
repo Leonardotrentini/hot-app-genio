@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-22: rastreamento sem testes e sem PIX repetido
+- **O que mudou:** contas de teste (`INSIGHTS_TEST_IDS`, a mesma lista de "Excluir testes") não geram evento nenhum, nem na API de Conversões nem no webhook. O InitiateCheckout sai no máximo uma vez a cada 24 h por lead e bot. Purchase continua um por pedido pago. O que não sai fica em "Últimos disparos" como "Ignorado: teste" ou "Ignorado: repetido" (`destino` = `ignorado` em `tracking_logs`). O IP vai como veio do clique, IPv4 ou IPv6, e é descartado se não for um IP válido; clique de outra pessoa não empresta IP, navegador nem anúncio. Código em `src/lib/tracking.ts`, `src/lib/contas-teste.ts` e `src/app/go/[slug]/route.ts`.
+- **Regras:** a janela de 24 h conta do último InitiateCheckout aceito pelo Meta; o ignorado não a renova e a recusa não a abre. Na tabela por anúncio, a coluna PIX continua contando todos os pedidos, menos os de teste.
+- **Por quê:** testes e PIX repetidos inflavam os números que o Meta usa para otimizar os anúncios.
+- **Testes:** `tests/tracking-regras.test.ts` (13 novos); `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo.
+- **Pendente:** o aviso do Meta sobre IPv6 deve continuar. O painel e a LP estão em `vercel.app`, que só atende por IPv4: nenhum dos 1.577 cliques da semana chegou com IPv6. Só muda com um domínio próprio atrás de um serviço que receba IPv6 e repasse o IP do visitante. Sem migração nem variável nova.
+
 ## 2026-12-22: Insights do fluxo mostra quem parou de interagir
 - **O que mudou:** na aba Leads novos, "Saíram aqui" virou "Bloquearam aqui" (mesma conta) e a tabela ganhou "Interagiram" (nº e % de quem chegou) e "Pararam de interagir aqui". Na barra, "Na cadência" foi dividida em "ativo" e "sem interagir". Entre "Viram a oferta" e "Geraram Pix", o funil mostra quantos bloquearam, pararam de interagir e seguem ativos. Contas em `src/lib/flow-jornada.ts`; a consulta nova está em `carregarDados` (`src/lib/flow-insights.ts`).
 - **Regras:** interação é toque em botão ou mensagem do lead (inclui foto e áudio), lida das mensagens recebidas em Conversas; gerar Pix também conta, menos na coluna "Interagiram". /start não conta. "Pararam de interagir aqui" é a etapa da última interação de quem não bloqueou, mesmo que recente, e quem nunca interagiu fica em "ao entrar": por isso pararam + bloquearam = entraram. Na barra e no funil, ativo é quem interagiu nas últimas 24 h.

@@ -9,6 +9,7 @@ import { prisma } from "./prisma";
 import { GATILHOS, FLOW_TYPE } from "./flow-steps";
 import { postIdFromOrigem } from "./events";
 import { DEFAULT_RECOVERY, RECOVERY_TRIGGER, TYPE_AFTER, TYPE_BEFORE } from "./pix-recovery";
+import { idsDeTeste } from "./contas-teste";
 import {
   atrasoTxt,
   chaveRecuperacao,
@@ -335,9 +336,6 @@ export async function insightsFluxo(input: { botIds: string[]; periodo: Periodo;
 }
 
 // ───────────────────────── Página Insights do fluxo ─────────────────────────
-
-/** IDs do Telegram usados em teste: INSIGHTS_TEST_IDS, separados por vírgula ou espaço. */
-export const idsDeTeste = () => (process.env.INSIGHTS_TEST_IDS || "").split(/[\s,;]+/).filter((x) => /^\d+$/.test(x));
 
 export const PERIODOS = ["hoje", "ontem", "7d", "30d", "datas"] as const;
 export type NomePeriodo = (typeof PERIODOS)[number];
