@@ -14,6 +14,13 @@ Formato:
 
 ---
 
+## 2026-12-22: Insights do fluxo mostra quem parou de interagir
+- **O que mudou:** na aba Leads novos, "Saíram aqui" virou "Bloquearam aqui" (mesma conta) e a tabela ganhou "Interagiram" (nº e % de quem chegou) e "Pararam de interagir aqui". Na barra, "Na cadência" foi dividida em "ativo" e "sem interagir". Entre "Viram a oferta" e "Geraram Pix", o funil mostra quantos bloquearam, pararam de interagir e seguem ativos. Contas em `src/lib/flow-jornada.ts`; a consulta nova está em `carregarDados` (`src/lib/flow-insights.ts`).
+- **Regras:** interação é toque em botão ou mensagem do lead (inclui foto e áudio), lida das mensagens recebidas em Conversas; gerar Pix também conta, menos na coluna "Interagiram". /start não conta. "Pararam de interagir aqui" é a etapa da última interação de quem não bloqueou, mesmo que recente, e quem nunca interagiu fica em "ao entrar": por isso pararam + bloquearam = entraram. Na barra e no funil, ativo é quem interagiu nas últimas 24 h.
+- **Por quê:** só o bloqueio aparecia, e não dava para ver quem ficou em silêncio.
+- **Testes:** 6 novos em `tests/flow-painel.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo. Tela conferida no navegador.
+- **Pendente:** nada. Sem migração nem variável nova.
+
 ## 2026-12-22: carência do horário de silêncio
 - **O que mudou:** cada bot pode ter "silêncio só depois de X horas do /start" (0 = como antes). Etapas `sem_compra` e `apos_start` com menos de X horas do /start saem no horário normal, mesmo no silêncio; de X horas em diante, esperam o fim dele. Fica em Bots → bot → Configurações, num cartão novo que também mostra e edita o horário de silêncio (antes só dava pelo MCP), e em `definir_horario_silencio` (`carenciaHoras`). Regra em `silencioSegura` (`src/lib/flow-steps.ts`), usada ao agendar e ao enviar.
 - **O que não mudou:** start, recuperação de PIX, auto-resposta, `apos_compra`, x1 e `vencendo`/`vencido`.

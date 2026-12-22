@@ -29,6 +29,7 @@ import {
   type EnvioIn,
   type EtapaIn,
   type EventoIn,
+  type InteracaoIn,
   type Jornada,
   type LeadIn,
   type PedidoIn,
@@ -420,7 +421,7 @@ async function carregarLeads(f: Filtro, etapas: EtapaIn[]): Promise<LeadIn[]> {
 
 async function carregarDados(f: Filtro, etapas: EtapaIn[], leads: LeadIn[]): Promise<Dados> {
   const c = coorte(f, etapas);
-  const [eventos, pedidos, fila] = await Promise.all([
+  const [eventos, pedidos, fila, interacoes] = await Promise.all([
     prisma.$queryRaw<EventoIn[]>`
       WITH ${c}
       SELECT e."botId", e."telegramUserId" AS "userId", e.tipo, e."stepId", e."createdAt" AS em, CASE WHEN e.tipo = 'flow_enviado' THEN e."metaJson" END AS meta
@@ -437,13 +438,20 @@ async function carregarDados(f: Filtro, etapas: EtapaIn[], leads: LeadIn[]): Pro
       FROM c JOIN "FollowUp" f ON f."botId" = c."botId" AND f."telegramUserId" = c."telegramUserId"
       WHERE (f.type IN (${FLOW_TYPE}, 'pix_reminder', 'downsell') AND f.status IN ('pending', 'processing'))
         OR (f.type IN (${TYPE_BEFORE}, ${TYPE_AFTER}) AND f.status IN ('pending', 'processing', 'sent'))`,
+    // botões ("[callback] …") e mensagens da pessoa; o /start fica de fora
+    prisma.$queryRaw<InteracaoIn[]>`
+      WITH ${c}
+      SELECT v."botId", v."telegramUserId" AS "userId", m."createdAt" AS em
+      FROM c JOIN "Conversation" v ON v."botId" = c."botId" AND v."telegramUserId" = c."telegramUserId"
+      JOIN "Message" m ON m."conversationId" = v.id
+      WHERE m.direction = 'in' AND m."createdAt" >= c.entrou AND coalesce(m.text, '') NOT LIKE '/start%'`,
   ]);
   const envios = fila.flatMap((r): EnvioIn[] => {
     const p = lerJson<{ stepId: string; teste: boolean; step: { when: string; delayMinutes: number } }>(r.payload);
     if (p.teste) return [];
     return [{ botId: r.botId, userId: r.userId, tipo: r.tipo, status: r.status, stepId: p.stepId ?? null, recuperacao: p.step ?? null, runAt: r.runAt, enviadoEm: r.enviadoEm }];
   });
-  return { leads, eventos, pedidos, envios };
+  return { leads, eventos, pedidos, envios, interacoes };
 }
 
 async function carregarEtapas(botIds: string[]) {
@@ -512,6 +520,7 @@ async function funilAnterior(f: Filtro, etapas: EtapaIn[], dias: number, agora: 
         eventos: d.eventos.filter((e) => e.em <= limite),
         pedidos: d.pedidos.filter((p) => p.criadoEm <= limite).map((p) => (p.pagoEm && p.pagoEm > limite ? { ...p, status: "pending", pagoEm: null } : p)),
         envios: [],
+        interacoes: [],
       },
       [...etapas, ...etapasApagadas(d, etapas, [])],
       limite,
@@ -560,7 +569,7 @@ async function jornadasDoPainel(input: PedidoPainel) {
   const { bots, etapas } = await carregarEtapas(input.botIds);
   const filtro: Filtro = { botIds: bots.map((b) => b.id), periodo: input.periodo, aba: input.aba ?? "novos", excluir: input.excluirTestes === false ? [] : idsDeTeste() };
   const leads = await carregarLeads(filtro, etapas);
-  const dados = leads.length ? await carregarDados(filtro, etapas, leads) : { leads, eventos: [], pedidos: [], envios: [] };
+  const dados = leads.length ? await carregarDados(filtro, etapas, leads) : { leads, eventos: [], pedidos: [], envios: [], interacoes: [] };
   etapas.push(...etapasApagadas(dados, etapas, bots));
   return { agora, bots, etapas, filtro, js: montarJornadas(dados, etapas, agora) };
 }

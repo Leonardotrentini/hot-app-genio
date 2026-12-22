@@ -13,7 +13,10 @@ export const ENTRADA = "entrada";
 /** Etapa que não foi informada no cálculo. Na página não acontece: as apagadas também viram linhas. */
 export const FORA = "fora";
 
-export const STATUS = ["comprou", "bloqueou", "pix", "cadencia", "terminou"] as const;
+/** Interagiu há menos que isso = ativo. */
+export const ATIVO_MS = 24 * 3600_000;
+
+export const STATUS = ["comprou", "bloqueou", "pix", "cadencia_ativo", "cadencia_parado", "terminou"] as const;
 export type Status = (typeof STATUS)[number];
 
 export type Aba = "novos" | "clientes";
@@ -60,7 +63,9 @@ export type EtapaIn = {
   /** não existe mais no fluxo: sem texto, e não dá para saber se mostrava os planos */
   apagada?: boolean;
 };
-export type Dados = { leads: LeadIn[]; eventos: EventoIn[]; pedidos: PedidoIn[]; envios: EnvioIn[] };
+/** Toque em botão ou mensagem que a pessoa mandou para o bot. /start não é interação: é a entrada. */
+export type InteracaoIn = { botId: string; userId: string; em: Date };
+export type Dados = { leads: LeadIn[]; eventos: EventoIn[]; pedidos: PedidoIn[]; envios: EnvioIn[]; interacoes: InteracaoIn[] };
 
 export type Jornada = {
   lead: LeadIn;
@@ -74,6 +79,12 @@ export type Jornada = {
   ofertaIncerta: boolean;
   /** etapa em que estava quando bloqueou (null = não bloqueou) */
   saiuEm: string | null;
+  /** etapas depois das quais tocou em botão ou escreveu, antes de receber a seguinte */
+  interagiuEm: Set<string>;
+  /** etapa em que estava na última interação, contando gerar Pix (ENTRADA = nunca interagiu; null = bloqueou) */
+  parouEm: string | null;
+  /** interagiu nas últimas 24 h */
+  ativo: boolean;
   /** próxima etapa na fila (null = nada a receber) */
   proxima: string | null;
   /** etapa antes do primeiro Pix (null = não gerou) */
@@ -122,6 +133,7 @@ export function montarJornadas(d: Dados, etapas: EtapaIn[], agora: Date): Jornad
   const eventos = agrupar(d.eventos);
   const pedidos = agrupar(d.pedidos);
   const envios = agrupar(d.envios);
+  const interacoes = agrupar(d.interacoes);
   const conhecidas = new Set(etapas.map((e) => e.id));
   const ativas = new Set(etapas.filter((e) => e.ativa).map((e) => e.id));
   const oferta = etapasDaOferta(etapas);
@@ -167,7 +179,21 @@ export function montarJornadas(d: Dados, etapas: EtapaIn[], agora: Date): Jornad
       meus.some((p) => p.status === "pending" && (p.expiraEm?.getTime() ?? p.criadoEm.getTime() + PIX_VALE_MS) > t) ||
       fila.some((e) => RECUPERACAO.includes(e.tipo) && NA_FILA.includes(e.status));
 
-    const status: Status = pagos.length ? "comprou" : lead.bloqueado ? "bloqueou" : pixAberto ? "pix" : proxima ? "cadencia" : "terminou";
+    const toques = (interacoes.get(k) ?? []).map((i) => i.em).filter((em) => em.getTime() >= entrou);
+    const ultimaInteracao = Math.max(0, ...toques.map((em) => em.getTime()), ...meus.map((p) => p.criadoEm.getTime()).filter((c) => c >= entrou));
+    const ativo = ultimaInteracao > 0 && t - ultimaInteracao < ATIVO_MS;
+
+    const status: Status = pagos.length
+      ? "comprou"
+      : lead.bloqueado
+        ? "bloqueou"
+        : pixAberto
+          ? "pix"
+          : proxima
+            ? ativo
+              ? "cadencia_ativo"
+              : "cadencia_parado"
+            : "terminou";
     const recebeu = new Set(recebidas.map((e) => e.stepId!));
     const recebeuOferta = [...recebeu].some((id) => oferta.has(id));
 
@@ -188,6 +214,9 @@ export function montarJornadas(d: Dados, etapas: EtapaIn[], agora: Date): Jornad
       ofertaPorBotao: !recebeuOferta && meus.length > 0,
       ofertaIncerta: !recebeuOferta && !meus.length && [...recebeu].some((id) => apagadas.has(id)),
       saiuEm: lead.bloqueado ? etapaEm(bloqueio) : null,
+      interagiuEm: new Set(toques.map(etapaEm)),
+      parouEm: lead.bloqueado ? null : ultimaInteracao ? etapaEm(new Date(ultimaInteracao)) : ENTRADA,
+      ativo,
       proxima,
       pixEm: meus.length ? etapaEm(meus[0].criadoEm) : null,
       vendaEm: pagos.length ? etapaEm(pagos[0].criadoEm) : null,
@@ -215,6 +244,9 @@ export type Linha = {
   ativa: boolean;
   apagada: boolean;
   chegaram: number;
+  interagiram: number;
+  interagiramPct: number | null;
+  pararam: number;
   sairam: number;
   sairamPct: number | null;
   pix: number;
@@ -248,11 +280,15 @@ export function linhasDaCadencia(js: Jornada[], etapas: EtapaIn[], aba: Aba) {
         (a.gatilho === "vencendo" ? atraso(b) - atraso(a) : atraso(a) - atraso(b)) ||
         a.ordem - b.ordem,
     );
-  const contar = (e: Omit<Linha, "chegaram" | "sairam" | "sairamPct" | "pix" | "vendas" | "receitaCents" | "aCaminho">, chegaram: number): Linha => {
+  const contar = (e: Omit<Linha, "chegaram" | "interagiram" | "interagiramPct" | "pararam" | "sairam" | "sairamPct" | "pix" | "vendas" | "receitaCents" | "aCaminho">, chegaram: number): Linha => {
     const sairam = js.filter((j) => j.saiuEm === e.id).length;
+    const interagiram = js.filter((j) => j.interagiuEm.has(e.id)).length;
     return {
       ...e,
       chegaram,
+      interagiram,
+      interagiramPct: pct(interagiram, chegaram),
+      pararam: js.filter((j) => j.parouEm === e.id).length,
       sairam,
       sairamPct: pct(sairam, chegaram),
       pix: js.filter((j) => j.pixEm === e.id).length,
@@ -289,6 +325,7 @@ export function linhasDaCadencia(js: Jornada[], etapas: EtapaIn[], aba: Aba) {
   }
   const total = {
     sairam: js.filter((j) => j.saiuEm).length,
+    pararam: js.filter((j) => j.parouEm).length,
     pix: js.filter((j) => j.pixEm).length,
     vendas: js.filter((j) => j.vendaEm).length,
     receitaCents: receita(js),
@@ -297,6 +334,7 @@ export function linhasDaCadencia(js: Jornada[], etapas: EtapaIn[], aba: Aba) {
   const soma = (k: keyof typeof total) => linhas.reduce((s, l) => s + l[k], 0);
   const fora = {
     sairam: total.sairam - soma("sairam"),
+    pararam: total.pararam - soma("pararam"),
     pix: total.pix - soma("pix"),
     vendas: total.vendas - soma("vendas"),
     receitaCents: total.receitaCents - soma("receitaCents"),
@@ -307,12 +345,13 @@ export function linhasDaCadencia(js: Jornada[], etapas: EtapaIn[], aba: Aba) {
 
 export function funil(js: Jornada[]) {
   const blocos = [js, js.filter((j) => j.viuOferta), js.filter((j) => j.pixEm), js.filter((j) => j.vendaEm)];
-  /** quem está no bloco i e não chegou ao i+1: bloqueou (saiu) ou ainda está na conversa */
+  /** quem está no bloco i e não chegou ao i+1: bloqueou (saiu) ou ficou, ativo ou sem interagir há 24 h */
   const entre = [0, 1, 2].map((i) => {
     const seguiu = new Set(blocos[i + 1]);
     const parou = blocos[i].filter((j) => !seguiu.has(j));
     const sairam = parou.filter((j) => j.saiuEm).length;
-    return { sairam, ficaram: parou.length - sairam };
+    const ativos = parou.filter((j) => !j.saiuEm && j.ativo).length;
+    return { sairam, ficaram: parou.length - sairam, ativos, parados: parou.length - sairam - ativos };
   });
   return {
     entraram: js.length,
@@ -406,7 +445,7 @@ export function recuperacaoPix(js: Jornada[], configuradas: { when: string; dela
   };
 }
 
-/** Lista pedida no clique: "todos", "viram", "geraram", "pagaram", "sairam", "status:<s>", "chegaram|sairam|caminho|pix|vendas:<etapa>". */
+/** Lista pedida no clique: "todos", "viram", "geraram", "pagaram", "sairam", "status:<s>", "chegaram|interagiram|pararam|sairam|caminho|pix|vendas:<etapa>". */
 export function filtrarJornadas(js: Jornada[], lista: string): Jornada[] {
   const [tipo, alvo] = lista.split(":");
   const f: Record<string, (j: Jornada) => boolean> = {
@@ -416,6 +455,8 @@ export function filtrarJornadas(js: Jornada[], lista: string): Jornada[] {
     pagaram: (j) => Boolean(j.vendaEm),
     status: (j) => j.status === alvo,
     chegaram: (j) => alvo === ENTRADA || j.recebeu.has(alvo),
+    interagiram: (j) => j.interagiuEm.has(alvo),
+    pararam: (j) => j.parouEm === alvo,
     sairam: (j) => (alvo ? j.saiuEm === alvo : Boolean(j.saiuEm)),
     caminho: (j) => j.proxima === alvo,
     pix: (j) => j.pixEm === alvo,

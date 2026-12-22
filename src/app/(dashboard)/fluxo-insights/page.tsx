@@ -264,7 +264,7 @@ function LeadsNovos({ d, abrir, variosDias }: { d: Painel; abrir: (l: Lista) => 
 
       <Secao
         titulo="Cadência passo a passo"
-        descricao="Saíram aqui = bloquearam depois desta mensagem e antes da próxima. Pix e vendas contam na última mensagem recebida antes do primeiro Pix de cada lead. A caminho = a próxima mensagem do lead é esta. Clique na linha para ver quem são."
+        descricao="Interagiram = tocaram em botão ou escreveram depois desta mensagem e antes da próxima. Pararam de interagir aqui = não bloquearam, e a última interação (botão, mensagem ou Pix) foi nesta etapa, mesmo que recente; quem nunca interagiu fica em “ao entrar”. Bloquearam aqui = bloquearam depois desta mensagem e antes da próxima. Pix e vendas contam na última mensagem recebida antes do primeiro Pix de cada lead. A caminho = a próxima mensagem do lead é esta. Clique na linha para ver quem são."
       >
         <Cadencia d={d} abrir={abrir} />
       </Secao>

@@ -77,12 +77,21 @@ export function FunilPrincipal({ d, abrir }: { d: Painel; abrir: Abrir }) {
       {blocos.map((b, i) => (
         <div key={b.rotulo} className="contents">
           {i ? (
-            <div className="flex shrink-0 items-center justify-center gap-3 lg:w-28 lg:flex-col lg:gap-1">
+            <div className="flex shrink-0 items-center justify-center gap-3 lg:w-32 lg:flex-col lg:gap-1">
               <ArrowRight aria-hidden className="hidden h-5 w-5 text-fg-3 lg:block" />
               <ArrowDown aria-hidden className="h-5 w-5 text-fg-3 lg:hidden" />
               <div className="text-center text-xs">
-                <div className={f.entre[i - 1].sairam ? "font-medium text-red-300" : "text-fg-3"}>{plural(f.entre[i - 1].sairam, "saiu", "saíram")}</div>
-                {f.entre[i - 1].ficaram ? (
+                <div className={f.entre[i - 1].sairam ? "font-medium text-red-300" : "text-fg-3"}>{plural(f.entre[i - 1].sairam, "bloqueou", "bloquearam")}</div>
+                {i === 2 ? (
+                  <>
+                    <div className="text-2xs text-fg-2" title="Não bloquearam nem geraram Pix, e não tocam em botão nem escrevem há 24 h ou mais">
+                      {plural(f.entre[1].parados, "parou de interagir", "pararam de interagir")}
+                    </div>
+                    <div className="text-2xs text-fg-2" title="Não geraram Pix, mas tocaram em botão ou escreveram nas últimas 24 h">
+                      {plural(f.entre[1].ativos, "segue ativo", "seguem ativos")}
+                    </div>
+                  </>
+                ) : f.entre[i - 1].ficaram ? (
                   <div className="text-2xs text-fg-3" title="Não bloquearam o bot, mas não avançaram até agora">
                     {plural(f.entre[i - 1].ficaram, "não avançou", "não avançaram")}
                   </div>
@@ -103,7 +112,8 @@ export function FunilPrincipal({ d, abrir }: { d: Painel; abrir: Abrir }) {
 const STATUS_INFO: { s: Status; label: string; cor: string }[] = [
   { s: "comprou", label: "Comprou", cor: "#199e70" },
   { s: "pix", label: "Pix pendente ou em recuperação", cor: "#c98500" },
-  { s: "cadencia", label: "Na cadência", cor: "#3987e5" },
+  { s: "cadencia_ativo", label: "Na cadência, ativo", cor: "#8fbdf2" },
+  { s: "cadencia_parado", label: "Na cadência, sem interagir", cor: "#3987e5" },
   { s: "terminou", label: "Terminou a cadência", cor: "#6b6b75" },
   { s: "bloqueou", label: "Bloqueou", cor: "#e5484d" },
 ];
@@ -141,6 +151,7 @@ export function BarraStatus({ d, abrir }: { d: Painel; abrir: Abrir }) {
           </li>
         ))}
       </ul>
+      <p className="mt-3 text-xs text-fg-3">Ativo = tocou em botão ou escreveu nas últimas 24 h.</p>
       {compraramESairam > 0 ? (
         <p className="mt-3 text-xs text-fg-3">
           Bloqueios no total: {d.cadencia.total.sairam}. {plural(compraramESairam, "deles já tinha comprado e conta", "deles já tinham comprado e contam")} em &quot;Comprou&quot;.
@@ -211,7 +222,7 @@ function Miniatura({ midia }: { midia: NonNullable<Linha["midia"]> }) {
   );
 }
 
-function LinhaEtapa({ l, base, vazamento, abrir, previa }: { l: Linha; base: number; vazamento: boolean; abrir: Abrir; previa: ReturnType<typeof usePreviaFlutuante>["eventos"] }) {
+function LinhaEtapa({ l, base, vazamento, interacao, abrir, previa }: { l: Linha; base: number; vazamento: boolean; interacao: boolean; abrir: Abrir; previa: ReturnType<typeof usePreviaFlutuante>["eventos"] }) {
   const alto = (l.sairamPct ?? 0) >= BLOQUEIO_ALTO_PCT;
   const traco = <span className="text-fg-4">—</span>;
   const titulo = l.id === ENTRADA ? "Entrada (/start)" : `${GRUPO[l.gatilho]} · ${atrasoTxt(l)}`;
@@ -247,6 +258,20 @@ function LinhaEtapa({ l, base, vazamento, abrir, previa }: { l: Linha; base: num
         {l.chegaram || traco}
         <MiniBar v={l.chegaram} max={base} cor="var(--color-fg-3)" />
       </td>
+      {interacao ? (
+        <>
+          <td className="px-2 py-2.5 text-right text-fg-2 tabular-nums">
+            {l.interagiram ? (
+              <>
+                {l.interagiram} <span className="text-2xs opacity-80">({pctTxt(l.interagiramPct)})</span>
+              </>
+            ) : (
+              traco
+            )}
+          </td>
+          <td className="px-2 py-2.5 text-right text-fg-2 tabular-nums">{l.pararam || traco}</td>
+        </>
+      ) : null}
       <td className={`px-2 py-2.5 text-right tabular-nums ${alto ? "font-medium text-red-300" : "text-fg-2"}`}>
         {l.sairam ? (
           <>
@@ -270,6 +295,7 @@ export function Cadencia({ d, abrir }: { d: Painel; abrir: Abrir }) {
   const { eventos, previa } = usePreviaFlutuante();
   const [abertos, setAbertos] = useState<Record<string, boolean>>({});
   const comBot = d.bots.length > 1;
+  const interacao = d.aba === "novos";
   const grupos = new Map<string, { chave: string; titulo: string; feitas: Linha[]; futuras: Linha[] }>();
   for (const l of d.cadencia.linhas) {
     const chave = l.id === ENTRADA && comBot ? ENTRADA : `${comBot ? l.botId : ""}|${l.gatilho}`;
@@ -295,18 +321,24 @@ export function Cadencia({ d, abrir }: { d: Painel; abrir: Abrir }) {
       {visiveis.map((g) => {
         const aberto = Boolean(abertos[g.chave]);
         const aCaminho = g.futuras.reduce((s, l) => s + l.aCaminho, 0);
-        const linha = (l: Linha) => <LinhaEtapa key={l.id} l={l} base={d.funil.entraram} vazamento={l.id === d.vazamento.id} abrir={abrir} previa={eventos} />;
+        const linha = (l: Linha) => <LinhaEtapa key={l.id} l={l} base={d.funil.entraram} vazamento={l.id === d.vazamento.id} interacao={interacao} abrir={abrir} previa={eventos} />;
         return (
           <Card key={g.chave} flush>
             <h3 className="border-b border-line px-4 py-3 text-sm font-medium text-white">{g.titulo}</h3>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-sm">
+              <table className={`w-full text-sm ${interacao ? "min-w-[1080px]" : "min-w-[860px]"}`}>
                 <thead className="text-left text-xs text-fg-3">
                   <tr>
                     <th className="w-28 px-4 py-2 font-normal">Quando</th>
                     <th className="px-2 py-2 font-normal">Mensagem</th>
                     <th className="w-32 px-2 py-2 text-right font-normal">Chegaram</th>
-                    <th className="w-28 px-2 py-2 text-right font-normal">Saíram aqui</th>
+                    {interacao ? (
+                      <>
+                        <th className="w-28 px-2 py-2 text-right font-normal">Interagiram</th>
+                        <th className="w-28 px-2 py-2 text-right font-normal">Pararam de interagir aqui</th>
+                      </>
+                    ) : null}
+                    <th className="w-28 px-2 py-2 text-right font-normal">Bloquearam aqui</th>
                     <th className="w-16 px-2 py-2 text-right font-normal">Pix</th>
                     <th className="w-16 px-2 py-2 text-right font-normal">Vendas</th>
                     <th className="w-28 px-2 py-2 text-right font-normal">Receita</th>
@@ -317,7 +349,7 @@ export function Cadencia({ d, abrir }: { d: Painel; abrir: Abrir }) {
                   {g.feitas.map(linha)}
                   {g.futuras.length ? (
                     <tr>
-                      <td colSpan={8} className="p-0">
+                      <td colSpan={interacao ? 10 : 8} className="p-0">
                         <button
                           type="button"
                           aria-expanded={aberto}
@@ -338,9 +370,10 @@ export function Cadencia({ d, abrir }: { d: Painel; abrir: Abrir }) {
         );
       })}
       <p className="text-xs text-fg-2">
-        Total: {t.sairam} saíram · {t.pix} com Pix · {plural(t.vendas, "pagou", "pagaram")} · {brl(t.receitaCents)} · {t.aCaminho} a caminho.
-        {d.cadencia.fora.sairam || d.cadencia.fora.pix || d.cadencia.fora.vendas || d.cadencia.fora.aCaminho
-          ? ` Fora das mensagens acima: ${d.cadencia.fora.sairam} saíram, ${d.cadencia.fora.pix} com Pix, ${d.cadencia.fora.vendas} pagaram, ${d.cadencia.fora.aCaminho} a caminho.`
+        Total: {interacao ? `${t.pararam} pararam de interagir · ` : ""}
+        {t.sairam} bloquearam · {t.pix} com Pix · {plural(t.vendas, "pagou", "pagaram")} · {brl(t.receitaCents)} · {t.aCaminho} a caminho.
+        {d.cadencia.fora.sairam || (interacao && d.cadencia.fora.pararam) || d.cadencia.fora.pix || d.cadencia.fora.vendas || d.cadencia.fora.aCaminho
+          ? ` Fora das mensagens acima: ${interacao ? `${d.cadencia.fora.pararam} pararam de interagir, ` : ""}${d.cadencia.fora.sairam} bloquearam, ${d.cadencia.fora.pix} com Pix, ${d.cadencia.fora.vendas} pagaram, ${d.cadencia.fora.aCaminho} a caminho.`
           : ""}
       </p>
     </div>
@@ -425,7 +458,14 @@ export function ListaLeads({ aberta, filtro, onClose, trocar }: { aberta: Lista 
   const abas = l
     ? ([
         ["chegaram", `Chegaram ${l.chegaram}`, l.chegaram],
-        ["sairam", `Saíram ${l.sairam}`, l.sairam],
+        // na aba Clientes estas duas não aparecem na tabela
+        ...(filtro.includes("aba=clientes")
+          ? []
+          : ([
+              ["interagiram", `Interagiram ${l.interagiram}`, l.interagiram],
+              ["pararam", `Pararam ${l.pararam}`, l.pararam],
+            ] as const)),
+        ["sairam", `Bloquearam ${l.sairam}`, l.sairam],
         ["pix", `Pix ${l.pix}`, l.pix],
         ["vendas", `Pagaram ${l.vendas}`, l.vendas],
         ["caminho", `A caminho ${l.aCaminho}`, l.aCaminho],

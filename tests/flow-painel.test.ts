@@ -40,7 +40,7 @@ const ETAPAS = [
 
 /** Banco pequeno montado lead a lead. */
 function cenario() {
-  const d: Dados = { leads: [], eventos: [], pedidos: [], envios: [] };
+  const d: Dados = { leads: [], eventos: [], pedidos: [], envios: [], interacoes: [] };
   const lead = (userId: string, o: { recebeu?: [string, number][]; bloqueou?: number; fila?: [string, number][]; bloqueado?: boolean } = {}) => {
     d.leads.push({ botId: "b", userId, nome: userId, username: null, conversaId: null, entrouEm: m(0), origem: null, bloqueado: o.bloqueado ?? o.bloqueou != null });
     for (const [stepId, min] of o.recebeu ?? []) d.eventos.push({ botId: "b", userId, tipo: "flow_enviado", stepId, em: m(min) });
@@ -49,9 +49,11 @@ function cenario() {
   };
   const pix = (userId: string, criado: number, o: { pago?: number; status?: string; valor?: number } = {}) =>
     d.pedidos.push({ botId: "b", userId, status: o.pago != null ? "paid" : (o.status ?? "expired"), valorCents: o.valor ?? 1990, criadoEm: m(criado), pagoEm: o.pago != null ? m(o.pago) : null, expiraEm: m(criado + 30) });
+  /** tocou em botão ou escreveu */
+  const toque = (userId: string, ...min: number[]) => min.forEach((x) => d.interacoes.push({ botId: "b", userId, em: m(x) }));
   const recuperacao = (userId: string, when: string, delayMinutes: number, em: number, status = "sent") =>
     d.envios.push({ botId: "b", userId, tipo: when === "after_pix" ? "pix_recovery" : "pix_recovery_late", status, recuperacao: { when, delayMinutes }, runAt: m(em), enviadoEm: m(em) });
-  return { d, lead, pix, recuperacao };
+  return { d, lead, pix, recuperacao, toque };
 }
 
 function completo() {
@@ -75,7 +77,7 @@ function completo() {
 
 describe("status atual de cada lead", () => {
   const js = montarJornadas(completo(), ETAPAS, AGORA);
-  it("uma categoria por lead, na ordem comprou › bloqueou › Pix › cadência › terminou", () => {
+  it("uma categoria por lead, na ordem comprou › bloqueou › Pix › cadência (ativo ou parado) › terminou", () => {
     expect(Object.fromEntries(js.map((j) => [j.lead.userId, j.status]))).toEqual({
       comprou: "comprou",
       comprouESaiu: "comprou",
@@ -83,7 +85,7 @@ describe("status atual de cada lead", () => {
       saiuNaOferta: "bloqueou",
       pixAberto: "pix",
       emRecuperacao: "pix",
-      naCadencia: "cadencia",
+      naCadencia: "cadencia_parado",
       terminou: "terminou",
     });
   });
@@ -99,7 +101,11 @@ describe("funil", () => {
   it("cada bloco contém o seguinte, e quem parou entre eles saiu ou não avançou", () => {
     const f = funil(montarJornadas(completo(), ETAPAS, AGORA));
     expect(f).toMatchObject({ entraram: 8, viram: 7, geraramPix: 4, pagaram: 2, receitaCents: 3240 });
-    expect(f.entre).toEqual([{ sairam: 1, ficaram: 0 }, { sairam: 1, ficaram: 2 }, { sairam: 0, ficaram: 2 }]);
+    expect(f.entre).toEqual([
+      { sairam: 1, ficaram: 0, ativos: 0, parados: 0 },
+      { sairam: 1, ficaram: 2, ativos: 0, parados: 2 },
+      { sairam: 0, ficaram: 2, ativos: 2, parados: 0 }, // gerar Pix é interação
+    ]);
   });
   it("quem gerou Pix pelo botão, antes da etapa da oferta, viu a oferta", () => {
     const c = cenario();
@@ -123,7 +129,7 @@ describe("cadência", () => {
   const { linhas, fora, total } = linhasDaCadencia(js, ETAPAS, "novos");
   const l = (id: string) => linhas.find((x) => x.id === id)!;
 
-  it("Saíram aqui soma o total de bloqueios de quem entrou, inclusive de quem comprou antes", () => {
+  it("Bloquearam aqui soma o total de bloqueios de quem entrou, inclusive de quem comprou antes", () => {
     expect(total.sairam).toBe(3);
     expect(linhas.reduce((s, x) => s + x.sairam, 0) + fora.sairam).toBe(3);
     expect([l(ENTRADA).sairam, l("oferta").sairam, l("sc10").sairam]).toEqual([1, 1, 1]);
@@ -154,6 +160,75 @@ describe("cadência", () => {
     c.lead("voltou", { recebeu: [["previa", 1]], bloqueou: 5, bloqueado: false });
     c.lead("semEvento", { recebeu: [["previa", 1], ["oferta", 2]], bloqueado: true });
     expect(montarJornadas(c.d, ETAPAS, AGORA).map((j) => j.saiuEm)).toEqual([null, "oferta"]);
+  });
+});
+
+describe("interação", () => {
+  const D = 24 * 60;
+  const inicio: [string, number][] = [["previa", 1], ["oferta", 2], ["sc10", 10]];
+  const fila: [string, number][] = [["sc300", 3 * D]];
+  function montar() {
+    const c = cenario();
+    c.lead("nunca", { recebeu: inicio, fila });
+    c.lead("antesDaPrimeira", { recebeu: inicio, fila });
+    c.toque("antesDaPrimeira", 0.5);
+    c.lead("parouNaOferta", { recebeu: inicio, fila });
+    c.toque("parouNaOferta", 1.2, 1.4, 3, 4); // vários toques: uma linha em "pararam", uma vez por etapa em "interagiram"
+    c.lead("ativoNaSc10", { recebeu: inicio, fila });
+    c.toque("ativoNaSc10", 3, 2 * D - 60);
+    c.lead("gerouPix", { recebeu: inicio, fila });
+    c.toque("gerouPix", 3);
+    c.pix("gerouPix", 12);
+    c.lead("bloqueou", { recebeu: inicio, bloqueou: 11 });
+    c.toque("bloqueou", 3);
+    c.lead("comprou", { recebeu: inicio });
+    c.toque("comprou", 5);
+    c.pix("comprou", 5, { pago: 6 });
+    c.toque("deOutro", 3); // não entrou no período
+    c.d.interacoes.push({ botId: "b", userId: "nunca", em: m(-60) }); // antes de entrar
+    return montarJornadas(c.d, ETAPAS, m(2 * D));
+  }
+  const js = montar();
+  const { linhas, fora, total } = linhasDaCadencia(js, ETAPAS, "novos");
+  const l = (id: string) => linhas.find((x) => x.id === id)!;
+
+  it("Pararam aqui: a linha da última interação; quem nunca interagiu fica em ao entrar", () => {
+    expect(Object.fromEntries(js.map((j) => [j.lead.userId, j.parouEm]))).toEqual({
+      nunca: ENTRADA, antesDaPrimeira: ENTRADA, parouNaOferta: "oferta", ativoNaSc10: "sc10", gerouPix: "sc10", bloqueou: null, comprou: "oferta",
+    });
+  });
+  it("cada lead está em uma linha só: pararam + bloquearam = entraram", () => {
+    const pararam = linhas.flatMap((x) => filtrarJornadas(js, `pararam:${x.id}`).map((j) => j.lead.userId));
+    const sairam = linhas.flatMap((x) => filtrarJornadas(js, `sairam:${x.id}`).map((j) => j.lead.userId));
+    expect(new Set([...pararam, ...sairam]).size).toBe(pararam.length + sairam.length);
+    expect(pararam.length + sairam.length).toBe(funil(js).entraram);
+    expect(total.pararam + total.sairam).toBe(js.length);
+    expect(fora.pararam).toBe(0);
+  });
+  it("Interagiram: leads únicos por etapa, sobre quem chegou nela", () => {
+    expect([ENTRADA, "previa", "oferta", "sc10"].map((id) => l(id).interagiram)).toEqual([1, 1, 5, 1]);
+    expect(l("oferta")).toMatchObject({ chegaram: 7, interagiramPct: 71.4 });
+    for (const x of linhas) {
+      expect(x.interagiram).toBeLessThanOrEqual(x.chegaram);
+      expect(filtrarJornadas(js, `interagiram:${x.id}`)).toHaveLength(x.interagiram);
+    }
+  });
+  it("a cadência se divide em ativo e sem interagir, e a barra continua somando quem entrou", () => {
+    const s = Object.fromEntries(contarStatus(js).map((x) => [x.status, x.leads]));
+    expect(s).toEqual({ comprou: 1, bloqueou: 1, pix: 0, cadencia_ativo: 1, cadencia_parado: 4, terminou: 0 });
+    expect(Object.values(s).reduce((a, b) => a + b, 0)).toBe(js.length);
+  });
+  it("24 h exatas sem interagir já não é ativo", () => {
+    const c = cenario();
+    c.lead("a", { fila });
+    c.toque("a", 10);
+    expect(montarJornadas(c.d, ETAPAS, m(D + 9.9))[0].status).toBe("cadencia_ativo");
+    expect(montarJornadas(c.d, ETAPAS, m(D + 10))[0].status).toBe("cadencia_parado");
+  });
+  it("entre a oferta e o Pix: bloquearam + pararam + ativos = quem viu e não gerou", () => {
+    const f = funil(js);
+    expect(f.entre[1]).toEqual({ sairam: 1, ficaram: 4, ativos: 1, parados: 3 });
+    expect(f.entre[1].sairam + f.entre[1].parados + f.entre[1].ativos).toBe(f.viram - f.geraramPix);
   });
 });
 
