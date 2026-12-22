@@ -211,10 +211,11 @@ type DeleteResult = {
 
 /**
  * Apaga posts de canal. Agendados/falhos/cancelados: só somem do histórico (e não saem mais).
- * Enviados: tenta apagar a(s) mensagem(ns) no canal (o Telegram só deixa até 48 h depois do envio) e
- * remove do histórico. Posts em processamento não são mexidos.
+ * Enviados: apaga a(s) mensagem(ns) no canal (o Telegram pode recusar depois de 48 h) e só então remove do
+ * histórico; se continuar no canal, o post fica na lista com o aviso. soHistorico: tira da lista sem mexer no
+ * canal (ex.: já apagado à mão). Posts em processamento não são mexidos.
  */
-export async function deleteChannelPosts(ids: string[]): Promise<DeleteResult[]> {
+export async function deleteChannelPosts(ids: string[], opts: { soHistorico?: boolean } = {}): Promise<DeleteResult[]> {
   const posts = await prisma.channelPost.findMany({
     where: { id: { in: ids } },
     include: { bot: { select: { tokenEnc: true } }, channel: { select: { chatId: true } } },
@@ -232,7 +233,7 @@ export async function deleteChannelPosts(ids: string[]): Promise<DeleteResult[]>
     }
     let apagadoNoCanal: boolean | null = null;
     let aviso: string | undefined;
-    if (p.status === "sent") {
+    if (p.status === "sent" && !opts.soHistorico) {
       let msgIds: number[] = [];
       try {
         msgIds = (JSON.parse(p.telegramMessageIdsJson || "[]") as unknown[]).filter((x): x is number => typeof x === "number");
@@ -245,16 +246,26 @@ export async function deleteChannelPosts(ids: string[]): Promise<DeleteResult[]>
       } else {
         try {
           const tg = createTelegramClient(p.bot.tokenEnc);
-          await tg.api.deleteMessages(p.channel.chatId, msgIds);
+          // uma a uma: deleteMessages pula em silêncio o que não consegue apagar
+          for (const msgId of msgIds) {
+            await tg.api.deleteMessage(p.channel.chatId, msgId).catch((e) => {
+              // já foi apagada à mão: era o que se queria
+              if (!/message to delete not found|MESSAGE_ID_INVALID/i.test(e instanceof Error ? e.message : String(e))) throw e;
+            });
+          }
           apagadoNoCanal = true;
         } catch (e) {
           apagadoNoCanal = false;
           const msg = e instanceof Error ? e.message : String(e);
-          aviso = /can't be deleted|message to delete not found|MESSAGE_DELETE_FORBIDDEN/i.test(msg)
-            ? "O Telegram não deixou apagar (mais de 48 h, já apagada ou bot sem permissão de apagar): apague à mão no canal"
+          aviso = /can't be deleted|MESSAGE_DELETE_FORBIDDEN/i.test(msg)
+            ? "O Telegram não deixou apagar (mais de 48 h ou bot sem permissão de apagar): apague à mão no canal"
             : `Falha ao apagar no canal: ${msg.slice(0, 160)}`;
         }
       }
+    }
+    if (apagadoNoCanal === false) {
+      out.push({ id, removido: false, apagadoNoCanal, aviso });
+      continue;
     }
     await prisma.channelPost.delete({ where: { id } });
     out.push({ id, removido: true, apagadoNoCanal, ...(aviso ? { aviso } : {}) });

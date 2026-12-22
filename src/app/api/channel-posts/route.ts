@@ -59,11 +59,13 @@ export async function GET(req: Request) {
   );
 }
 
-/** Apaga posts (histórico + mensagem no canal, quando possível). Body: { ids: string[] } */
+/** Apaga posts no canal e no histórico; o que não sair do canal continua na lista. soHistorico: só tira da lista. */
 export async function DELETE(req: Request) {
-  const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(200) }).safeParse(await req.json().catch(() => null));
+  const parsed = z
+    .object({ ids: z.array(z.string().min(1)).min(1).max(200), soHistorico: z.boolean().optional() })
+    .safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Informe ids" }, { status: 400 });
-  const resultados = await deleteChannelPosts(parsed.data.ids);
+  const resultados = await deleteChannelPosts(parsed.data.ids, { soHistorico: parsed.data.soHistorico });
   return NextResponse.json({
     removidos: resultados.filter((r) => r.removido).length,
     apagadosNoCanal: resultados.filter((r) => r.apagadoNoCanal).length,

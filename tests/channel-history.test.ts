@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakePrisma } from "./helpers";
 
 const db = fakePrisma();
-const api = { deleteMessages: vi.fn() };
+const api = { deleteMessage: vi.fn() };
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/telegram", () => ({ createTelegramClient: () => ({ api }) }));
 const { deleteChannelPosts } = await import("@/lib/channel-posts");
@@ -32,26 +32,34 @@ describe("apagar envios do canal", () => {
 
   it("enviado com id: apaga no canal e do histórico", async () => {
     db.channelPost.findMany.mockResolvedValue([post({ telegramMessageIdsJson: "[11,12]" })]);
-    api.deleteMessages.mockResolvedValue(true);
+    api.deleteMessage.mockResolvedValue(true);
     const [r] = await deleteChannelPosts(["p"]);
-    expect(api.deleteMessages).toHaveBeenCalledWith("-100", [11, 12]);
+    expect(api.deleteMessage.mock.calls).toEqual([["-100", 11], ["-100", 12]]);
     expect(db.channelPost.delete).toHaveBeenCalledWith({ where: { id: "p" } });
     expect(r).toMatchObject({ removido: true, apagadoNoCanal: true });
   });
 
-  it("Telegram recusa (mais de 48 h): sai do histórico e avisa para apagar à mão", async () => {
+  it("Telegram recusa (mais de 48 h): continua no histórico, com o aviso", async () => {
     db.channelPost.findMany.mockResolvedValue([post({ telegramMessageIdsJson: "[11]" })]);
-    api.deleteMessages.mockRejectedValue(new Error("Bad Request: message can't be deleted"));
+    api.deleteMessage.mockRejectedValue(new Error("Bad Request: message can't be deleted"));
     const [r] = await deleteChannelPosts(["p"]);
-    expect(r).toMatchObject({ removido: true, apagadoNoCanal: false });
+    expect(r).toMatchObject({ removido: false, apagadoNoCanal: false });
     expect(r.aviso).toMatch(/48 h/);
+    expect(db.channelPost.delete).not.toHaveBeenCalled();
   });
 
-  it("enviado antigo sem id: só sai do histórico", async () => {
+  it("já apagado à mão no canal: sai do histórico", async () => {
+    db.channelPost.findMany.mockResolvedValue([post({ telegramMessageIdsJson: "[11]" })]);
+    api.deleteMessage.mockRejectedValue(new Error("Bad Request: message to delete not found"));
+    expect((await deleteChannelPosts(["p"]))[0]).toMatchObject({ removido: true });
+  });
+
+  it("enviado antigo sem id: continua no histórico; com soHistorico, sai sem mexer no canal", async () => {
     db.channelPost.findMany.mockResolvedValue([post({})]);
-    const [r] = await deleteChannelPosts(["p"]);
-    expect(api.deleteMessages).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ removido: true, apagadoNoCanal: false });
+    expect((await deleteChannelPosts(["p"]))[0]).toMatchObject({ removido: false, apagadoNoCanal: false });
+    expect(db.channelPost.delete).not.toHaveBeenCalled();
+    expect((await deleteChannelPosts(["p"], { soHistorico: true }))[0]).toMatchObject({ removido: true, apagadoNoCanal: null });
+    expect(api.deleteMessage).not.toHaveBeenCalled();
   });
 
   it("agendado: some e não sai mais; em envio: não mexe", async () => {

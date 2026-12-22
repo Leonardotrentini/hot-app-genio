@@ -1016,13 +1016,26 @@ function PostHistory({
     });
   }
 
+  type Remocao = { removidos: number; resultados: { id: string; removido: boolean; apagadoNoCanal: boolean | null; aviso?: string }[] };
+  async function pedirRemocao(ids: string[], soHistorico = false): Promise<Remocao | null> {
+    const res = await fetch("/api/channel-posts", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids, soHistorico }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) return d;
+    setNote({ ok: false, text: d.error || "Falha ao apagar" });
+    return null;
+  }
+
   async function remove(ids: string[]) {
     if (!ids.length) return;
     const sent = posts.filter((p) => ids.includes(p.id) && p.status === "sent").length;
     const ok = await confirmar({
       titulo: `Apagar ${ids.length} envio(s)?`,
       descricao: sent
-        ? `${sent} já foram enviados: o painel tenta apagar a mensagem no canal também (o Telegram só deixa até 48 h depois do envio).`
+        ? `${sent} já foram enviados: o painel apaga no canal também. Depois de 48 h o Telegram pode recusar; aí o post continua na lista.`
         : "Os agendados não vão mais sair.",
       acao: "Apagar",
       perigo: true,
@@ -1031,25 +1044,27 @@ function PostHistory({
     setBusy(true);
     setNote(null);
     try {
-      const res = await fetch("/api/channel-posts", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids }),
-      });
-      const d = await res.json();
-      if (!res.ok) {
-        setNote({ ok: false, text: d.error || "Falha ao apagar" });
-        return;
-      }
-      const avisos = (d.resultados as Array<{ aviso?: string }>).map((r) => r.aviso).filter(Boolean);
-      const uniq = [...new Set(avisos)];
+      const d = await pedirRemocao(ids);
+      if (!d) return;
+      const ficaram = d.resultados.filter((r) => !r.removido);
+      const noCanal = ficaram.filter((r) => r.apagadoNoCanal === false);
+      const avisos = [...new Set(ficaram.map((r) => r.aviso).filter(Boolean))].join("; ");
       setNote({
-        ok: uniq.length === 0,
+        ok: ficaram.length === 0,
         text:
-          `${d.removidos} apagado(s) do histórico` +
-          (d.apagadosNoCanal ? ` · ${d.apagadosNoCanal} apagado(s) também no canal` : "") +
-          (uniq.length ? ` · ${avisos.length} não saíram do canal: ${uniq.join("; ")}` : ""),
+          `${d.removidos} apagado(s)` + (ficaram.length ? ` · ${ficaram.length} não foram apagado(s) e continuam na lista: ${avisos}` : ""),
       });
+      if (noCanal.length) {
+        const tirar = await confirmar({
+          titulo: `${noCanal.length} post(s) continuam no canal`,
+          descricao: `${avisos}. Use a conta dona do canal. Se já apagou lá, tire da lista também.`,
+          acao: "Já apaguei, tirar da lista",
+        });
+        if (tirar) {
+          const r = await pedirRemocao(noCanal.map((x) => x.id), true);
+          if (r) setNote({ ok: true, text: `${r.removidos} tirado(s) da lista` });
+        }
+      }
       setSelected(new Set());
       onChanged();
     } finally {
@@ -1100,8 +1115,8 @@ function PostHistory({
                     title={
                       p.status === "sent"
                         ? p.podeApagarNoCanal
-                          ? "Apaga no canal (até 48 h) e do histórico"
-                          : "Enviado antes do histórico guardar o id: some só do histórico"
+                          ? "Apaga no canal e da lista"
+                          : "Post antigo: precisa ser apagado à mão no Telegram"
                         : "Remove e não envia mais"
                     }
                   >

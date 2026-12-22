@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: post que não sai do canal continua na lista
+- **O que mudou:** ao apagar um post enviado, ele só some do histórico se saiu mesmo do canal. Se o Telegram recusar, ou se o post for antigo e sem id, ele continua na lista com o motivo, e a tela oferece "Já apaguei, tirar da lista" (`soHistorico` no `DELETE /api/channel-posts`). As mensagens são apagadas uma a uma, porque `deleteMessages` pula em silêncio as que não encontra. Arquivos: `src/lib/channel-posts.ts`, `src/app/(dashboard)/channels/page.tsx`.
+- **Por quê:** posts apagados no painel continuavam no canal sem ninguém perceber.
+- **Testes:** `tests/channel-history.test.ts` atualizado; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint só com o erro antigo da tela de Canais. Tela conferida no navegador com dados falsos. Não testado num canal de verdade.
+- **Pendente:** os posts que já sumiram do histórico precisam ser apagados à mão no Telegram. Sem migração nem variável nova.
+
 ## 2026-12-22: editar também os posts antigos, pelo link
 - **O que mudou:** posts enviados antes de o painel guardar o id da mensagem ganharam o botão de editar. Na primeira vez, a pessoa cola o link do post no Telegram; o servidor confere canal, mídia e hora de envio (por uma cópia encaminhada ao cofre e apagada em seguida), guarda o id e abre a edição (`vincularPostPeloLink` em `src/lib/editar-enviado.ts`, `POST /api/channel-posts/vincular-link`).
 - **Por quê:** o botão não aparecia nos posts de 11/12, e o Telegram não informa ao bot o id de mensagens antigas.
