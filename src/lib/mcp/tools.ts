@@ -1494,7 +1494,7 @@ export const tools: McpTool[] = [
     name: "definir_horario_silencio",
     description:
       "Horário de silêncio do fluxo de um bot (fuso America/Sao_Paulo, padrão 00:00–08:00 ligado). Etapas que cairiam " +
-      "nesse intervalo saem no fim dele, uma a cada 5 min, na ordem. Não afeta a resposta imediata ao /start.",
+      "nesse intervalo saem no fim dele, uma a cada 5 min, na ordem. Não afeta as etapas do gatilho start, que saem 24 h por dia.",
     input: z.object({
       botId: id,
       inicio: z.string().optional().describe("HH:MM, ex.: 00:00"),

@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: mensagens do start saem 24 horas por dia
+- **O que mudou:** o horário de silêncio do bot não segura mais as etapas do gatilho `start` (`src/lib/flow-steps.ts`). As outras etapas do fluxo (`sem_compra`, `apos_start`, `apos_compra`, `vencendo`, `vencido`, `x1`) continuam esperando o fim dele. Textos do editor de Cadência e do MCP atualizados.
+- **Por quê:** quem chamava o bot de madrugada recebia só as boas-vindas e só via os planos de manhã.
+- **Testes:** 1 novo em `tests/conversa-unica.test.ts` (start à 01:00); `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo.
+- **Pendente:** etapas do start que já estavam na fila antes da publicação saem no horário em que foram marcadas (fim do silêncio). Sem migração nem variável nova.
+
 ## 2026-12-21: código PIX aparece uma vez só e o botão copia na hora
 - **O que mudou:** (1) "Copiar PIX" agora copia o código direto (`copy_text` do Telegram, `src/lib/pix-botao.ts`), sem mandar outra mensagem. (2) Ao gerar o PIX, o código, o prazo e os botões vão numa mensagem só, depois do QR, com "Copiar" em primeiro. (3) Os lembretes não repetem mais o código embaixo. Código com mais de 256 caracteres não cabe no botão e segue o jeito antigo. Botões de mensagens já enviadas continuam mandando o código.
 - **Por quê:** o mesmo código aparecia várias vezes na conversa e os leads se perdiam.

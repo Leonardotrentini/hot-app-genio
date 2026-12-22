@@ -11,7 +11,8 @@
  * Rascunho/publicação: só etapas com publicado=true são enviadas. Alterações feitas no editor em etapas já
  * publicadas ficam em rascunhoJson (e exclusões em excluirAoPublicar) até publishFlow().
  * Proteções: 1 msg/s por chat (throttle), nunca 2 etapas no mesmo minuto para o mesmo lead, 403 → lead
- * bloqueado e todos os envios pendentes dele cancelados, horário de silêncio por bot (padrão 00:00–08:00 BRT).
+ * bloqueado e todos os envios pendentes dele cancelados, horário de silêncio por bot (padrão 00:00–08:00 BRT;
+ * não vale para as etapas "start", que saem 24 h por dia).
  * Funil (grupo de bots): compra em um bot cancela apos_start/sem_compra e a recuperação de PIX do lead nos outros.
  * Uma conversa só (conversa.ts): com recuperação de PIX em andamento, as etapas que vencem são puladas, não adiadas.
  * Variáveis no texto: {nome} (first_name, fallback "amor"), {plano} e {valor}.
@@ -286,6 +287,9 @@ async function quietCfg(botId: string): Promise<QuietCfg | null> {
   return b && typeof b.quietEnabled === "boolean" ? b : null;
 }
 
+/** O silêncio não segura o "start": a pessoa acabou de chamar o bot e está esperando a resposta. */
+const respeitaSilencio = (gatilho?: string) => gatilho !== "start";
+
 async function takenTimes(botId: string, telegramUserId: string) {
   const rows = await prisma.followUp.findMany({
     where: { botId, telegramUserId, type: FLOW_TYPE, status: "pending" },
@@ -305,7 +309,10 @@ async function schedule(
 ) {
   if (!steps.length) return 0;
   const raw = steps.map((s) => base.getTime() + sign * atrasoMs(s));
-  const ajustados = shiftQuiet(raw, await quietCfg(botId));
+  const comSilencio = steps.flatMap((s, i) => (respeitaSilencio(s.gatilho) ? [i] : []));
+  const deslocados = shiftQuiet(comSilencio.map((i) => raw[i]), await quietCfg(botId));
+  const ajustados = raw.map((at) => ({ at, quiet: false }));
+  comSilencio.forEach((i, k) => (ajustados[i] = deslocados[k]));
   // etapa com prazo (antes do vencimento) que o silêncio jogaria para depois dele: não sai
   const perdeuPrazo = (at: number, quiet: boolean) => sign < 0 && quiet && at >= base.getTime();
   const puladas = steps.filter((_, i) => perdeuPrazo(ajustados[i].at, ajustados[i].quiet));
@@ -784,7 +791,7 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
   }
 
   // horário de silêncio: reagenda para o fim dele (1 a cada 5 min por lead)
-  if (!payload.teste) {
+  if (!payload.teste && respeitaSilencio(payload.gatilho)) {
     const end = quietEndFor(Date.now(), await quietCfg(job.botId));
     if (end !== null) {
       const queued = await prisma.followUp.count({

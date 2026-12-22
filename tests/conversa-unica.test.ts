@@ -296,6 +296,18 @@ describe("regras", () => {
     expect(puladas()).toMatchObject([{ etapa: "vencendo 3 h", motivo: "silencio_vencida" }]);
   });
 
+  it("start sai 24 h por dia: o silêncio só segura as etapas seguintes", async () => {
+    montar({ quiet: true });
+    vi.setSystemTime(T0 + 13 * H * 60_000); // 01:00
+    tique = 13 * H;
+    await onStartFlow("b1", LEAD);
+    await ate(20 * H - 1); // 07:59
+    expect(nomes()).toEqual(["start 10 s", "start 50 s"]);
+    expect(enviadas()[1].min - 13 * H).toBeLessThan(3);
+    await ate(20 * H + 3);
+    expect(nomes()).toEqual(["start 10 s", "start 50 s", "sem_compra 4 min"]);
+  });
+
   it("R7: lembretes do PIX não são deslocados pelo silêncio", async () => {
     montar({ quiet: true });
     vi.setSystemTime(T0 + 13 * H * 60_000); // 01:00
