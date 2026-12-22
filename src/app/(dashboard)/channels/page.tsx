@@ -11,7 +11,7 @@ import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
 import { ActionMenu, Sheet } from "@/components/overlays";
-import { CalendarClock, Image as ImageIcon, ImageUp, Link2, Pencil, Send, Trash2 } from "lucide-react";
+import { CalendarClock, Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
 import { texto } from "@/lib/labels";
 import { TelegramCanal, type PostPrevia } from "@/components/telegram-canal";
 import type { MidiaPrevia } from "@/lib/previa-post";
@@ -99,6 +99,8 @@ type PostRow = {
   podeApagarNoCanal?: boolean;
   /** enviado, com uma mídia só: dá para trocar no próprio canal */
   podeTrocarMidia?: boolean;
+  /** enviado e com o id da mensagem guardado: dá para mudar a legenda no próprio canal */
+  podeEditarNoCanal?: boolean;
   /** botões próprios (null = usa os padrão do canal) */
   botoes?: BotaoUrl[] | null;
   /** botões que aparecem de fato */
@@ -988,7 +990,7 @@ function PostHistory({
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [limit, setLimit] = useState(30);
   const [editing, setEditing] = useState<PostRow | null>(null);
-  const [trocando, setTrocando] = useState<PostRow | null>(null);
+  const [mudando, setMudando] = useState<PostRow | null>(null);
   const [modo, setModo] = useState<"lista" | "telegram">("lista");
 
   const when = (p: PostRow) => new Date(p.sentAt || p.scheduledAt || 0).getTime();
@@ -1077,15 +1079,15 @@ function PostHistory({
                       <CalendarClock className="h-3 w-3" /> Reprogramar
                     </button>
                   ) : null}
-                  {p.podeTrocarMidia ? (
+                  {p.podeEditarNoCanal ? (
                     <button
                       type="button"
                       className="inline-flex items-center gap-1 text-xs text-fg-2 hover:text-fg disabled:opacity-40"
                       disabled={busy}
-                      onClick={() => setTrocando(p)}
-                      title="Troca a foto ou o vídeo deste post no canal, no mesmo lugar"
+                      onClick={() => setMudando(p)}
+                      title="Muda este post no próprio canal, no mesmo lugar"
                     >
-                      <ImageUp className="h-3 w-3" /> Trocar mídia
+                      <Pencil className="h-3 w-3" /> {p.podeTrocarMidia ? "Editar legenda e mídia" : "Editar legenda"}
                     </button>
                   ) : null}
                   <button
@@ -1244,14 +1246,14 @@ function PostHistory({
           </Card>
         );
       })}
-      {trocando ? (
-        <TrocarMidiaSheet
-          key={trocando.id}
-          post={trocando}
-          canal={channels.find((c) => c.id === trocando.channelId)}
-          onClose={() => setTrocando(null)}
+      {mudando ? (
+        <EditarEnviadoSheet
+          key={mudando.id}
+          post={mudando}
+          canal={channels.find((c) => c.id === mudando.channelId)}
+          onClose={() => setMudando(null)}
           onSaved={() => {
-            setTrocando(null);
+            setMudando(null);
             onChanged();
           }}
         />
@@ -1279,8 +1281,11 @@ function PostHistory({
   );
 }
 
-/** Painel lateral para trocar a foto/vídeo de um post que já está no canal. */
-function TrocarMidiaSheet({
+/** Link de bot no texto: <a href="https://t.me/...">texto</a>. */
+const LINK_DE_BOT = /<a\s[^>]*t\.me\/[^>]*>[\s\S]*?<\/a>/i;
+
+/** Painel lateral para mudar a legenda e/ou a foto/vídeo de um post que já está no canal. */
+function EditarEnviadoSheet({
   post,
   canal,
   onClose,
@@ -1293,10 +1298,13 @@ function TrocarMidiaSheet({
 }) {
   const [midias, setMidias] = useState<MidiaItem[] | null>(null);
   const [nova, setNova] = useState<string | null>(null);
+  const [texto, setTexto] = useState(post.message);
   const [salvando, setSalvando] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const podeTrocar = Boolean(post.podeTrocarMidia);
   useEffect(() => {
+    if (!podeTrocar) return;
     let vivo = true;
     fetch(`/api/media?botId=${encodeURIComponent(post.botId)}`)
       .then(async (r) => {
@@ -1312,36 +1320,43 @@ function TrocarMidiaSheet({
     return () => {
       vivo = false;
     };
-  }, [post.botId]);
+  }, [post.botId, podeTrocar]);
 
   const escolhida = midias?.find((m) => m.id === nova);
+  const mudouTexto = texto !== post.message;
+  const linkAntigo = post.message.match(LINK_DE_BOT)?.[0];
+  const perdeuLink = Boolean(linkAntigo && !LINK_DE_BOT.test(texto));
   const atual = previaDoPost(post, canal);
 
-  async function trocar() {
-    if (!escolhida) return;
+  async function salvar() {
+    if (!escolhida && !mudouTexto) return;
     const ok = await confirmar({
-      titulo: "Trocar a mídia no canal?",
-      descricao: `O post muda agora em “${post.channel?.title || "canal"}”, no mesmo lugar e com o mesmo texto. A mídia antiga sai do canal e fica guardada na Biblioteca.`,
-      acao: "Trocar mídia",
+      titulo: "Mudar o post no canal?",
+      descricao: `O post muda agora em “${post.channel?.title || "canal"}”, no mesmo lugar.${mudouTexto ? " A legenda nova substitui a antiga." : ""}${escolhida ? " A mídia antiga sai do canal e fica guardada na Biblioteca." : ""}${perdeuLink ? " Atenção: a legenda nova está sem o link do bot." : ""}`,
+      acao: "Mudar post",
     });
     if (!ok) return;
     setSalvando(true);
     setErr(null);
     try {
-      const r = await fetch("/api/channel-posts/trocar-midia", {
+      const r = await fetch("/api/channel-posts/editar-enviado", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: post.id, midiaId: escolhida.id }),
+        body: JSON.stringify({
+          id: post.id,
+          ...(escolhida ? { midiaId: escolhida.id } : {}),
+          ...(mudouTexto ? { texto } : {}),
+        }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
-        setErr(d.error || "Falha ao trocar a mídia");
+        setErr(d.error || "Falha ao mudar o post");
         return;
       }
-      toast.success("Mídia trocada no canal", { descricao: d.antiga ? `A antiga: ${d.antiga}.` : undefined });
+      toast.success("Post atualizado no canal", { descricao: d.antiga ? `Mídia antiga: ${d.antiga}.` : undefined });
       onSaved();
     } catch {
-      setErr("A conexão caiu. Confira no canal se a mídia mudou antes de tentar de novo.");
+      setErr("A conexão caiu. Confira no canal se o post mudou antes de tentar de novo.");
     } finally {
       setSalvando(false);
     }
@@ -1352,34 +1367,52 @@ function TrocarMidiaSheet({
       open
       onClose={onClose}
       width={920}
-      title="Trocar mídia do post"
-      description={`${post.channel?.title || "Canal"} · o post fica no mesmo lugar, com o mesmo texto, link e botões`}
+      title={podeTrocar ? "Editar legenda e mídia" : "Editar legenda"}
+      description={`${post.channel?.title || "Canal"} · o post fica no mesmo lugar, com os mesmos botões`}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose} disabled={salvando}>
             Cancelar
           </Button>
-          <Button onClick={() => void trocar()} disabled={!escolhida || salvando}>
-            {salvando ? "Trocando…" : "Trocar no canal"}
+          <Button onClick={() => void salvar()} disabled={(!escolhida && !mudouTexto) || salvando}>
+            {salvando ? "Salvando…" : "Salvar no canal"}
           </Button>
         </div>
       }
     >
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-3">
-          <Label>Mídia nova</Label>
-          <MidiaPicker
-            botId={post.botId}
-            midias={midias}
-            value={nova}
-            onChange={setNova}
-            onEnviada={(m) => setMidias((l) => [m, ...(l ?? [])])}
-          />
-          <p className="text-2xs text-fg-3">A mídia antiga sai do canal, mas fica guardada na Biblioteca do bot para usar de novo.</p>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label>Legenda (HTML ok)</Label>
+            <EmojiTextArea rows={7} value={texto} onChange={(e) => setTexto(e.target.value)} />
+            {perdeuLink && linkAntigo ? (
+              <p className="text-xs text-amber-300">
+                O link do bot saiu da legenda.{" "}
+                <button type="button" className="underline" onClick={() => setTexto(placeHiddenLink(texto, linkAntigo).message)}>
+                  Colocar de volta
+                </button>
+              </p>
+            ) : linkAntigo ? (
+              <p className="text-2xs text-fg-3">O trecho entre &lt;a …&gt; e &lt;/a&gt; é o link do bot: mude só o que está fora dele, ou o texto do meio.</p>
+            ) : null}
+          </div>
+          {podeTrocar ? (
+            <div className="space-y-1.5">
+              <Label>Trocar a mídia (opcional)</Label>
+              <MidiaPicker
+                botId={post.botId}
+                midias={midias}
+                value={nova}
+                onChange={setNova}
+                onEnviada={(m) => setMidias((l) => [m, ...(l ?? [])])}
+              />
+              <p className="text-2xs text-fg-3">A mídia antiga sai do canal, mas fica guardada na Biblioteca do bot para usar de novo.</p>
+            </div>
+          ) : null}
           {err ? <p className="text-sm text-red-300">{err}</p> : null}
         </div>
         <div>
-          <Label>{escolhida ? "Como vai ficar no canal" : "Como está no canal"}</Label>
+          <Label>{escolhida || mudouTexto ? "Como vai ficar no canal" : "Como está no canal"}</Label>
           <TelegramCanal
             canalId={post.channelId}
             titulo={post.channel?.title || "Canal"}
@@ -1387,6 +1420,7 @@ function TrocarMidiaSheet({
             posts={[
               {
                 ...atual,
+                texto,
                 midias: escolhida ? [{ id: escolhida.id, tipo: escolhida.tipo as MidiaPrevia["tipo"], nome: escolhida.nome }] : atual.midias,
               },
             ]}

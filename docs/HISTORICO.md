@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: mudar a legenda de um post já enviado
+- **O que mudou:** o botão "Trocar mídia" virou "Editar legenda e mídia" (ou só "Editar legenda" em álbum e post de texto): muda a legenda, a mídia ou as duas no mesmo post do canal. Os links do bot levam o código do post, os botões ficam, e a tela avisa se a legenda perdeu o link. `trocar-midia` virou `editar-enviado` (`src/lib/editar-enviado.ts`, `POST /api/channel-posts/editar-enviado`). MCP 1.19.0: `editar_post_enviado` no lugar de `trocar_midia_post`.
+- **Por quê:** a foto nova nem sempre combina com o texto que estava no post.
+- **Testes:** 7 novos em `tests/editar-enviado.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint só com o erro antigo da tela de Canais. Tela conferida no navegador com dados falsos. Não testado num canal de verdade.
+- **Pendente:** em álbum, o texto não pode passar do limite de 1024 para o outro lado. Post enviado antes de o painel guardar o id da mensagem continua sem edição. Sem migração nem variável nova.
+
 ## 2026-12-22: trocar a mídia de um post já enviado
 - **O que mudou:** no histórico de Canais, os posts enviados com uma foto ou um vídeo têm "Trocar mídia". A mídia nova (Biblioteca ou computador) entra no mesmo post, com o mesmo texto, link rastreado e botões (`src/lib/trocar-midia.ts`, `POST /api/channel-posts/trocar-midia`). Antes da troca, a mídia antiga é copiada para o cofre e entra na Biblioteca, pasta `trocadas`; se não der para guardar, nada muda. MCP 1.18.0: `trocar_midia_post`.
 - **Por quê:** pôr fotos entre os vídeos já postados. O Telegram não deixa mudar a ordem nem inserir posts no meio.

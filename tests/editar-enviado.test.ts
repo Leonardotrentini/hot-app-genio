@@ -3,7 +3,7 @@ import { fakePrisma } from "./helpers";
 
 const db = fakePrisma();
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-const { trocarMidiaDoPost, motivoNaoTroca } = await import("@/lib/trocar-midia");
+const { editarPostEnviado, motivoNaoEdita, motivoNaoTroca } = await import("@/lib/editar-enviado");
 
 const post = (o: Record<string, unknown> = {}) => ({
   id: "p1", status: "sent", botId: "b1", message: 'oi <a href="https://t.me/x_bot?start=previas">vem</a>', mediaType: "video",
@@ -14,8 +14,11 @@ const api = {
   forwardMessage: vi.fn(),
   deleteMessage: vi.fn(),
   editMessageMedia: vi.fn(),
+  editMessageCaption: vi.fn(),
+  editMessageText: vi.fn(),
 };
-const trocar = () => trocarMidiaDoPost({ postId: "p1", midiaId: "m2" }, api as never);
+const trocar = (texto?: string) => editarPostEnviado({ postId: "p1", midiaId: "m2", texto }, api as never);
+const editar = (texto: string) => editarPostEnviado({ postId: "p1", texto }, api as never);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -28,6 +31,8 @@ beforeEach(() => {
   api.forwardMessage.mockResolvedValue({ message_id: 9, chat: { id: -100200 }, video: { file_id: "VELHO", file_unique_id: "u" } });
   api.deleteMessage.mockResolvedValue(true);
   api.editMessageMedia.mockResolvedValue(true);
+  api.editMessageCaption.mockResolvedValue(true);
+  api.editMessageText.mockResolvedValue(true);
 });
 
 describe("trocar a mídia de um post enviado", () => {
@@ -39,7 +44,7 @@ describe("trocar a mídia de um post enviado", () => {
     expect(media.caption).toContain("?start=p_p1");
     expect(extra.reply_markup.inline_keyboard[0][0].text).toBe("VIP");
     expect(db.media.create.mock.calls[0][0].data).toMatchObject({ botId: "b1", pasta: "trocadas", telegramFileId: "VELHO", tipo: "video", status: "ready" });
-    expect(db.channelPost.update.mock.calls[0][0].data).toEqual({ mediaIdsJson: '["m2"]', mediaType: "photo", mediaUrl: null });
+    expect(db.channelPost.update.mock.calls[0][0].data).toMatchObject({ mediaIdsJson: '["m2"]', mediaType: "photo", mediaUrl: null });
     expect(api.deleteMessage).not.toHaveBeenCalled();
     expect(r.antiga).toMatch(/trocadas/);
   });
@@ -85,5 +90,69 @@ describe("trocar a mídia de um post enviado", () => {
     expect(motivoNaoTroca(post({ status: "scheduled" }))).toMatch(/enviado/);
     expect(motivoNaoTroca(post({ telegramMessageIdsJson: "[]" }))).toMatch(/à mão/);
     expect(motivoNaoTroca(post())).toBeNull();
+  });
+});
+
+describe("mudar a legenda de um post enviado", () => {
+  const novo = 'foto nova <a href="https://t.me/x_bot?start=previas">entra</a>';
+
+  it("só a legenda: mantém os botões, põe o código no link e grava o texto sem mexer na mídia", async () => {
+    const r = await editar(novo);
+    const [chat, msg, o] = api.editMessageCaption.mock.calls[0];
+    expect([chat, msg]).toEqual(["-100300", 55]);
+    expect(o.caption).toBe('foto nova <a href="https://t.me/x_bot?start=p_p1">entra</a>');
+    expect(o.reply_markup.inline_keyboard[0][0].text).toBe("VIP");
+    expect(db.channelPost.update.mock.calls[0][0].data).toEqual({ message: novo });
+    expect(api.editMessageMedia).not.toHaveBeenCalled();
+    expect(api.forwardMessage).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ legendaTrocada: true });
+  });
+
+  it("legenda e mídia juntas vão numa edição só", async () => {
+    await trocar(novo);
+    expect(api.editMessageMedia.mock.calls[0][2].caption).toContain("foto nova");
+    expect(api.editMessageCaption).not.toHaveBeenCalled();
+    expect(db.channelPost.update.mock.calls[0][0].data).toMatchObject({ message: novo, mediaType: "photo" });
+  });
+
+  it("post só de texto e texto em mensagem separada: edita a mensagem certa", async () => {
+    db.channelPost.findUnique.mockResolvedValue(post({ mediaType: "none", mediaUrl: null }));
+    await editar("oi");
+    expect(api.editMessageText.mock.calls[0].slice(0, 3)).toEqual(["-100300", 55, "oi"]);
+    db.channelPost.findUnique.mockResolvedValue(post({ telegramMessageIdsJson: "[55,56]" }));
+    await editar("oi");
+    expect(api.editMessageText.mock.calls[1][1]).toBe(56);
+    await expect(editar(" ")).rejects.toThrow(/vazio/);
+  });
+
+  it("álbum: a legenda fica na 1ª mídia e a mensagem dos botões não muda", async () => {
+    db.channelPost.findUnique.mockResolvedValue(post({ mediaType: "album", mediaIdsJson: '["a","b"]', telegramMessageIdsJson: "[55,56,57]" }));
+    await editar("oi");
+    expect(api.editMessageCaption.mock.calls[0]).toEqual(["-100300", 55, { caption: "oi", parse_mode: "HTML" }]);
+    await expect(editar("x".repeat(1025))).rejects.toThrow(/1024/);
+  });
+
+  it("texto em mensagem separada e a mídia falha: avisa que só o texto mudou", async () => {
+    db.channelPost.findUnique.mockResolvedValue(post({ telegramMessageIdsJson: "[55,56]" }));
+    api.editMessageMedia.mockRejectedValue(new Error("boom"));
+    await expect(trocar("oi")).rejects.toThrow(/Só o texto/);
+    expect(db.channelPost.update.mock.calls.map((c) => c[0].data)).toEqual([{ message: "oi" }]);
+  });
+
+  it("Telegram recusou: o painel não muda; texto igual ao do canal: grava", async () => {
+    api.editMessageCaption.mockRejectedValue(new Error("can't parse entities"));
+    await expect(editar("<a")).rejects.toThrow(/formatação quebrada/);
+    expect(db.channelPost.update).not.toHaveBeenCalled();
+    api.editMessageCaption.mockRejectedValue(new Error("message is not modified"));
+    await editar("oi");
+    expect(db.channelPost.update).toHaveBeenCalledOnce();
+  });
+
+  it("nada mudou, longo demais ou sem id: recusa antes de chamar o Telegram", async () => {
+    await expect(editar(post().message)).rejects.toThrow(/Nada para mudar/);
+    await expect(editar("x".repeat(1025))).rejects.toThrow(/1024/);
+    expect(motivoNaoEdita(post({ telegramMessageIdsJson: "[]" }))).toMatch(/à mão/);
+    expect(motivoNaoEdita(post({ mediaType: "album" }))).toBeNull();
+    expect(api.editMessageCaption).not.toHaveBeenCalled();
   });
 });

@@ -1353,20 +1353,22 @@ export const tools: McpTool[] = [
   }),
 
   tool({
-    name: "trocar_midia_post",
+    name: "editar_post_enviado",
     description:
-      "Troca a foto/vídeo de um post que JÁ ESTÁ no canal, no mesmo lugar, mantendo texto, links e botões (ex.: pôr fotos entre os " +
-      "vídeos já postados). midiaId = item pronto da Biblioteca do MESMO bot do post. A mídia antiga sai do canal e fica guardada na " +
-      "Biblioteca (pasta trocadas). Não vale para álbum nem para post sem mídia. Exige confirmar=true.",
+      "Muda a legenda e/ou a foto ou vídeo de um post que JÁ ESTÁ no canal, no mesmo lugar e com os mesmos botões. texto = texto " +
+      "completo novo (mantenha o link <a href> se ele deve continuar). midiaId = item pronto da Biblioteca do MESMO bot do post; a " +
+      "mídia antiga fica guardada na Biblioteca (pasta trocadas). Em álbum e post só de texto dá para mudar o texto, não a mídia. " +
+      "Exige confirmar=true. Para post ainda agendado, use editar_post_canal.",
     input: z.object({
       postId: id.describe("id do post enviado (de listar_posts_canal com status sent)"),
-      midiaId: id.describe("id da mídia nova (de listar_midias)"),
+      texto: z.string().max(4096).optional().describe("Texto novo, em HTML do Telegram (omita para manter)"),
+      midiaId: id.optional().describe("id da mídia nova, de listar_midias (omita para manter)"),
       confirmar: z.boolean().default(false).describe("Obrigatório true: muda o canal na hora"),
     }),
-    annotations: { destructiveHint: true, openWorldHint: true, title: "Trocar mídia de post enviado" },
-    run: async ({ postId, midiaId, confirmar }) => {
-      if (!confirmar) return { ok: false, aviso: "Muda o post no canal na hora. Repita com confirmar=true.", postId, midiaId };
-      return (await import("@/lib/trocar-midia")).trocarMidiaDoPost({ postId, midiaId });
+    annotations: { destructiveHint: true, openWorldHint: true, title: "Editar post já enviado" },
+    run: async ({ postId, texto, midiaId, confirmar }) => {
+      if (!confirmar) return { ok: false, aviso: "Muda o post no canal na hora. Repita com confirmar=true.", postId, texto, midiaId };
+      return (await import("@/lib/editar-enviado")).editarPostEnviado({ postId, midiaId, texto });
     },
   }),
 
