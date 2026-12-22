@@ -389,6 +389,47 @@ describe("regras", () => {
   });
 });
 
+describe("reentrega automática", () => {
+  const reentregar = async () => comEspera((await import("@/lib/payment-sync")).retryMissingDeliveries());
+  const comprar = async (planId: string) => {
+    const pix = await gerarPix(planId);
+    await comEspera(markOrderPaid(pix!.id));
+  };
+  const acesso = () => tab("membership")[0];
+
+  it("plano de 3 dias que venceu não é liberado de novo, e os avisos de vencido saem", async () => {
+    montar();
+    await comprar(ESPIADINHA);
+    for (let h = 0; h <= 7 * 24; h += 1) {
+      await ate(h * H);
+      expect((await reentregar()).retried).toBe(0);
+    }
+    expect((acesso().expiresAt as Date).getTime()).toBe(T0 + 3 * D * 60_000);
+    expect(nomes()).toEqual(["vencendo 24 h", "vencendo 3 h", "vencido 1 h", "vencido 24 h", "vencido 3 dias"]);
+  });
+
+  it("quem foi removido antes do fim não volta sozinho", async () => {
+    montar();
+    await comprar(TODINHA);
+    acesso().status = "revoked";
+    expect((await reentregar()).retried).toBe(0);
+  });
+
+  it("entrega que falhou é refeita uma vez só, também na recompra depois de vencer", async () => {
+    montar();
+    await comprar(ESPIADINHA);
+    tab("membership").length = 0; // a entrega não chegou a gravar o acesso
+    expect((await reentregar()).retried).toBe(1);
+    expect((await reentregar()).retried).toBe(0);
+    await ate(4 * D);
+    const antigo = { ...acesso() };
+    await comprar(ESPIADINHA);
+    Object.assign(acesso(), antigo); // falhou: o acesso continua o vencido
+    expect((await reentregar()).retried).toBe(1);
+    expect((acesso().expiresAt as Date).getTime()).toBe(T0 + 7 * D * 60_000);
+  });
+});
+
 describe("linhas do tempo com a configuração do bot", () => {
   it("A: /start e nunca gera PIX", async () => {
     montar();

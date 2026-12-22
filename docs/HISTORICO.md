@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-21: plano vencido não é liberado de novo de graça
+- **O que mudou:** a reentrega automática (`retryMissingDeliveries` em `src/lib/payment-sync.ts`) só refaz a entrega que falhou. Se o acesso já cobriu o tempo comprado, não libera de novo, tenha vencido, saído ou sido removido.
+- **Por quê:** ela olhava pedidos pagos nos últimos 7 dias sem acesso ativo. Quem comprava 3 dias ganhava mais 3 a cada vencimento, e não recebia as etapas de "vencido" na hora certa.
+- **Testes:** 3 novos em `tests/conversa-unica.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo.
+- **Pendente:** se a duração de um plano for aumentada até 7 dias depois de uma venda, o acesso antigo pode ser refeito uma vez ao vencer. Sem migração nem variável nova.
+
 ## 2026-12-21: uma conversa por lead (recuperação de PIX, fluxo e avisos de acesso)
 - **O que mudou:** (1) com PIX pendente ou recuperação em andamento, só a recuperação fala. As etapas do fluxo que vencem nesse meio são puladas (status `skipped`, motivo `recuperacao_pix`) e a sequência segue na próxima, no horário original. Vale também para `vencendo`, `vencido` e `x1`; `apos_compra` fica de fora. (2) Só o PIX mais novo do lead tem recuperação, mesmo se um agendamento antigo chegar atrasado. (3) A recuperação nunca oferece menos desconto do que o PIX já tinha. (4) Mudar um membro de canal leva os avisos de vencimento para a data certa e apaga os do canal antigo; a renovação já fazia isso. (5) O silêncio não empurra `vencendo` para depois do vencimento: pula com o motivo `silencio_vencida`. (6) Intervalo de 1 minuto entre todas as filas, com um envio por vez para cada lead (`src/lib/conversa.ts`). (7) Compra cancela também a recuperação de PIX nos outros bots do funil.
 - **Por quê:** depois do desconto de 10% saíam 3 ou 4 mensagens seguidas a preço cheio, e mais preço cheio entre os 15% e os 20%.

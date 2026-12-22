@@ -1,8 +1,10 @@
+import { addDays } from "date-fns";
 import { prisma } from "./prisma";
 import { deliverPlanAccess, planDeliveryChannelIds } from "./delivery";
 
 /**
- * Pedidos já pagos sem membership ativa no canal do plano → reenvia entrega.
+ * Pedidos pagos cuja entrega falhou → reenvia. Acesso que já durou o tempo comprado (venceu, saiu ou foi
+ * removido) não é entrega que faltou: não libera de novo.
  */
 export async function retryMissingDeliveries(limit = 40) {
   const paid = await prisma.order.findMany({
@@ -26,17 +28,21 @@ export async function retryMissingDeliveries(limit = 40) {
       continue;
     }
 
-    const active = await prisma.membership.count({
+    const pagoEm = order.paidAt ?? order.createdAt;
+    const entregue = await prisma.membership.count({
       where: {
         botId: order.botId,
         telegramUserId: order.telegramUserId,
         channelId: { in: channelIds },
-        status: "active",
-        expiresAt: { gt: new Date() },
+        OR: [
+          { status: "active", expiresAt: { gt: new Date() } },
+          // a entrega sempre deixa o vencimento em "pagamento + duração do plano" ou depois
+          { expiresAt: { gte: addDays(pagoEm, order.plan.durationDays || 3650) } },
+        ],
       },
     });
 
-    if (active > 0) {
+    if (entregue > 0) {
       skipped += 1;
       continue;
     }
