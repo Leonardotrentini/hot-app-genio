@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: trocar a mídia de um post já enviado
+- **O que mudou:** no histórico de Canais, os posts enviados com uma foto ou um vídeo têm "Trocar mídia". A mídia nova (Biblioteca ou computador) entra no mesmo post, com o mesmo texto, link rastreado e botões (`src/lib/trocar-midia.ts`, `POST /api/channel-posts/trocar-midia`). Antes da troca, a mídia antiga é copiada para o cofre e entra na Biblioteca, pasta `trocadas`; se não der para guardar, nada muda. MCP 1.18.0: `trocar_midia_post`.
+- **Por quê:** pôr fotos entre os vídeos já postados. O Telegram não deixa mudar a ordem nem inserir posts no meio.
+- **Testes:** 6 novos em `tests/trocar-midia.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint só com o erro antigo da tela de Canais. Tela conferida no navegador com dados falsos. Não testado num canal de verdade.
+- **Pendente:** não vale para álbum, post só de texto nem post enviado antes de o painel guardar o id da mensagem. Texto mudado à mão no Telegram volta ao que está no painel. Sem migração nem variável nova.
+
 ## 2026-12-22: posts do canal aparecem como no Telegram
 - **O que mudou:** em Canais, a Cadência, o Editar e o Reprogramar mostram o post como ele chega no canal: foto do canal, mídia ou álbum, texto, botões e hora, mudando enquanto a pessoa edita. O histórico ganhou o modo "Telegram", com os posts de um canal em sequência, e "Ver como no Telegram" em cada post da lista. A prévia segue as regras do envio (`src/lib/previa-post.ts`: botões do álbum em mensagem à parte, texto acima de 1024 separado) e avisa quando o Telegram recusaria o texto. Componente em `src/components/telegram-canal.tsx`; foto do canal em `GET /api/channels/[id]/photo`. `ensureBotStartMention` foi para `src/lib/tg-html.ts`, no lugar de `telegramHtmlPreview`, que saiu. Links soltos, @usuario e #hashtag ficam azuis também nas prévias dos bots. A tela de Canais não passa mais da largura do celular.
 - **Por quê:** conferir o post antes de publicar sem abrir o Telegram.

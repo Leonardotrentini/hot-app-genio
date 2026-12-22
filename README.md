@@ -90,6 +90,10 @@ Em Canais, a Cadência, o Editar e o Reprogramar mostram o post como ele vai apa
 No Histórico de envios, o modo **Telegram** mostra os posts de um canal em sequência, enviados e agendados, com Editar,
 Reprogramar e Apagar embaixo de cada um. Na lista, use **Ver como no Telegram**.
 
+**Trocar mídia** (posts enviados com uma foto ou um vídeo): põe outra mídia da Biblioteca, ou do computador, no mesmo post,
+sem mudar o lugar, o texto, o link nem os botões. A mídia antiga sai do canal e fica na Biblioteca, na pasta `trocadas`.
+Não vale para álbum. No MCP: `trocar_midia_post`.
+
 ## Botões nos posts de canal
 
 Os posts de canal podem ter botões de link abaixo da mensagem: até 8, um por linha, texto com até 64 caracteres, link
