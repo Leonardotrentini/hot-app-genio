@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, CardHeader, Input, Label, PageHeader, Select } from "@/components/ui";
 import { confirmar } from "@/components/feedback";
 import { X1Section, type DadosX1 } from "@/components/x1-section";
+import { eventoPadrao, explicarErroMeta } from "@/lib/meta-eventos";
 
 type Modelo = { id: string; nome: string };
 type Bot = { id: string; name: string; username: string | null };
@@ -45,7 +46,14 @@ type Log = {
   valorCents: number | null;
   createdAt: string;
 };
-type Logs = { logs: Log[]; resumo: { evento: string; ok: boolean; _count: number }[]; cliques: number; cliquesLigados: number };
+type Anuncio = { campanha: string; anuncio: string; pessoas: number; starts: number; pix: number; compras: number; receita: number };
+type Logs = {
+  logs: Log[];
+  resumo: { evento: string; ok: number; falhou: number }[];
+  cliques: { cliques: number; pessoas: number; ligadas: number };
+  anuncios: Anuncio[];
+  saude: { pixelRowId: string; ok: boolean; resposta: string | null; createdAt: string }[];
+};
 
 const PIXEL_VAZIO = {
   nome: "",
@@ -53,13 +61,16 @@ const PIXEL_VAZIO = {
   token: "",
   testEventCode: "",
   modeloId: "",
-  evStart: "Start_{bot}",
+  evStart: "Lead",
   evEntrou: "EntrouGrupo",
   evX1: "Contact",
   evPix: "InitiateCheckout",
   evCompra: "Purchase",
   webhookUrl: "",
 };
+
+const brl = (c: number) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const pct = (parte: number, todo: number) => (todo ? `${Math.round((parte / todo) * 100)}%` : "—");
 
 const EVENTOS: Record<string, string> = {
   start: "Start no bot",
@@ -110,6 +121,7 @@ export default function TrackingPage() {
   const [editId, setEditId] = useState<string | null>(null);
   const [lf, setLf] = useState({ name: "", slug: "", destino: "bot", botId: "", channelId: "", x1AccountId: "", trackingPixelId: "" });
   const [msg, setMsg] = useState("");
+  const [aberto, setAberto] = useState<"pixel" | "link" | null>(null);
   const [testando, setTestando] = useState<string | null>(null);
   const origin = typeof window === "undefined" ? "" : window.location.origin;
 
@@ -160,11 +172,13 @@ export default function TrackingPage() {
     setMsg(editId ? "Pixel atualizado" : "Pixel criado");
     setPf(PIXEL_VAZIO);
     setEditId(null);
+    setAberto(null);
     load();
   }
 
   function editar(p: Pixel) {
     setEditId(p.id);
+    setAberto("pixel");
     setPf({
       nome: p.nome,
       pixelId: p.pixelId,
@@ -220,7 +234,7 @@ export default function TrackingPage() {
     setTestando(p.id);
     const r = await fetch(`/api/tracking/pixels/${p.id}/test`, { method: "POST" }).then((x) => x.json());
     setTestando(null);
-    setMsg(r.ok ? `Teste enviado para ${p.nome} ✓` : `Falhou (${r.status ?? ""}): ${r.resposta || r.error || ""}`.slice(0, 300));
+    setMsg(r.ok ? `Teste enviado para ${p.nome} ✓` : `${p.nome} recusou o teste. ${r.error || explicarErroMeta(r.resposta)}`);
     load();
   }
 
@@ -243,6 +257,7 @@ export default function TrackingPage() {
     if (!res.ok) return setMsg(data.error || "Erro ao criar link");
     setMsg(`Link criado: ${origin}/go/${slug}`);
     setLf({ ...lf, name: "", slug: "" });
+    setAberto(null);
     load();
   }
 
@@ -255,41 +270,135 @@ export default function TrackingPage() {
     load();
   }
 
-  const resumo = (evento: string) => {
-    const ok = logs?.resumo.find((r) => r.evento === evento && r.ok)?._count ?? 0;
-    const erro = logs?.resumo.find((r) => r.evento === evento && !r.ok)?._count ?? 0;
-    return { ok, erro };
-  };
+  const resumo = (evento: string) => logs?.resumo.find((r) => r.evento === evento) ?? { ok: 0, falhou: 0 };
+  const cliques = logs?.cliques ?? { cliques: 0, pessoas: 0, ligadas: 0 };
+  // grupo e x1 só aparecem quando são usados: zerados, confundem quem anuncia direto para o bot
+  const usados = (["start", "entrou_grupo", "x1_conversa", "pix_gerado", "compra"] as const).filter(
+    (ev) => !["entrou_grupo", "x1_conversa"].includes(ev) || resumo(ev).ok || resumo(ev).falhou,
+  );
+  const comErro = pixels.flatMap((p) => {
+    const s = logs?.saude.find((x) => x.pixelRowId === p.id);
+    return p.ativo && s && !s.ok ? [{ p, motivo: explicarErroMeta(s.resposta) }] : [];
+  });
+  const guia = pixels.find((p) => p.ativo);
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Marketing"
         title="Rastreamento"
-        subtitle="Pixel + API de Conversões do Meta por modelo e por operação. Dispara pelo servidor: start no bot, entrada no grupo, conversa no x1, PIX gerado e compra."
+        subtitle="Do clique no anúncio até a compra. Cada conversão vai para o Meta uma vez só, na hora em que acontece."
       />
 
       {msg ? <Card className="text-sm text-accent">{msg}</Card> : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <Card>
-          <div className="text-xs text-fg-3">Cliques rastreados (7d)</div>
-          <div className="mt-1 text-lg font-semibold text-white">{logs?.cliques ?? 0}</div>
-          <div className="text-xs text-fg-3">{logs?.cliquesLigados ?? 0} ligados a um usuário do Telegram</div>
+      {comErro.map(({ p, motivo }) => (
+        <Card key={p.id} className="text-sm text-red-300">
+          <b>{p.nome}: o Meta está recusando os eventos.</b> {motivo}
         </Card>
-        {(["start", "entrou_grupo", "x1_conversa", "pix_gerado", "compra"] as const).map((ev) => {
+      ))}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <div className="text-xs text-fg-3">Pessoas que clicaram (7d)</div>
+          <div className="mt-1 text-lg font-semibold text-white">{cliques.pessoas}</div>
+          <div className="text-xs text-fg-3">{cliques.cliques} toques no botão</div>
+        </Card>
+        {usados.map((ev) => {
           const r = resumo(ev);
           return (
             <Card key={ev}>
               <div className="text-xs text-fg-3">{EVENTOS[ev]} (7d)</div>
               <div className="mt-1 text-lg font-semibold text-white">{r.ok}</div>
-              <div className={`text-xs ${r.erro ? "text-red-300" : "text-fg-3"}`}>{r.erro} com erro</div>
+              <div className={`text-xs ${r.falhou ? "text-red-300" : "text-fg-3"}`}>
+                {r.falhou
+                  ? `${r.falhou} não ${r.falhou === 1 ? "chegou" : "chegaram"} ao Meta`
+                  : ev === "start"
+                    ? `${pct(cliques.ligadas, cliques.pessoas)} de quem clicou`
+                    : ev === "compra"
+                      ? `${pct(r.ok, resumo("pix_gerado").ok)} dos PIX`
+                      : "todos chegaram ao Meta"}
+              </div>
             </Card>
           );
         })}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-white">Pixels</h2>
+            <Button size="sm" variant="secondary" onClick={() => { setEditId(null); setPf(PIXEL_VAZIO); setAberto(aberto === "pixel" ? null : "pixel"); }}>Novo pixel</Button>
+          </div>
+          {pixels.length === 0 ? <Card className="text-sm text-fg-3">Nenhum pixel ainda.</Card> : null}
+          {pixels.map((p) => (
+            <Card key={p.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="font-medium text-white">{p.nome}</div>
+                  <div className="text-xs text-fg-3">
+                    Pixel {p.pixelId} · {p.modeloId ? `Modelo: ${nomeModelo[p.modeloId] ?? "?"}` : "Só operações"}
+                    {p.testEventCode ? ` · teste ${p.testEventCode}` : ""}
+                  </div>
+                  <div className="mt-1 text-xs text-fg-3">
+                    {p.evStart} · {p.evEntrou} · {p.evX1} · {p.evPix} · {p.evCompra}
+                  </div>
+                  {p.testEventCode ? (
+                    <div className="mt-2 text-xs text-amber-300">
+                      Em teste: os eventos aparecem em “Testar eventos” do Meta. Antes de rodar anúncio,{" "}
+                      <button type="button" className="underline hover:text-amber-200" onClick={() => sairDoTeste(p)}>
+                        tire o código de teste
+                      </button>
+                      .
+                    </div>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={p.ativo ? "success" : "neutral"} dot>{p.ativo ? "Ativo" : "Pausado"}</Badge>
+                  <Button size="sm" variant="secondary" loading={testando === p.id} onClick={() => testar(p)}>Testar</Button>
+                  <Button size="sm" variant="secondary" onClick={() => editar(p)}>Editar</Button>
+                  <Button size="sm" variant="secondary" onClick={() => alternar(p)}>{p.ativo ? "Pausar" : "Ativar"}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => excluir(p)}>Excluir</Button>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-white">Links rastreados</h2>
+            <Button size="sm" variant="secondary" onClick={() => { setAberto(aberto === "link" ? null : "link"); }}>Novo link</Button>
+          </div>
+          {links.length === 0 ? <Card className="text-sm text-fg-3">Nenhum link ainda.</Card> : null}
+          {links.map((l) => (
+            <Card key={l.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-medium text-white">{l.name}</div>
+                  <div className="truncate text-sm text-accent">{origin}/go/{l.slug}</div>
+                  <div className="text-xs text-fg-3">
+                    {l.x1AccountId ? "→ x1" : l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
+                    {l.trackingPixelId ? ` · pixel ${nomePixel[l.trackingPixelId] ?? "?"}` : ""}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => copiar(`${origin}/go/${l.slug}`, "Link copiado")}>Copiar link</Button>
+                  <Button size="sm" variant="ghost" onClick={() => excluirLink(l)}>Excluir</Button>
+                </div>
+                <Select className="max-w-[200px]" value={l.trackingPixelId ?? ""} onChange={(e) => mudarPixelDoLink(l, e.target.value)}>
+                  <option value="">Sem pixel de operação</option>
+                  {pixels.map((p) => (
+                    <option key={p.id} value={p.id}>{p.nome}</option>
+                  ))}
+                </Select>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </div>
+
+      {aberto === "pixel" ? (
         <Card>
           <CardHeader
             title={editId ? "Editar pixel" : "Novo pixel"}
@@ -350,7 +459,8 @@ export default function TrackingPage() {
             <p className="text-xs text-fg-3">
               Variáveis: <code>{"{bot}"}</code> nome do bot, <code>{"{canal}"}</code> nome do grupo, <code>{"{conta}"}</code> conta do x1, <code>{"{modelo}"}</code>. Ex.: <code>Start_{"{bot}"}</code> vira{" "}
               <code>Start_Thayna_VIP</code>. Todo evento também leva <code>bot_name</code>, <code>canal</code>, <code>modelo</code>, <code>operacao</code> e UTMs no
-              custom_data, para montar conversões personalizadas.
+              custom_data, para montar conversões personalizadas. Prefira nomes padrão do Meta (<code>Lead</code>, <code>InitiateCheckout</code>, <code>Purchase</code>): os outros só aparecem no
+              anúncio com uma conversão personalizada.
             </p>
             <div>
               <Label>Webhook extra (pode deixar em branco)</Label>
@@ -362,52 +472,16 @@ export default function TrackingPage() {
             <div className="flex gap-2">
               <Button type="submit">{editId ? "Salvar" : "Adicionar pixel"}</Button>
               {editId ? (
-                <Button type="button" variant="secondary" onClick={() => { setEditId(null); setPf(PIXEL_VAZIO); }}>
+                <Button type="button" variant="secondary" onClick={() => { setEditId(null); setPf(PIXEL_VAZIO); setAberto(null); }}>
                   Cancelar
                 </Button>
               ) : null}
             </div>
           </form>
         </Card>
+      ) : null}
 
-        <div className="space-y-3">
-          {pixels.length === 0 ? <Card className="text-sm text-fg-3">Nenhum pixel ainda.</Card> : null}
-          {pixels.map((p) => (
-            <Card key={p.id}>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="font-medium text-white">{p.nome}</div>
-                  <div className="text-xs text-fg-3">
-                    Pixel {p.pixelId} · {p.modeloId ? `Modelo: ${nomeModelo[p.modeloId] ?? "?"}` : "Só operações"}
-                    {p.testEventCode ? ` · teste ${p.testEventCode}` : ""}
-                  </div>
-                  <div className="mt-1 text-xs text-fg-3">
-                    {p.evStart} · {p.evEntrou} · {p.evX1} · {p.evPix} · {p.evCompra}
-                  </div>
-                  {p.testEventCode ? (
-                    <div className="mt-2 text-xs text-amber-300">
-                      Em teste: os eventos aparecem em “Testar eventos” do Meta. Antes de rodar anúncio,{" "}
-                      <button type="button" className="underline hover:text-amber-200" onClick={() => sairDoTeste(p)}>
-                        tire o código de teste
-                      </button>
-                      .
-                    </div>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={p.ativo ? "success" : "neutral"} dot>{p.ativo ? "Ativo" : "Pausado"}</Badge>
-                  <Button size="sm" variant="secondary" loading={testando === p.id} onClick={() => testar(p)}>Testar</Button>
-                  <Button size="sm" variant="secondary" onClick={() => editar(p)}>Editar</Button>
-                  <Button size="sm" variant="secondary" onClick={() => alternar(p)}>{p.ativo ? "Pausar" : "Ativar"}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => excluir(p)}>Excluir</Button>
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
+      {aberto === "link" ? (
         <Card>
           <CardHeader
             title="Novo link rastreado (operação)"
@@ -478,41 +552,89 @@ export default function TrackingPage() {
             <Button type="submit">Gerar link</Button>
           </form>
         </Card>
+      ) : null}
 
-        <div className="space-y-3">
-          <Card>
-            <CardHeader
-              title="Onde colar no Meta"
-              description="Sem página: cole o link /go direto no campo “URL do site” do anúncio. Com página (LP): cole o link no botão dela e ponha o script abaixo. Nos dois casos, cole isto em “Parâmetros de URL”:"
-              actions={<Button size="sm" variant="secondary" onClick={() => copiar(PARAMETROS_URL, "Parâmetros copiados")}>Copiar</Button>}
-            />
-            <code className="block text-xs break-all text-fg-2">{PARAMETROS_URL}</code>
-          </Card>
-          {links.map((l) => (
-            <Card key={l.id}>
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-medium text-white">{l.name}</div>
-                  <div className="truncate text-sm text-accent">{origin}/go/{l.slug}</div>
-                  <div className="text-xs text-fg-3">
-                    {l.x1AccountId ? "→ x1" : l.channelId ? "→ grupo" : "→ bot"} · {l.clicks} cliques
-                    {l.trackingPixelId ? ` · pixel ${nomePixel[l.trackingPixelId] ?? "?"}` : ""}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => copiar(`${origin}/go/${l.slug}`, "Link copiado")}>Copiar link</Button>
-                  <Button size="sm" variant="ghost" onClick={() => excluirLink(l)}>Excluir</Button>
-                </div>
-                <Select className="max-w-[200px]" value={l.trackingPixelId ?? ""} onChange={(e) => mudarPixelDoLink(l, e.target.value)}>
-                  <option value="">Sem pixel de operação</option>
-                  {pixels.map((p) => (
-                    <option key={p.id} value={p.id}>{p.nome}</option>
-                  ))}
-                </Select>
-              </div>
-            </Card>
-          ))}
+      <Card flush>
+        <div className="p-5 pb-0">
+          <CardHeader
+            title="Resultado por anúncio (7 dias)"
+            description="Do clique à compra, pelas UTMs do link. Conta pessoas, não toques. Cruze com o gasto de cada anúncio no Meta."
+          />
         </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="text-fg-3">
+              <tr>
+                <th className="px-5 py-2 font-medium">Campanha / anúncio</th>
+                <th className="px-3 py-2 text-right font-medium">Clicaram</th>
+                <th className="px-3 py-2 text-right font-medium">Start</th>
+                <th className="px-3 py-2 text-right font-medium">Clique → start</th>
+                <th className="px-3 py-2 text-right font-medium">PIX</th>
+                <th className="px-3 py-2 text-right font-medium">Compras</th>
+                <th className="px-5 py-2 text-right font-medium">Receita</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(logs?.anuncios ?? []).map((a) => (
+                <tr key={`${a.campanha}|${a.anuncio}`} className="border-t border-line text-fg-2">
+                  <td className="px-5 py-2">
+                    <div className="text-white">{a.campanha}</div>
+                    {a.anuncio ? <div className="text-fg-3">{a.anuncio}</div> : null}
+                  </td>
+                  <td className="px-3 py-2 text-right">{a.pessoas}</td>
+                  <td className="px-3 py-2 text-right">{a.starts}</td>
+                  <td className="px-3 py-2 text-right">{pct(a.starts, a.pessoas)}</td>
+                  <td className="px-3 py-2 text-right">{a.pix}</td>
+                  <td className="px-3 py-2 text-right">{a.compras}</td>
+                  <td className="px-5 py-2 text-right">{a.receita ? brl(a.receita) : "—"}</td>
+                </tr>
+              ))}
+              {!logs?.anuncios.length ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-6 text-center text-fg-3">Nenhum clique ainda.</td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader
+            title="Qual evento escolher no anúncio"
+            description="No conjunto de anúncios, confira se o pixel é o mesmo daqui. Depois escolha o evento de conversão:"
+          />
+          {guia ? (
+            <ul className="space-y-2 text-sm text-fg-2">
+              {([
+                [guia.evStart, "abriu o bot de verdade. Use para começar."],
+                [guia.evPix, "gerou um PIX. Use quando tiver volume de PIX todo dia."],
+                [guia.evCompra, "pagou, com o valor da venda. Use quando já houver vendas todo dia."],
+              ] as const).map(([nome, texto]) => (
+                <li key={nome}>
+                  <code className="text-white">{nome}</code>: {texto}
+                  {nome.includes("{") || !eventoPadrao(nome) ? (
+                    <span className="text-amber-300"> Este nome não é padrão do Meta: só aparece no anúncio se você criar uma conversão personalizada.</span>
+                  ) : null}
+                </li>
+              ))}
+              <li className="text-fg-3">
+                <code>Contact</code>, se aparecer, é só o toque no botão da página: a pessoa pode não ter aberto o bot.
+              </li>
+            </ul>
+          ) : (
+            <p className="text-sm text-fg-3">Cadastre um pixel para ver os eventos.</p>
+          )}
+        </Card>
+        <Card>
+          <CardHeader
+            title="Onde colar no Meta"
+            description="Sem página: cole o link /go direto no campo “URL do site” do anúncio. Com página (LP): cole o link no botão dela e ponha o script abaixo. Nos dois casos, cole isto em “Parâmetros de URL”:"
+            actions={<Button size="sm" variant="secondary" onClick={() => copiar(PARAMETROS_URL, "Parâmetros copiados")}>Copiar</Button>}
+          />
+          <code className="block text-xs break-all text-fg-2">{PARAMETROS_URL}</code>
+        </Card>
       </div>
 
       <X1Section dados={x1} bots={bots} recarregar={load} />
@@ -555,8 +677,8 @@ export default function TrackingPage() {
                   <td className="px-3 py-2 font-mono text-xs">{g.eventName}</td>
                   <td className="px-3 py-2">{g.destino === "capi" ? "API Conversões" : "Webhook"}</td>
                   <td className="px-3 py-2">{g.clickId ? <Badge tone="info">anúncio</Badge> : <span className="text-fg-4">orgânico</span>}</td>
-                  <td className="px-3 py-2">{g.valorCents != null ? (g.valorCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—"}</td>
-                  <td className="px-5 py-2" title={g.resposta ?? ""}>
+                  <td className="px-3 py-2">{g.valorCents != null ? brl(g.valorCents) : "—"}</td>
+                  <td className="px-5 py-2" title={g.ok ? "" : explicarErroMeta(g.resposta)}>
                     <Badge tone={g.ok ? "success" : "danger"} dot>{g.ok ? "OK" : `Erro ${g.httpStatus ?? ""}`}</Badge>
                   </td>
                 </tr>

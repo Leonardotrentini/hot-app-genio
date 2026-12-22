@@ -162,12 +162,12 @@ export async function registrarStart(input: { botId: string; telegramUserId: str
       where: { botId: input.botId, telegramUserId: input.telegramUserId, tipo: "start" },
     });
     if (starts <= 1 || click) {
-      await dispararConversao({
-        tipo: "start",
-        botId: input.botId,
-        telegramUserId: input.telegramUserId,
-        clickId: click?.id ?? null,
-      });
+      // depois da resposta: o envio ao Meta não atrasa a primeira mensagem do bot
+      const { depoisDaResposta } = await import("./travas");
+      const eventTime = new Date();
+      await depoisDaResposta(() =>
+        dispararConversao({ tipo: "start", botId: input.botId, telegramUserId: input.telegramUserId, clickId: click?.id ?? null, eventTime }),
+      );
     }
   } catch (err) {
     console.error("[tracking] start", err instanceof Error ? err.message : err);

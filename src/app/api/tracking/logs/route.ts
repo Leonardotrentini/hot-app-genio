@@ -1,18 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { resumoCliques, resumoEventos, resumoPorAnuncio, saudePixels } from "@/lib/tracking-resumo";
 
-/** Últimos envios + resumo de 7 dias por evento. */
+/** Últimos envios + resumo de 7 dias por evento e por anúncio. */
 export async function GET() {
   const desde = new Date(Date.now() - 7 * 86400_000);
-  const [logs, resumo, cliques, cliquesLigados] = await Promise.all([
+  const [logs, resumo, cliques, anuncios, saude] = await Promise.all([
     prisma.trackingLog.findMany({ orderBy: { createdAt: "desc" }, take: 100 }),
-    prisma.trackingLog.groupBy({
-      by: ["evento", "ok"],
-      where: { createdAt: { gte: desde }, destino: "capi" },
-      _count: true,
-    }),
-    prisma.trackingClick.count({ where: { createdAt: { gte: desde } } }),
-    prisma.trackingClick.count({ where: { createdAt: { gte: desde }, telegramUserId: { not: null } } }),
+    resumoEventos(desde),
+    resumoCliques(desde),
+    resumoPorAnuncio(desde),
+    saudePixels(),
   ]);
-  return NextResponse.json({ logs, resumo, cliques, cliquesLigados });
+  return NextResponse.json({ logs, resumo, cliques, anuncios, saude });
 }

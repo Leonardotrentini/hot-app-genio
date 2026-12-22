@@ -17,6 +17,7 @@
 import { createHash, randomBytes } from "crypto";
 import { prisma } from "./prisma";
 import { decrypt } from "./crypto";
+import { pegarTrava, soltarTrava } from "./travas";
 
 export type Conversao = "start" | "entrou_grupo" | "x1_conversa" | "pix_gerado" | "compra";
 
@@ -176,6 +177,38 @@ async function gravarLog(data: Parameters<typeof prisma.trackingLog.create>[0]["
   }
 }
 
+/** O Meta aceita eventos de até 7 dias; depois disso não há o que repetir. */
+const JANELA_REPETIDO_MS = 7 * 86400_000;
+
+/** O Telegram repete o mesmo aviso quando algo falha: cada conversão vai uma vez só para cada pixel. */
+async function jaEnviado(pixelRowId: string, evId: string) {
+  try {
+    const log = await prisma.trackingLog.findFirst({
+      where: { pixelRowId, eventId: evId, destino: "capi", ok: true, createdAt: { gte: new Date(Date.now() - JANELA_REPETIDO_MS) } },
+      select: { id: true },
+    });
+    return Boolean(log);
+  } catch {
+    return false; // na dúvida envia: o Meta também descarta parte dos repetidos
+  }
+}
+
+/** Envia ao Meta; queda de rede ou erro do lado deles ganha uma segunda tentativa. */
+async function enviarCapi(p: { pixelId: string; tokenEnc: string; testEventCode: string | null }, evento: object) {
+  const url = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(p.pixelId)}/events?access_token=${encodeURIComponent(decrypt(p.tokenEnc))}`;
+  const body = JSON.stringify({ data: [evento], ...(p.testEventCode ? { test_event_code: p.testEventCode } : {}) });
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(5000) });
+      if ((res.status >= 500 || res.status === 429) && tentativa < 2) continue;
+      return { ok: res.ok, httpStatus: res.status, resposta: (await res.text().catch(() => "")).slice(0, 1000) };
+    } catch (err) {
+      if (tentativa < 2) continue;
+      return { ok: false, resposta: err instanceof Error ? err.message : String(err) };
+    }
+  }
+}
+
 /** Dispara a conversão para todos os pixels que se aplicam. Nunca lança erro. */
 export async function dispararConversao(input: ConversaoInput) {
   try {
@@ -254,6 +287,9 @@ export async function dispararConversao(input: ConversaoInput) {
 
     await Promise.allSettled(
       pixels.map(async (p) => {
+        const trava = `conv:${p.id}:${evId}`;
+        if (!(await pegarTrava(trava, 60_000))) return;
+        if (await jaEnviado(p.id, evId)) return;
         const eventName = montarNomeEvento(templateDe(p, input.tipo), {
           bot: bot.name,
           canal: channel?.title,
@@ -281,21 +317,9 @@ export async function dispararConversao(input: ConversaoInput) {
         };
 
         // API de Conversões
-        try {
-          const res = await fetch(
-            `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(p.pixelId)}/events?access_token=${encodeURIComponent(decrypt(p.tokenEnc))}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ data: [evento], ...(p.testEventCode ? { test_event_code: p.testEventCode } : {}) }),
-              signal: AbortSignal.timeout(5000),
-            },
-          );
-          const txt = await res.text().catch(() => "");
-          await gravarLog({ ...base, destino: "capi", ok: res.ok, httpStatus: res.status, resposta: txt.slice(0, 1000) });
-        } catch (err) {
-          await gravarLog({ ...base, destino: "capi", ok: false, resposta: err instanceof Error ? err.message : String(err) });
-        }
+        const r = await enviarCapi(p, evento);
+        await gravarLog({ ...base, destino: "capi", ...r });
+        if (!r.ok) await soltarTrava(trava);
 
         // Webhook extra
         if (p.webhookUrl) {

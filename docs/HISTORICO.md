@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-21: rastreamento conta pessoas e não repete conversão
+- **O que mudou:** (1) cada conversão vai uma vez só para cada pixel (trava + consulta ao log em `src/lib/tracking.ts`); queda de rede, erro 5xx ou 429 do Meta ganha uma segunda tentativa. (2) Toque duplo no botão da página (mesmo aparelho e fbclid/fbp em até 15 s) reaproveita o clique em `/go`. (3) UTM codificada duas vezes é gravada como texto normal. (4) O envio do Start ao Meta não atrasa mais a primeira mensagem do bot. (5) Tela de Rastreamento: números por pessoa e por pedido (`src/lib/tracking-resumo.ts`), tabela "Resultado por anúncio" do clique à compra, aviso quando o Meta recusa o pixel com a explicação em português, guia de qual evento escolher no anúncio e formulários fechados até clicar em "Novo pixel" ou "Novo link". (6) Pixel novo já vem com `Lead` no Start, que é evento padrão do Meta (`Start_{bot}` só aparece no anúncio com conversão personalizada). O pixel já cadastrado não mudou.
+- **Por quê:** a tela mostrava 3.246 Starts, mas eram 280 pessoas: o Telegram repetiu o aviso de 4 pessoas por até 24 h (causa corrigida em `71e9d0e`) e cada repetição ia para o Meta, que chegou a contar 1.430 Leads. E 1.303 toques eram de cerca de 595 pessoas.
+- **Testes:** 8 novos em `tests/tracking-repetido.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; consultas novas rodadas só para leitura no banco de produção; tela conferida no navegador, no computador e no celular. Lint: só o erro antigo de `setState` em efeito nessa tela.
+- **Pendente:** no Meta, os conjuntos "LEAD - X1 - TAMIRES" e "Cópia" apontam para outro pixel, e o "px k" otimiza por `Contact` (toque no botão). Trocar para o pixel certo e `Lead` antes de rodar. Sem migração nem variável nova.
+
 ## 2026-12-21: token do webhook da AmploPay cadastrado e venda real testada
 - **O que mudou:** `AMPLOPAY_WEBHOOK_TOKEN` cadastrado na Vercel (Production), com novo deploy. Sem mudança de código.
 - **Por quê:** sem o token, cada aviso de pagamento dependia da consulta limitada da AmploPay.
