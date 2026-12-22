@@ -1,466 +1,342 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Card, Input, Label, PageHeader, Select } from "@/components/ui";
-import { Barras, Delta, Kpi, MiniBar, brl, pctTxt } from "@/components/insights-ui";
+import { RefreshCw } from "lucide-react";
+import { Button, Card, Input, PageHeader, Segmented, Select } from "@/components/ui";
+import { Barras, brl, pctTxt } from "@/components/insights-ui";
+import { BarraStatus, Cadencia, EsqueletoPainel, FunilPrincipal, ListaLeads, MaiorVazamento, RecuperacaoPix, Secao, type Lista } from "@/components/insights-fluxo";
+import type { NomePeriodo, Painel } from "@/lib/flow-insights";
 
-type Resumo = {
-  leadsNovos: number;
-  starts: number;
-  pixGerados: number;
-  pixPagos: number;
-  pixExpirados: number;
-  taxaPagamentoPix: number | null;
-  conversaoLeadVenda: number | null;
-  receitaCents: number;
-  ticketMedioCents: number;
-  bloqueios: number;
-  orderBumpPct: number | null;
-  minutosAtePagarMediana: number | null;
-};
-type Etapa = {
-  stepId: string;
-  botId: string;
-  bot: string;
-  gatilho: string;
-  atrasoMinutos: number;
-  atrasoSegundos?: number;
-  texto: string;
-  temMidia: boolean;
-  temPlanos: boolean;
-  ativa: boolean;
-  enviados: number;
-  leads: number;
-  falhas: number;
-  pix: number;
-  vendas: number;
-  receitaCents: number;
-  bloqueios: number;
-  aguardando: number;
-  taxaPix: number | null;
-  taxaVenda: number | null;
-  taxaBloqueio: number | null;
-};
-type Origem = { origem: string; nome: string; starts: number; pix: number; vendas: number; receitaCents: number; conversao: number | null };
-type Insights = {
-  periodo: { desde: string; ate: string };
-  bots: { id: string; nome: string }[];
-  resumo: Resumo;
-  resumoAnterior: Resumo | null;
-  etapas: Etapa[];
-  semEtapa: { pix: number; vendas: number; receitaCents: number; bloqueios: number };
-  leadsNaCadencia: number;
-  serie: { dias: { dia: string; pix: number; vendas: number; receitaCents: number }[]; horas: { hora: number; starts: number; vendas: number }[] };
-  origens: Origem[];
-};
 type BotOpt = { id: string; name: string; username: string | null };
 
-const GATILHO_LABEL: Record<string, string> = {
-  start: "No /start",
-  apos_start: "Depois do /start",
-  sem_compra: "Sem compra",
-  apos_compra: "Depois da compra",
-  vencendo: "Acesso vencendo",
-  vencido: "Acesso vencido",
-  x1: "No x1",
-};
-function atrasoTxt({ atrasoMinutos: min, atrasoSegundos: seg }: { atrasoMinutos: number; atrasoSegundos?: number }) {
-  if (seg) return min ? `${min} min ${seg} s` : `${seg} s`;
-  if (min === 0) return "na hora";
-  if (min % 1440 === 0) return `${min / 1440} d`;
-  if (min % 60 === 0) return `${min / 60} h`;
-  return min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`;
+const ATUALIZAR_MS = 60_000;
+const OPCOES: { value: NomePeriodo; label: string }[] = [
+  { value: "hoje", label: "Hoje" },
+  { value: "ontem", label: "Ontem" },
+  { value: "7d", label: "7 dias" },
+  { value: "30d", label: "30 dias" },
+  { value: "datas", label: "Datas" },
+];
+
+const diaBrasilia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+/** Data completa e plausível (o campo entrega "0002-12-01" enquanto o ano está sendo digitado). */
+const dataOk = (d: string) => /^20\d{2}-\d{2}-\d{2}$/.test(d);
+const problemaDasDatas = (de: string, ate: string) =>
+  !dataOk(de) || !dataOk(ate) ? "Escolha as duas datas." : de > ate ? "A data inicial precisa ser antes da final." : "";
+
+/** O link é a única fonte do filtro. Aceita também os links antigos (?dias=30, ?dias=custom&desde=…). */
+function lerFiltro(p: URLSearchParams) {
+  const pedido = p.get("periodo") as NomePeriodo | null;
+  const dias = p.get("dias");
+  const antigo: NomePeriodo = p.get("desde") ? "datas" : dias === "7" ? "7d" : dias === "30" || dias === "90" ? "30d" : "hoje";
+  return {
+    botId: p.get("botId") || "",
+    periodo: pedido && OPCOES.some((o) => o.value === pedido) ? pedido : antigo,
+    desde: p.get("desde") || "",
+    ate: p.get("ate") || p.get("desde") || "",
+    testes: p.get("testes") === "1",
+    aba: p.get("aba") === "clientes" ? ("clientes" as const) : ("novos" as const),
+  };
 }
-const minTxt = (m: number | null) => (m == null ? "—" : m < 60 ? `${m} min` : `${Math.round(m / 6) / 10} h`);
+type Filtro = ReturnType<typeof lerFiltro>;
 
-// ───────────────────────── sacadas (regras fixas) ─────────────────────────
-
-function sacadas(d: Insights): string[] {
-  const out: string[] = [];
-  const r = d.resumo;
-  const comEnvio = d.etapas.filter((e) => e.leads > 0);
-
-  const topPix = [...comEnvio].sort((a, b) => b.pix + b.vendas * 3 - (a.pix + a.vendas * 3))[0];
-  if (topPix && (topPix.pix || topPix.vendas))
-    out.push(
-      `A etapa que mais converte é "${topPix.texto.slice(0, 60) || "(sem texto)"}" (${GATILHO_LABEL[topPix.gatilho]}, ${atrasoTxt(topPix)}, ${topPix.bot}): ${topPix.pix} PIX e ${topPix.vendas} venda(s) de ${topPix.leads} leads.`,
-    );
-
-  // maior queda entre etapas seguidas do mesmo bot/gatilho
-  let pior: { de: Etapa; para: Etapa; queda: number } | null = null;
-  for (let i = 1; i < comEnvio.length; i++) {
-    const a = comEnvio[i - 1];
-    const b = comEnvio[i];
-    if (a.botId !== b.botId || a.gatilho !== b.gatilho || a.leads < 10) continue;
-    const queda = (a.leads - b.leads) / a.leads;
-    if (!pior || queda > pior.queda) pior = { de: a, para: b, queda };
+function paraLink(f: Filtro) {
+  const q = new URLSearchParams();
+  if (f.botId) q.set("botId", f.botId);
+  q.set("periodo", f.periodo);
+  if (f.periodo === "datas") {
+    q.set("desde", f.desde);
+    q.set("ate", f.ate);
   }
-  if (pior && pior.queda >= 0.15)
-    out.push(
-      `Maior perda de leads: de ${pior.de.leads} para ${pior.para.leads} (−${Math.round(pior.queda * 100)}%) entre as etapas de ${atrasoTxt(pior.de)} e ${atrasoTxt(pior.para)} (${GATILHO_LABEL[pior.de.gatilho]}, ${pior.de.bot}). Parte é quem comprou ou bloqueou; o resto saiu da cadência — reveja a etapa de ${atrasoTxt(pior.de)}.`,
-    );
-
-  const bloq = [...comEnvio].filter((e) => e.leads >= 10).sort((a, b) => (b.taxaBloqueio || 0) - (a.taxaBloqueio || 0))[0];
-  if (bloq && (bloq.taxaBloqueio || 0) >= 5)
-    out.push(`A etapa de ${atrasoTxt(bloq)} (${GATILHO_LABEL[bloq.gatilho]}, ${bloq.bot}) fez ${pctTxt(bloq.taxaBloqueio)} dos leads bloquearem o bot. Mensagem insistente demais?`);
-
-  if (r.pixGerados >= 5 && (r.taxaPagamentoPix || 0) < 40)
-    out.push(
-      `Só ${pctTxt(r.taxaPagamentoPix)} dos PIX gerados foram pagos (${r.pixPagos} de ${r.pixGerados}). Vale reforçar a recuperação de PIX (lembrete em 5–10 min e oferta com desconto antes de expirar).`,
-    );
-
-  const horas = d.serie.horas;
-  const totStarts = horas.reduce((a, h) => a + h.starts, 0);
-  if (totStarts >= 20) {
-    const janela = horas.map((h, i) => ({ i, n: h.starts + (horas[(i + 1) % 24]?.starts || 0) + (horas[(i + 2) % 24]?.starts || 0) }));
-    const best = janela.sort((a, b) => b.n - a.n)[0];
-    out.push(
-      `${Math.round((best.n / totStarts) * 100)}% dos /start acontecem entre ${best.i}h e ${(best.i + 3) % 24}h. É a melhor janela para posts e disparos.`,
-    );
-  }
-
-  const parados = d.etapas.filter((e) => e.aguardando > 0).sort((a, b) => b.aguardando - a.aguardando)[0];
-  if (parados)
-    out.push(`${d.leadsNaCadencia} leads estão no meio da cadência agora; o maior grupo (${parados.aguardando}) espera a etapa de ${atrasoTxt(parados)} (${GATILHO_LABEL[parados.gatilho]}, ${parados.bot}).`);
-
-  if (d.semEtapa.pix + d.semEtapa.vendas > 0)
-    out.push(
-      `${d.semEtapa.pix} PIX e ${d.semEtapa.vendas} venda(s) vieram de leads que ainda não tinham recebido nenhuma etapa: compraram direto pelo /start ou pelos botões de planos.`,
-    );
-  return out;
+  if (f.testes) q.set("testes", "1");
+  if (f.aba === "clientes") q.set("aba", "clientes");
+  return q.toString();
 }
 
-// ───────────────────────── página ─────────────────────────
+/** Rascunho das datas: só vai para o link (e busca) quando as duas estão completas. */
+function CampoDatas({ desde, ate, aplicar }: { desde: string; ate: string; aplicar: (de: string, ate: string) => void }) {
+  const [de, setDe] = useState(desde);
+  const [fim, setFim] = useState(ate);
+  const problema = problemaDasDatas(de, fim);
+  const mudou = de !== desde || fim !== ate;
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!problema) aplicar(de, fim);
+      }}
+    >
+      <Input type="date" aria-label="De" value={de} max="2099-12-31" onChange={(e) => setDe(e.target.value)} className="!w-40" />
+      <span className="text-xs text-fg-3">até</span>
+      <Input type="date" aria-label="Até" value={fim} max="2099-12-31" onChange={(e) => setFim(e.target.value)} className="!w-40" />
+      <Button type="submit" size="sm" variant="secondary" disabled={Boolean(problema) || !mudou}>
+        Aplicar
+      </Button>
+      {problema ? <span className="text-xs text-amber-300">{problema}</span> : null}
+    </form>
+  );
+}
 
 function InsightsFluxo() {
   const params = useSearchParams();
+  const f = lerFiltro(params);
+  const chave = paraLink(f);
+  const problema = f.periodo === "datas" ? problemaDasDatas(f.desde, f.ate) : "";
+
   const [bots, setBots] = useState<BotOpt[]>([]);
-  const [botId, setBotId] = useState(params.get("botId") || "");
-  const [dias, setDias] = useState(params.get("dias") || "30");
-  const [desde, setDesde] = useState("");
-  const [ate, setAte] = useState("");
-  const [gatilho, setGatilho] = useState("");
-  const [soComEnvio, setSoComEnvio] = useState(true);
-  const [data, setData] = useState<Insights | null>(null);
-  const [erro, setErro] = useState("");
-  const [carregando, setCarregando] = useState(true);
+  const [res, setRes] = useState<{ chave: string; d: Painel } | null>(null);
+  const [erro, setErro] = useState<{ chave: string; texto: string } | null>(null);
+  const [tentativa, setTentativa] = useState(0);
+  const [agora, setAgora] = useState(() => Date.now());
+  const [lista, setLista] = useState<Lista | null>(null);
+
+  const mudar = (m: Partial<Filtro>) => {
+    setLista(null);
+    window.history.replaceState(null, "", `?${paraLink({ ...f, ...m })}`);
+  };
 
   useEffect(() => {
     fetch("/api/bots")
       .then((r) => r.json())
-      .then((b) => setBots(Array.isArray(b) ? b : []));
+      .then((b) => setBots(Array.isArray(b) ? b : []))
+      .catch(() => undefined);
   }, []);
 
-  const query = useMemo(() => {
-    const q = new URLSearchParams();
-    if (botId) q.set("botId", botId);
-    if (dias === "custom") {
-      if (desde) q.set("desde", desde);
-      if (ate) q.set("ate", ate);
-    } else q.set("dias", dias);
-    if (gatilho) q.set("gatilho", gatilho);
-    return q.toString();
-  }, [botId, dias, desde, ate, gatilho]);
-
   useEffect(() => {
-    if (dias === "custom" && !desde) return;
-    let vivo = true;
-    fetch(`/api/flow-insights?${query}`)
+    if (problema) return;
+    const c = new AbortController();
+    fetch(`/api/flow-insights?${chave}`, { signal: c.signal })
       .then(async (r) => {
-        const d = await r.json();
-        if (!vivo) return;
-        if (!r.ok) {
-          setErro(d.error || "Erro ao carregar");
-          setData(null);
-        } else {
-          setErro("");
-          setData(d);
-        }
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d) throw new Error(d?.error || `O painel respondeu com erro ${r.status}`);
+        setRes({ chave, d });
+        setErro(null);
+        setAgora(Date.now());
       })
-      .catch((e) => vivo && setErro(String(e)))
-      .finally(() => vivo && setCarregando(false));
-    return () => {
-      vivo = false;
-    };
-  }, [query, dias, desde]);
+      .catch((e) => {
+        if (!c.signal.aborted) setErro({ chave, texto: e instanceof TypeError ? "Sem conexão com o painel." : e instanceof Error ? e.message : String(e) });
+      });
+    return () => c.abort();
+  }, [chave, problema, tentativa]);
 
-  const grupos = useMemo(() => {
-    if (!data) return [];
-    const g = new Map<string, { bot: string; gatilho: string; etapas: Etapa[] }>();
-    for (const e of data.etapas) {
-      if (soComEnvio && !e.enviados && !e.aguardando && !e.pix && !e.vendas) continue;
-      const k = `${e.botId}|${e.gatilho}`;
-      (g.get(k) ?? g.set(k, { bot: e.bot, gatilho: e.gatilho, etapas: [] }).get(k)!).etapas.push(e);
-    }
-    return [...g.values()];
-  }, [data, soComEnvio]);
+  // com o dia correndo, busca de novo a cada minuto (só com a aba do navegador à vista)
+  const aoVivo = res?.chave === chave && res.d.periodo.incluiHoje;
+  useEffect(() => {
+    const t = setInterval(() => {
+      setAgora(Date.now());
+      if (aoVivo && !document.hidden) setTentativa((n) => n + 1);
+    }, ATUALIZAR_MS);
+    return () => clearInterval(t);
+  }, [aoVivo]);
 
-  const r = data?.resumo;
-  const a = data?.resumoAnterior ?? undefined;
-  const nDias = data?.serie.dias.length || 0;
+  const falhou = erro?.chave === chave ? erro.texto : "";
+  const d = res && !problema ? res.d : null;
+  const antigos = Boolean(res && res.chave !== chave);
+  const carregando = !problema && !falhou && (!res || antigos);
+  // números de outro filtro não ficam na tela com o nome deste
+  const mostrar = d && !antigos ? d : null;
+  const minutos = mostrar ? Math.max(0, Math.floor((agora - new Date(mostrar.atualizadoEm).getTime()) / 60000)) : null;
+  const variosDias = (mostrar?.periodo.dias ?? 1) > 1;
+
+  function escolherPeriodo(periodo: NomePeriodo) {
+    if (periodo !== "datas") return mudar({ periodo });
+    // abre já com as datas do período que estava na tela
+    const p = mostrar?.periodo;
+    const hoje = diaBrasilia(new Date());
+    mudar({ periodo, desde: p ? diaBrasilia(new Date(p.desde)) : hoje, ate: p ? diaBrasilia(new Date(p.ate)) : hoje });
+  }
 
   return (
     <div>
-      <PageHeader
-        title="Insights do fluxo"
-        subtitle="Quantos leads cada etapa da cadência alcança, onde eles param, o que gera PIX e o que vende. Usa o filtro de modelo do menu."
-      />
+      <PageHeader title="Insights do fluxo" subtitle="Quem entrou no período, em qual mensagem parou e onde o fluxo perde gente." />
 
       <Card className="mb-6 !p-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
-            <Label>Bot</Label>
-            <Select value={botId} onChange={(e) => setBotId(e.target.value)} aria-label="Bot">
-              <option value="">Todos os bots</option>
-              {bots.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.username ? `@${b.username}` : b.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div>
-            <Label>Período</Label>
-            <Select value={dias} onChange={(e) => setDias(e.target.value)} aria-label="Período">
-              <option value="1">Últimas 24 h</option>
-              <option value="7">Últimos 7 dias</option>
-              <option value="30">Últimos 30 dias</option>
-              <option value="90">Últimos 90 dias</option>
-              <option value="custom">Personalizado</option>
-            </Select>
-          </div>
-          {dias === "custom" ? (
-            <>
-              <div>
-                <Label>De</Label>
-                <Input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} />
-              </div>
-              <div>
-                <Label>Até</Label>
-                <Input type="date" value={ate} onChange={(e) => setAte(e.target.value)} />
-              </div>
-            </>
-          ) : null}
-          <div>
-            <Label>Gatilho</Label>
-            <Select value={gatilho} onChange={(e) => setGatilho(e.target.value)} aria-label="Gatilho">
-              <option value="">Todos</option>
-              {Object.entries(GATILHO_LABEL).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </Select>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <Select value={f.botId} onChange={(e) => mudar({ botId: e.target.value })} aria-label="Bot" className="!w-60">
+            <option value="">Todos os bots</option>
+            {bots.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.username ? `@${b.username}` : b.name}
+              </option>
+            ))}
+          </Select>
+          <Segmented value={f.periodo} onChange={escolherPeriodo} options={OPCOES} />
+          {f.periodo === "datas" ? <CampoDatas key={`${f.desde}|${f.ate}`} desde={f.desde} ate={f.ate} aplicar={(desde, ate) => mudar({ desde, ate })} /> : null}
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-fg-2">
+            <input type="checkbox" checked={!f.testes} onChange={(e) => mudar({ testes: !e.target.checked })} className="accent-[var(--color-accent)]" />
+            Excluir testes
+          </label>
+          <div className="ml-auto flex items-center gap-2 text-xs text-fg-3" aria-live="polite">
+            {carregando ? "Carregando…" : minutos == null ? null : minutos === 0 ? "Atualizado agora" : `Atualizado há ${minutos} min`}
+            <button
+              type="button"
+              aria-label="Atualizar agora"
+              title="Atualizar agora"
+              onClick={() => {
+                setErro(null);
+                setTentativa((n) => n + 1);
+              }}
+              className="rounded-md p-1.5 hover:bg-white/[0.06] hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${carregando ? "animate-spin" : ""}`} />
+            </button>
           </div>
         </div>
+        {mostrar && !f.testes && !mostrar.testesConfigurados ? (
+          <p className="mt-3 text-xs text-amber-300">Nenhum ID de teste cadastrado (variável INSIGHTS_TEST_IDS): os testes ainda entram na conta.</p>
+        ) : null}
       </Card>
 
-      {erro ? <p className="mb-4 text-sm text-red-300">{erro}</p> : null}
-      {carregando && !data ? <p className="text-fg-3">Carregando...</p> : null}
+      {falhou ? (
+        <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-red-400/20 bg-red-500/10 px-5 py-4 text-sm text-red-200">
+          <span>
+            Não deu para {mostrar ? "atualizar" : "carregar"} os números. {falhou}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setErro(null);
+              setTentativa((n) => n + 1);
+            }}
+          >
+            Tentar de novo
+          </Button>
+        </div>
+      ) : null}
+      {problema ? <p className="text-sm text-fg-2">Complete as datas acima para ver os números.</p> : null}
+      {carregando ? <EsqueletoPainel /> : null}
 
-      {data && r ? (
+      {mostrar ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Kpi label="Receita" value={brl(r.receitaCents)} sub={<Delta atual={r.receitaCents} anterior={a?.receitaCents} />} />
-            <Kpi label="Vendas" value={r.pixPagos} sub={<Delta atual={r.pixPagos} anterior={a?.pixPagos} />} />
-            <Kpi
-              label="PIX gerados → pagos"
-              value={`${r.pixGerados} → ${r.pixPagos}`}
-              sub={<span className="text-xs text-fg-3">{pctTxt(r.taxaPagamentoPix)} pagos · {r.pixExpirados} expirados</span>}
-            />
-            <Kpi label="Leads novos" value={r.leadsNovos} sub={<Delta atual={r.leadsNovos} anterior={a?.leadsNovos} />} />
-            <Kpi label="Conversão lead → venda" value={pctTxt(r.conversaoLeadVenda)} sub={<span className="text-xs text-fg-3">ticket médio {brl(r.ticketMedioCents)}</span>} />
-            <Kpi label="Tempo até pagar (mediana)" value={minTxt(r.minutosAtePagarMediana)} />
-            <Kpi label="Order bump" value={pctTxt(r.orderBumpPct)} sub={<span className="text-xs text-fg-3">das vendas principais</span>} />
-            <Kpi label="Bloquearam o bot" value={r.bloqueios} sub={<Delta atual={r.bloqueios} anterior={a?.bloqueios} inverso />} />
-          </div>
+          <Segmented
+            value={f.aba}
+            onChange={(aba) => mudar({ aba })}
+            options={[
+              { value: "novos", label: "Leads novos" },
+              { value: "clientes", label: "Clientes" },
+            ]}
+          />
+          {f.aba === "clientes" ? (
+            <Secao
+              titulo="Mensagens para clientes"
+              descricao={`Depois da compra, acesso vencendo e vencido. Clientes que receberam ou vão receber alguma delas: ${mostrar.funil.entraram}. A barra compara com esse total.`}
+            >
+              <Cadencia d={mostrar} abrir={setLista} />
+            </Secao>
+          ) : (
+            <LeadsNovos d={mostrar} abrir={setLista} variosDias={variosDias} />
+          )}
+        </>
+      ) : null}
 
-          {(() => {
-            const s = sacadas(data);
-            return s.length ? (
-              <Card className="mt-6">
-                <h2 className="mb-2 font-medium text-white">Sacadas do período</h2>
-                <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg">
-                  {s.map((t, i) => (
-                    <li key={i}>{t}</li>
-                  ))}
-                </ul>
-              </Card>
-            ) : null;
-          })()}
+      <ListaLeads aberta={lista} filtro={chave} onClose={() => setLista(null)} trocar={setLista} />
+    </div>
+  );
+}
 
-          <div className="mt-6 grid gap-4 lg:grid-cols-2">
-            <Barras
-              titulo="PIX gerados por dia"
-              dados={data.serie.dias.map((d) => ({ x: d.dia, v: d.pix, dica: `${d.dia.split("-").reverse().join("/")}: ${d.pix} PIX` }))}
-              rotuloX={(i) => (i === 0 || i === nDias - 1 || (nDias > 10 && i % Math.ceil(nDias / 6) === 0) ? data.serie.dias[i].dia.slice(8) + "/" + data.serie.dias[i].dia.slice(5, 7) : null)}
-            />
-            <Barras
-              titulo="Receita por dia"
-              dados={data.serie.dias.map((d) => ({
-                x: d.dia,
-                v: d.receitaCents,
-                dica: `${d.dia.split("-").reverse().join("/")}: ${brl(d.receitaCents)} (${d.vendas} venda${d.vendas === 1 ? "" : "s"})`,
-              }))}
-              formato={brl}
-              rotuloX={(i) => (i === 0 || i === nDias - 1 || (nDias > 10 && i % Math.ceil(nDias / 6) === 0) ? data.serie.dias[i].dia.slice(8) + "/" + data.serie.dias[i].dia.slice(5, 7) : null)}
-            />
-            <Barras
-              titulo="/start por hora do dia (Brasília)"
-              dados={data.serie.horas.map((h) => ({ x: String(h.hora), v: h.starts, dica: `${h.hora}h: ${h.starts} /start` }))}
-              rotuloX={(i) => (i % 3 === 0 ? `${i}h` : null)}
-            />
-            <Barras
-              titulo="Vendas por hora do dia (Brasília)"
-              dados={data.serie.horas.map((h) => ({ x: String(h.hora), v: h.vendas, dica: `${h.hora}h: ${h.vendas} venda(s)` }))}
-              rotuloX={(i) => (i % 3 === 0 ? `${i}h` : null)}
-            />
-          </div>
+function LeadsNovos({ d, abrir, variosDias }: { d: Painel; abrir: (l: Lista) => void; variosDias: boolean }) {
+  if (!d.funil.entraram) {
+    return (
+      <Card className="mt-4">
+        <p className="text-sm text-fg-2">Ninguém deu /start neste período.</p>
+      </Card>
+    );
+  }
+  const dias = d.serie.dias;
+  const rotuloDia = (i: number) =>
+    i === 0 || i === dias.length - 1 || (dias.length > 10 && i % Math.ceil(dias.length / 6) === 0) ? dias[i].dia.slice(5).split("-").reverse().join("/") : null;
+  const data = (s: string) => s.split("-").reverse().join("/");
+  return (
+    <>
+      <div className="mt-4">
+        <FunilPrincipal d={d} abrir={abrir} />
+      </div>
+      <div className="mt-4">
+        <MaiorVazamento d={d} abrir={abrir} />
+      </div>
 
-          <div className="mb-3 mt-8 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-semibold text-white">Funil por etapa</h2>
-              <p className="text-xs text-fg-3">
-                Recebeu = leads únicos que receberam a etapa no período. PIX, vendas e bloqueios contam para a última etapa recebida antes deles.
-                Aguardando = leads cuja próxima etapa é esta.
-              </p>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-fg-2">
-              <input type="checkbox" checked={soComEnvio} onChange={(e) => setSoComEnvio(e.target.checked)} />
-              Só etapas com movimento
-            </label>
-          </div>
+      <Secao titulo="Onde estão os leads" descricao={`Situação agora dos ${d.funil.entraram} que entraram. Cada lead conta uma vez.`}>
+        <BarraStatus d={d} abrir={abrir} />
+      </Secao>
 
-          {grupos.length === 0 ? (
-            <Card>
-              <p className="text-sm text-fg-2">Nenhuma etapa com movimento no período.</p>
-            </Card>
+      <Secao
+        titulo="Cadência passo a passo"
+        descricao="Saíram aqui = bloquearam depois desta mensagem e antes da próxima. Pix e vendas contam na última mensagem recebida antes do primeiro Pix de cada lead. A caminho = a próxima mensagem do lead é esta. Clique na linha para ver quem são."
+      >
+        <Cadencia d={d} abrir={abrir} />
+      </Secao>
+
+      <Secao titulo="Recuperação de Pix">
+        <RecuperacaoPix d={d} />
+      </Secao>
+
+      {d.sacadas.length ? (
+        <Secao titulo="Sacadas">
+          <Card>
+            <ul className="list-disc space-y-1.5 pl-5 text-sm text-fg">
+              {d.sacadas.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </Card>
+        </Secao>
+      ) : null}
+
+      <Secao titulo="Quando e de onde vieram" descricao="Contagem dos mesmos leads: Pix, vendas e receita ficam no dia em que a pessoa entrou.">
+        <div className="grid gap-4 lg:grid-cols-2">
+          {variosDias ? (
+            <>
+              <Barras titulo="Entraram por dia" dados={dias.map((x) => ({ x: x.dia, v: x.entraram, dica: `${data(x.dia)}: ${x.entraram} entraram, ${x.pix} com Pix` }))} rotuloX={rotuloDia} />
+              <Barras titulo="Receita por dia de entrada" formato={brl} dados={dias.map((x) => ({ x: x.dia, v: x.receitaCents, dica: `${data(x.dia)}: ${brl(x.receitaCents)} (${x.vendas} pagaram)` }))} rotuloX={rotuloDia} />
+            </>
           ) : null}
-
-          <div className="space-y-4">
-            {grupos.map((g) => {
-              const maxLeads = Math.max(1, ...g.etapas.map((e) => e.leads));
-              const topVenda = Math.max(0, ...g.etapas.map((e) => e.pix + e.vendas * 3));
-              return (
-                <Card key={`${g.bot}|${g.gatilho}`} className="overflow-x-auto !p-0">
-                  <div className="flex items-center justify-between border-b border-line px-4 py-2">
-                    <div className="text-sm font-medium text-white">
-                      {g.bot} · {GATILHO_LABEL[g.gatilho] || g.gatilho}
-                    </div>
-                    <div className="text-xs text-fg-3">{g.etapas.length} etapa(s)</div>
-                  </div>
-                  <table className="w-full min-w-[760px] text-sm">
-                    <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
-                      <tr>
-                        <th className="px-4 py-2 font-normal">Quando</th>
-                        <th className="px-2 py-2 font-normal">Mensagem</th>
-                        <th className="w-32 px-2 py-2 text-right font-normal">Recebeu</th>
-                        <th className="px-2 py-2 text-right font-normal">Aguardando</th>
-                        <th className="px-2 py-2 text-right font-normal">PIX</th>
-                        <th className="px-2 py-2 text-right font-normal">Vendas</th>
-                        <th className="px-2 py-2 text-right font-normal">Receita</th>
-                        <th className="px-4 py-2 text-right font-normal">Bloqueios</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5">
-                      {g.etapas.map((e) => {
-                        const destaque = topVenda > 0 && e.pix + e.vendas * 3 === topVenda;
-                        return (
-                          <tr key={e.stepId} className={`${e.ativa ? "" : "opacity-50"} ${destaque ? "bg-accent/5" : ""}`}>
-                            <td className="whitespace-nowrap px-4 py-2 text-fg-2">{atrasoTxt(e)}</td>
-                            <td className="max-w-[340px] px-2 py-2">
-                              <div className="truncate text-fg" title={e.texto}>
-                                {destaque ? "★ " : ""}
-                                {e.texto || "(sem texto)"}
-                              </div>
-                              <div className="text-2xs text-fg-3">
-                                {[e.temMidia ? "mídia" : "", e.temPlanos ? "planos" : "", e.ativa ? "" : "inativa/removida", e.falhas ? `${e.falhas} falha(s)` : ""]
-                                  .filter(Boolean)
-                                  .join(" · ")}
-                              </div>
-                            </td>
-                            <td className="px-2 py-2 text-right text-white">
-                              {e.leads}
-                              <MiniBar v={e.leads} max={maxLeads} />
-                            </td>
-                            <td className="px-2 py-2 text-right text-fg-2">{e.aguardando || "—"}</td>
-                            <td className="px-2 py-2 text-right text-white">
-                              {e.pix || "—"}
-                              {e.pix ? <div className="text-2xs text-fg-3">{pctTxt(e.taxaPix)}</div> : null}
-                            </td>
-                            <td className="px-2 py-2 text-right text-white">
-                              {e.vendas || "—"}
-                              {e.vendas ? <div className="text-2xs text-fg-3">{pctTxt(e.taxaVenda)}</div> : null}
-                            </td>
-                            <td className="px-2 py-2 text-right text-fg">{e.receitaCents ? brl(e.receitaCents) : "—"}</td>
-                            <td className={`px-4 py-2 text-right ${(e.taxaBloqueio || 0) >= 5 ? "text-red-300" : "text-fg-2"}`}>
-                              {e.bloqueios || "—"}
-                              {e.bloqueios ? <div className="text-2xs opacity-70">{pctTxt(e.taxaBloqueio)}</div> : null}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </Card>
-              );
-            })}
-          </div>
-
-          {data.semEtapa.pix || data.semEtapa.vendas || data.semEtapa.bloqueios ? (
-            <p className="mt-3 text-xs text-fg-3">
-              Antes de qualquer etapa (compra direta pelo /start ou pelos planos): {data.semEtapa.pix} PIX, {data.semEtapa.vendas} venda(s),{" "}
-              {brl(data.semEtapa.receitaCents)}, {data.semEtapa.bloqueios} bloqueio(s).
-            </p>
-          ) : null}
-
-          <h2 className="mb-1 mt-8 text-lg font-semibold text-white">De onde vêm os leads</h2>
-          <p className="mb-3 text-xs text-fg-3">
-            Pelo código do link do /start. Posts de canal ganham código próprio automaticamente; leads antigos aparecem como &quot;Direto&quot;.
-          </p>
-          <Card className="overflow-x-auto !p-0">
+          <Barras titulo="Entraram por hora (Brasília)" dados={d.serie.horas.map((h) => ({ x: String(h.hora), v: h.entraram, dica: `${h.hora}h: ${h.entraram}` }))} rotuloX={(i) => (i % 3 === 0 ? `${i}h` : null)} />
+          <Barras titulo="Pagaram por hora (Brasília)" dados={d.serie.horas.map((h) => ({ x: String(h.hora), v: h.vendas, dica: `${h.hora}h: ${h.vendas}` }))} rotuloX={(i) => (i % 3 === 0 ? `${i}h` : null)} />
+        </div>
+        <Card flush className="mt-4">
+          <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
-              <thead className="text-left text-2xs uppercase tracking-wide text-fg-3">
+              <thead className="text-left text-xs text-fg-3">
                 <tr>
-                  <th className="px-4 py-2 font-normal">Origem</th>
-                  <th className="px-2 py-2 text-right font-normal">/start</th>
-                  <th className="px-2 py-2 text-right font-normal">PIX</th>
-                  <th className="px-2 py-2 text-right font-normal">Vendas</th>
+                  <th className="px-4 py-2 font-normal">Origem (código do link do /start)</th>
+                  <th className="px-2 py-2 text-right font-normal">Entraram</th>
+                  <th className="px-2 py-2 text-right font-normal">Pix</th>
+                  <th className="px-2 py-2 text-right font-normal">Pagaram</th>
                   <th className="px-2 py-2 text-right font-normal">Conversão</th>
                   <th className="px-4 py-2 text-right font-normal">Receita</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/5">
-                {data.origens.map((o) => (
+              <tbody className="divide-y divide-white/5 tabular-nums">
+                {d.origens.map((o) => (
                   <tr key={o.origem}>
                     <td className="px-4 py-2 text-fg">{o.nome}</td>
-                    <td className="px-2 py-2 text-right text-white">{o.starts}</td>
+                    <td className="px-2 py-2 text-right text-white">{o.entraram}</td>
                     <td className="px-2 py-2 text-right text-white">{o.pix}</td>
                     <td className="px-2 py-2 text-right text-white">{o.vendas}</td>
                     <td className="px-2 py-2 text-right text-fg-2">{pctTxt(o.conversao)}</td>
                     <td className="px-4 py-2 text-right text-fg">{brl(o.receitaCents)}</td>
                   </tr>
                 ))}
-                {data.origens.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-4 text-center text-xs text-fg-3">
-                      Nenhum /start no período
-                    </td>
-                  </tr>
-                ) : null}
               </tbody>
             </table>
-          </Card>
-        </>
-      ) : null}
-    </div>
+          </div>
+        </Card>
+        {d.extras.ticketMedioCents != null ? (
+          <p className="mt-3 text-xs text-fg-3">
+            Ticket médio {brl(d.extras.ticketMedioCents)} · metade paga em até {d.extras.minutosAtePagarMediana} min depois de gerar o Pix.
+          </p>
+        ) : null}
+      </Secao>
+    </>
   );
 }
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="text-fg-3">Carregando...</p>}>
+    <Suspense fallback={<EsqueletoPainel />}>
       <InsightsFluxo />
     </Suspense>
   );

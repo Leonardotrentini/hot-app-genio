@@ -132,7 +132,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
 
   useEffect(() => {
     let alive = true;
-    fetch(`/api/flow-insights?botId=${encodeURIComponent(botId)}&dias=30`)
+    fetch(`/api/flow-insights?botId=${encodeURIComponent(botId)}&visao=etapas&dias=30`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { etapas?: (StepStats & { stepId: string })[] } | null) => {
         if (alive && d?.etapas) setStats(new Map(d.etapas.map((e) => [e.stepId, e])));
@@ -442,7 +442,7 @@ export function FlowStepsEditor({ botId, onChanged }: { botId: string; onClose?:
         </div>
         <div className="flex items-center gap-2">
           <Link
-            href={`/fluxo-insights?botId=${encodeURIComponent(botId)}`}
+            href={`/fluxo-insights?botId=${encodeURIComponent(botId)}&periodo=30d`}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-fg-2 transition-colors hover:bg-white/[0.06] hover:text-fg"
           >
             <BarChart3 className="h-3.5 w-3.5" /> Insights

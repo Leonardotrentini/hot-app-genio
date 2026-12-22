@@ -47,6 +47,16 @@ export default function ConversationsPage() {
     load();
   }
 
+  // link de outra tela (/conversations?id=…) já abre a conversa
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("id");
+    if (!id) return;
+    fetch(`/api/conversations/${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: Detail | null) => d && setSelected(d))
+      .catch(() => undefined);
+  }, []);
+
   async function send() {
     if (!selected || !text.trim()) return;
     await fetch("/api/conversations", {
@@ -58,15 +68,17 @@ export default function ConversationsPage() {
     open(selected.id);
   }
 
+  const planoEscolhido = planId || plans.find((p) => p.botId === selected?.bot.id)?.id || plans[0]?.id || "";
+
   async function genPix() {
-    if (!selected || !planId) return;
+    if (!selected || !planoEscolhido) return;
     await fetch("/api/conversations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "generate_pix",
         botId: selected.bot.id,
-        planId,
+        planId: planoEscolhido,
         telegramUserId: selected.telegramUserId,
         username: selected.telegramUsername,
       }),
@@ -121,7 +133,7 @@ export default function ConversationsPage() {
                   {selected.bot.name} · ID {selected.telegramUserId}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Select value={planId} onChange={(e) => setPlanId(e.target.value)} className="max-w-xs">
+                  <Select value={planoEscolhido} onChange={(e) => setPlanId(e.target.value)} className="max-w-xs">
                     {plans.map((p) => (
                       <option key={p.id} value={p.id}>{p.name}</option>
                     ))}

@@ -23,9 +23,11 @@ beforeEach(() => {
     { id: "s1", botId: "b1", gatilho: "sem_compra", atrasoMinutos: 20, ordem: 0, texto: "oi", midiaId: "m", planIdsJson: "[]", ativo: true, publicado: true, excluirAoPublicar: false },
   ]);
   db.followUp.findMany.mockResolvedValue([
-    { payloadJson: '{"stepId":"s2"}', telegramUserId: "u1" },
-    { payloadJson: '{"stepId":"s2"}', telegramUserId: "u2" },
-    { payloadJson: '{"stepId":"s2","teste":true}', telegramUserId: "u9" },
+    // na ordem do horário: u1 espera a s1 e depois a s2, mas só conta na primeira
+    { botId: "b1", payloadJson: '{"stepId":"s1"}', telegramUserId: "u1" },
+    { botId: "b1", payloadJson: '{"stepId":"s2"}', telegramUserId: "u2" },
+    { botId: "b1", payloadJson: '{"stepId":"s2"}', telegramUserId: "u1" },
+    { botId: "b1", payloadJson: '{"stepId":"s2","teste":true}', telegramUserId: "u9" },
   ]);
   db.order.count.mockResolvedValue(4);
   db.order.groupBy.mockResolvedValue([{ type: "principal", _count: 2, _sum: { amountCents: 2580 } }]);
@@ -75,9 +77,9 @@ describe("insights do fluxo", () => {
     const r = await insightsFluxo({ botIds: ["b1"], periodo: resolverPeriodo({ dias: 30 }) });
     expect(r.etapas.map((e) => e.stepId)).toEqual(["s1", "s2"]);
     const [s1, s2] = r.etapas;
-    expect(s1).toMatchObject({ leads: 35, bloqueios: 2, taxaBloqueio: 5.7, temMidia: true, aguardando: 0 });
-    expect(s2).toMatchObject({ leads: 29, falhas: 1, pix: 2, vendas: 1, receitaCents: 1290, aguardando: 2, texto: "R$12,90 3 dias", temPlanos: true });
-    expect(r.leadsNaCadencia).toBe(3);
+    expect(s1).toMatchObject({ leads: 35, bloqueios: 2, taxaBloqueio: 5.7, temMidia: true, aguardando: 1 });
+    expect(s2).toMatchObject({ leads: 29, falhas: 1, pix: 2, vendas: 1, receitaCents: 1290, aguardando: 1, texto: "R$12,90 3 dias", temPlanos: true });
+    expect(r.leadsNaCadencia).toBe(2);
     expect(r.semEtapa).toMatchObject({ vendas: 1, receitaCents: 1290 });
     expect(r.etapasRemovidas).toMatchObject({ enviados: 5 });
   });
