@@ -51,7 +51,7 @@ describe("horário de silêncio", () => {
     db.flowStep.findUnique.mockResolvedValue({ id: "s", ativo: true, publicado: true, gatilho: "apos_start", texto: "oi", botoesJson: "[]" });
     db.lead.findFirst.mockResolvedValue({ status: "active" });
     db.bot.findUnique.mockResolvedValue({ quietEnabled: true, quietStart: "00:00", quietEnd: "08:00", funnelId: null });
-    db.followUp.count.mockResolvedValue(2);
+    db.followUp.count.mockImplementation(async ({ where }: { where: { type: string } }) => (where.type === "flow_v2" ? 2 : 0));
     const r = await runFlowJob({ id: "f", botId: "b1", telegramUserId: "5", createdAt: new Date(), payloadJson: JSON.stringify({ stepId: "s", gatilho: "apos_start" }) });
     vi.useRealTimers();
     expect(r).toBe("rescheduled");

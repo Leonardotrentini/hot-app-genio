@@ -149,7 +149,7 @@ describe("fluxo unificado", () => {
   it("se outra etapa saiu há menos de 1 min para o lead, adia", async () => {
     db.flowStep.findUnique.mockResolvedValue(step({ gatilho: "apos_start" }));
     db.lead.findFirst.mockResolvedValue({ status: "active" });
-    db.followUp.count.mockResolvedValue(1);
+    db.followUp.findMany.mockResolvedValue([{ type: "flow_v2", payloadJson: JSON.stringify({ gatilho: "apos_start" }), updatedAt: new Date() }]);
     const r = await runFlowJob({ id: "f", botId: "b1", telegramUserId: "555", createdAt: new Date(), payloadJson: JSON.stringify({ stepId: "s", gatilho: "apos_start" }) });
     expect(r).toBe("deferred");
     // não chegou a criar o cliente do Telegram (só leu funil/silêncio do bot)

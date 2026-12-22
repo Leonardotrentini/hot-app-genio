@@ -334,7 +334,7 @@ async function registrarPixGerado(input: PixInput, order: PedidoPix, planName: s
   if (opts.agendar) {
     try {
       const { schedulePixCadence } = await import("./followups");
-      await schedulePixCadence({ botId: input.botId, orderId: order.id, telegramUserId });
+      await schedulePixCadence({ botId: input.botId, orderId: order.id, telegramUserId, descontoPct: input.discountPct });
     } catch (e) {
       console.error("[pix] recuperação não agendada", order.id, e instanceof Error ? e.message : e);
     }
@@ -1027,6 +1027,9 @@ export async function expirePendingOrdersAndDownsell() {
       where: { orderId: o.id, type: { in: ["pix_recovery", "pix_recovery_late"] } },
     });
     if (hasRecovery > 0) continue;
+    // já gerou outro PIX: a conversa é sobre o mais novo
+    const { temPixMaisNovo } = await import("./pix-recovery");
+    if (await temPixMaisNovo(o.botId, o.telegramUserId, o.createdAt)) continue;
     try {
       await sendDownsell(o.botId, Number(o.telegramUserId));
       await prisma.order.update({

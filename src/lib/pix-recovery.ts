@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { InlineKeyboard } from "grammy";
-import { textoPlanosPadrao } from "./botoes";
+import { limitarDesconto, textoPlanosPadrao } from "./botoes";
 import { prisma } from "./prisma";
 
 export const RECOVERY_TRIGGER = "pix_unpaid";
@@ -117,12 +117,22 @@ export async function saveRecovery(botId: string, config: RecoveryConfig) {
   return getRecovery(botId);
 }
 
+/** O lead já gerou outro PIX depois deste neste bot: a recuperação é só do mais novo. */
+export async function temPixMaisNovo(botId: string, telegramUserId: string, criadoEm: Date) {
+  return (await prisma.order.count({ where: { botId, telegramUserId, createdAt: { gt: criadoEm } } })) > 0;
+}
+
 /** Agenda a sequência para um PIX recém-gerado e cancela a de PIX anteriores da mesma pessoa. */
 export async function scheduleRecovery(input: {
   botId: string;
   orderId: string;
   telegramUserId: string;
+  /** desconto com que o PIX foi gerado: a recuperação nunca oferece menos que ele */
+  descontoPct?: number;
 }) {
+  const order = await prisma.order.findUnique({ where: { id: input.orderId } });
+  if (!order || (await temPixMaisNovo(input.botId, input.telegramUserId, order.createdAt))) return;
+
   await prisma.followUp.updateMany({
     where: {
       botId: input.botId,
@@ -137,8 +147,6 @@ export async function scheduleRecovery(input: {
   const { config } = await getRecovery(input.botId);
   if (!config.enabled || !config.steps.length) return;
 
-  const order = await prisma.order.findUnique({ where: { id: input.orderId } });
-  if (!order) return;
   const base = order.createdAt.getTime();
   const expiry = (order.expiresAt || new Date(base + 30 * 60 * 1000)).getTime();
 
@@ -149,7 +157,7 @@ export async function scheduleRecovery(input: {
       telegramUserId: input.telegramUserId,
       type: s.when === "after_expiry" ? TYPE_AFTER : TYPE_BEFORE,
       runAt: new Date((s.when === "after_expiry" ? expiry : base) + s.delayMinutes * 60 * 1000),
-      payloadJson: JSON.stringify({ step: s }),
+      payloadJson: JSON.stringify({ step: s, ...(input.descontoPct ? { descontoDoPedido: input.descontoPct } : {}) }),
     })),
   });
 }
@@ -175,6 +183,8 @@ export async function sendRecoveryStep(input: {
   chatId: number;
   botId: string;
   step: RecoveryStep;
+  /** desconto que o pedido já tinha */
+  descontoDoPedido?: number;
   order: {
     id: string;
     status: string;
@@ -187,16 +197,18 @@ export async function sendRecoveryStep(input: {
 }) {
   const { tg, chatId, step, order, botId } = input;
 
-  // Comprou algo depois deste PIX? Então não cobra mais.
+  // Comprou algo depois deste PIX, aqui ou em outro bot do funil? Então não cobra mais.
+  const { funnelSiblings } = await import("./flow-steps");
   const paidAfter = await prisma.order.count({
     where: {
-      botId,
+      botId: { in: [botId, ...(await funnelSiblings(botId))] },
       telegramUserId: String(chatId),
       status: "paid",
-      createdAt: { gte: order.createdAt },
+      paidAt: { gte: order.createdAt },
     },
   });
   if (order.status === "paid" || paidAfter > 0) return false;
+  if (await temPixMaisNovo(botId, String(chatId), order.createdAt)) return false;
   // o cron de 1 minuto pode chegar antes de o pedido virar "expired": vale também o horário do vencimento
   const venceu = order.status !== "pending" || Boolean(order.expiresAt && order.expiresAt.getTime() <= Date.now());
   if (step.when === "after_pix" && venceu) return false;
@@ -204,8 +216,9 @@ export async function sendRecoveryStep(input: {
   const { formatBRL } = await import("./amplopay");
   const lead = await prisma.lead.findFirst({
     where: { botId, telegramUserId: String(chatId) },
-    select: { firstName: true },
+    select: { firstName: true, status: true },
   });
+  if (lead?.status === "blocked") return false;
   const text = fill(step.text || "", {
     valor: formatBRL(order.amountCents),
     plano: order.plan?.name || "",
@@ -264,9 +277,11 @@ export async function sendRecoveryStep(input: {
   if (step.showPlans) {
     const { sendPlans } = await import("./funnel");
     const plain = text.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    // o desconto nunca volta atrás: vale o maior entre o da etapa e o que o pedido já tinha
+    const discountPct = Math.max(step.discountPct || 0, limitarDesconto(input.descontoDoPedido));
     await sendPlans(botId, chatId, {
-      discountPct: step.discountPct || 0,
-      prefix: textGoesInPlans && plain ? plain : textoPlanosPadrao(step.discountPct || 0),
+      discountPct,
+      prefix: textGoesInPlans && plain ? plain : textoPlanosPadrao(discountPct),
     });
   }
   return true;

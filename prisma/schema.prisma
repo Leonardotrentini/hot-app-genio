@@ -429,7 +429,7 @@ model FollowUp {
   telegramUserId String
   type           String // pix_reminder | downsell | cadence
   runAt          DateTime
-  status         String    @default("pending") // pending | sent | cancelled | failed
+  status         String    @default("pending") // pending | processing | sent | cancelled | skipped (motivo no payloadJson) | failed
   payloadJson    String    @default("{}")
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

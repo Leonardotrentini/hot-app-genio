@@ -159,6 +159,10 @@ export async function moveMembership(input: {
     where: { id: next.id },
     data: { expiresAt: current.expiresAt },
   });
+  // os avisos do canal antigo deixam de valer (antes de reagendar, para não ocuparem o horário dos novos)
+  const { cancelMembershipFlow } = await import("./flow-steps");
+  await cancelMembershipFlow(current);
+  await withFlow(moved);
 
   await deliverMembershipInvite(moved.id);
 

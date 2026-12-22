@@ -45,7 +45,7 @@ describe("atraso em segundos", () => {
 
   it("etapa rápida não é adiada por outra que acabou de sair; a comum continua sendo", async () => {
     db.flowStep.findUnique.mockResolvedValue(etapa("a", 0, 10));
-    db.followUp.count.mockResolvedValue(1);
+    db.followUp.findMany.mockResolvedValue([{ type: "flow_v2", payloadJson: JSON.stringify({ gatilho: "apos_start" }), updatedAt: new Date() }]);
     const job = (rapida: boolean) => ({ id: "f", botId: "b1", telegramUserId: "9", createdAt: new Date(), payloadJson: JSON.stringify({ stepId: "a", gatilho: "apos_start", rapida }) });
     expect(await runFlowJob(job(false))).toBe("deferred");
     expect(await runFlowJob(job(true))).toBe("skipped"); // passou da trava; parou só no bot inexistente

@@ -1,12 +1,16 @@
+import type { Prisma } from "@prisma/client";
 import { InlineKeyboard } from "grammy";
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
 import { formatBRL } from "./amplopay";
+import { comVezDoLead, dadosPulado, ehMotivoPulo, falouAgoraPouco, INTERVALO_MS } from "./conversa";
 
 export async function schedulePixCadence(input: {
   botId: string;
   orderId: string;
   telegramUserId: string;
+  /** desconto com que o PIX foi gerado */
+  descontoPct?: number;
 }) {
   const { scheduleRecovery } = await import("./pix-recovery");
   await scheduleRecovery(input);
@@ -23,9 +27,16 @@ export async function cancelOrderFollowUps(orderId: string, opts?: { keepAfterEx
   });
 }
 
-/** Reserva e manda um envio agendado. Se outro processo já pegou, não faz nada. */
-export async function processFollowUp(id: string): Promise<"sent" | "skipped" | "failed"> {
-  const { sendPlans } = await import("./funnel");
+type Resultado = "sent" | "skipped" | "failed";
+
+/** Outra mensagem está saindo ou acabou de sair para esse lead: tenta de novo no próximo minuto. */
+async function adiar(id: string): Promise<Resultado> {
+  await prisma.followUp.update({ where: { id }, data: { status: "pending", runAt: new Date(Date.now() + INTERVALO_MS) } });
+  return "skipped";
+}
+
+/** Reserva e manda um envio agendado, um por vez para cada lead. Se outro processo já pegou, não faz nada. */
+export async function processFollowUp(id: string): Promise<Resultado> {
   const claimed = await prisma.followUp.updateMany({
     where: { id, status: "pending" },
     data: { status: "processing" },
@@ -42,7 +53,13 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
     },
   });
   if (!job) return "skipped";
+  return (await comVezDoLead(job, () => enviarFollowUp(job))) ?? adiar(id);
+}
 
+type Job = Prisma.FollowUpGetPayload<{ include: { bot: true; order: { include: { plan: true } } } }>;
+
+async function enviarFollowUp(job: Job): Promise<Resultado> {
+  const { sendPlans } = await import("./funnel");
   try {
     if (job.orderId && job.order) {
       const lateRecovery = job.type === "pix_recovery_late" && job.order.status === "expired";
@@ -53,6 +70,8 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
         });
         return "skipped";
       }
+      // antes de consultar a AmploPay, que limita as consultas (o fluxo confere isto em runFlowJob)
+      if (await falouAgoraPouco(job)) return await adiar(job.id);
       if (job.order.amplopayId && !job.order.amplopayId.startsWith("mock_")) {
         const { confirmarPedido } = await import("./confirmar-pagamento");
         if ((await confirmarPedido(job.order)) === "pago") {
@@ -74,12 +93,9 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
       if (r === "rescheduled") {
         return "skipped";
       }
-      if (r === "deferred") {
-        // outra etapa saiu para esse lead há menos de 1 min: tenta de novo no próximo minuto
-        await prisma.followUp.update({
-          where: { id: job.id },
-          data: { status: "pending", runAt: new Date(Date.now() + 60_000) },
-        });
+      if (r === "deferred") return await adiar(job.id);
+      if (ehMotivoPulo(r)) {
+        await prisma.followUp.update({ where: { id: job.id }, data: dadosPulado(job.payloadJson, r) });
         return "skipped";
       }
       if (r !== "sent") {
@@ -88,7 +104,8 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
       }
     } else if ((job.type === "pix_recovery" || job.type === "pix_recovery_late") && job.order) {
       const { sendRecoveryStep, recoveryStepSchema } = await import("./pix-recovery");
-      const step = recoveryStepSchema.safeParse(JSON.parse(job.payloadJson || "{}").step);
+      const payload = JSON.parse(job.payloadJson || "{}");
+      const step = recoveryStepSchema.safeParse(payload.step);
       const ok =
         step.success &&
         (await sendRecoveryStep({
@@ -96,6 +113,7 @@ export async function processFollowUp(id: string): Promise<"sent" | "skipped" | 
           chatId,
           botId: job.botId,
           step: step.data,
+          descontoDoPedido: payload.descontoDoPedido,
           order: job.order,
         }));
       if (!ok) {

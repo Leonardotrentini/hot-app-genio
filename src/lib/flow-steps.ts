@@ -12,7 +12,8 @@
  * publicadas ficam em rascunhoJson (e exclusões em excluirAoPublicar) até publishFlow().
  * Proteções: 1 msg/s por chat (throttle), nunca 2 etapas no mesmo minuto para o mesmo lead, 403 → lead
  * bloqueado e todos os envios pendentes dele cancelados, horário de silêncio por bot (padrão 00:00–08:00 BRT).
- * Funil (grupo de bots): compra em um bot cancela apos_start/sem_compra pendentes do lead nos outros.
+ * Funil (grupo de bots): compra em um bot cancela apos_start/sem_compra e a recuperação de PIX do lead nos outros.
+ * Uma conversa só (conversa.ts): com recuperação de PIX em andamento, as etapas que vencem são puladas, não adiadas.
  * Variáveis no texto: {nome} (first_name, fallback "amor"), {plano} e {valor}.
  */
 import { z } from "zod";
@@ -22,7 +23,7 @@ import { erroDeHtml } from "./mensagem-entrega";
 import { prisma } from "./prisma";
 import { isBlockedError, throttleSend } from "./tg-throttle";
 import { registrarEvento } from "./events";
-import { PIX_VALIDADE_MS } from "./amplopay";
+import { dadosPulado, falouAgoraPouco, INTERVALO_MS, recuperacaoNaConversa } from "./conversa";
 import { APAGAR_MAX_S, APAGAR_MIN_S } from "./pending-deletions";
 import { QUIET_GAP_MS, quietEndFor, shiftQuiet, type QuietCfg } from "./quiet-hours";
 
@@ -30,7 +31,7 @@ export const GATILHOS = ["start", "apos_start", "sem_compra", "apos_compra", "ve
 export type Gatilho = (typeof GATILHOS)[number];
 export const FLOW_TYPE = "flow_v2";
 /** Distância mínima entre duas etapas para o mesmo lead. */
-export const MIN_GAP_MS = 60_000;
+export const MIN_GAP_MS = INTERVALO_MS;
 /** Etapa com atraso em segundos: a pessoa quer ritmo de conversa, então basta esta distância das outras. */
 export const GAP_RAPIDO_MS = 5_000;
 export const MAX_ATRASO_MIN = 60 * 24 * 60; // 60 dias
@@ -304,7 +305,24 @@ async function schedule(
 ) {
   if (!steps.length) return 0;
   const raw = steps.map((s) => base.getTime() + sign * atrasoMs(s));
-  const shifted = shiftQuiet(raw, await quietCfg(botId));
+  const ajustados = shiftQuiet(raw, await quietCfg(botId));
+  // etapa com prazo (antes do vencimento) que o silêncio jogaria para depois dele: não sai
+  const perdeuPrazo = (at: number, quiet: boolean) => sign < 0 && quiet && at >= base.getTime();
+  const puladas = steps.filter((_, i) => perdeuPrazo(ajustados[i].at, ajustados[i].quiet));
+  if (puladas.length) {
+    await prisma.followUp.createMany({
+      data: puladas.map((s) => ({
+        botId,
+        telegramUserId,
+        type: FLOW_TYPE,
+        runAt: base,
+        ...dadosPulado(JSON.stringify({ stepId: s.id, gatilho: s.gatilho, ...extra }), "silencio_vencida"),
+      })),
+    });
+  }
+  const shifted = ajustados.filter((x) => !perdeuPrazo(x.at, x.quiet));
+  steps = steps.filter((s) => !puladas.includes(s));
+  if (!steps.length) return 0;
   const spaced = spaceRunAts(
     shifted.map((x) => x.at),
     [...(await takenTimes(botId, telegramUserId)), ...alsoTaken],
@@ -351,11 +369,26 @@ export async function onStartFlow(botId: string, chatId: number, opts: { sendImm
   return true;
 }
 
-/** Chamado quando um pedido é pago: cancela "sem_compra" e agenda "apos_compra". */
+/** Compra encerra a recuperação de PIX do lead em todos os bots do funil. */
+async function cancelarRecuperacao(botIds: string[], telegramUserId: string) {
+  await prisma.followUp.updateMany({
+    where: {
+      botId: { in: botIds },
+      telegramUserId,
+      status: "pending",
+      type: { in: ["pix_recovery", "pix_recovery_late", "pix_reminder", "downsell"] },
+    },
+    data: { status: "cancelled" },
+  });
+}
+
+/** Chamado quando um pedido é pago: cancela "sem_compra" e a recuperação de PIX, e agenda "apos_compra". */
 export async function onPaidFlow(botId: string, telegramUserId: string) {
   const cancelled = await cancelPending({ botId, telegramUserId, gatilhos: ["sem_compra", "x1"] });
   let cancelledFunnel = 0;
-  for (const other of await funnelSiblings(botId)) {
+  const irmaos = await funnelSiblings(botId);
+  await cancelarRecuperacao([botId, ...irmaos], telegramUserId);
+  for (const other of irmaos) {
     cancelledFunnel += await cancelPending({ botId: other, telegramUserId, gatilhos: ["apos_start", "sem_compra", "x1"] });
   }
   const steps = await activeSteps(botId, ["apos_compra"]);
@@ -413,14 +446,19 @@ export async function funnelSiblings(botId: string) {
   return (rows || []).map((r) => r.id);
 }
 
-/** Chamado quando um acesso é criado/renovado: (re)agenda "vencendo" e "vencido". */
-export async function onMembershipFlow(m: { id: string; botId: string; telegramUserId: string; expiresAt: Date }) {
-  await cancelPending({
+/** Tira da fila os avisos "vencendo" e "vencido" de um acesso. */
+export async function cancelMembershipFlow(m: { id: string; botId: string; telegramUserId: string }) {
+  return cancelPending({
     botId: m.botId,
     telegramUserId: m.telegramUserId,
     gatilhos: ["vencendo", "vencido"],
     membershipId: m.id,
   });
+}
+
+/** Chamado quando um acesso é criado/renovado: (re)agenda "vencendo" e "vencido". */
+export async function onMembershipFlow(m: { id: string; botId: string; telegramUserId: string; expiresAt: Date }) {
+  await cancelMembershipFlow(m);
   const steps = await activeSteps(m.botId, ["vencendo", "vencido"]);
   const extra = { membershipId: m.id, expiresAt: m.expiresAt.toISOString() };
   const now = Date.now();
@@ -683,28 +721,16 @@ export async function sendStep(
   }
 }
 
-/** Folga depois do vencimento do PIX antes de a sequência do /start voltar. */
-export const FOLGA_PIX_MS = 10 * 60_000;
-
-/** Vencimento (ms) do PIX pendente do lead neste bot, ou null se não há PIX valendo. */
-async function pixValendoAte(botId: string, telegramUserId: string) {
-  const agora = Date.now();
-  const o = await prisma.order.findFirst({
-    where: { botId, telegramUserId, status: "pending", createdAt: { gt: new Date(agora - PIX_VALIDADE_MS) } },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true, expiresAt: true },
-  });
-  if (!o) return null;
-  const vence = (o.expiresAt ?? new Date(o.createdAt.getTime() + PIX_VALIDADE_MS)).getTime();
-  return vence > agora ? vence : null;
-}
+/** Gatilhos que calam enquanto a recuperação de PIX fala. Fica de fora só apos_compra, que é de quem já pagou. */
+const CALA_NA_RECUPERACAO: Gatilho[] = ["start", "apos_start", "sem_compra", "vencendo", "vencido", "x1"];
 
 /**
- * Executa um FollowUp flow_v2. "sent" | "skipped" | "blocked" | "deferred" | "rescheduled"
- * (deferred = outra etapa saiu para o mesmo lead há menos de 1 min: reagendar;
- *  rescheduled = PIX pendente ou horário de silêncio, o próprio job já foi reagendado).
+ * Executa um FollowUp flow_v2. "sent" | "skipped" | "blocked" | "deferred" | "rescheduled" | motivo de pulo
+ * (deferred = outra mensagem saiu para o mesmo lead há menos de 1 min: reagendar;
+ *  rescheduled = horário de silêncio, o próprio job já foi reagendado;
+ *  "recuperacao_pix" e "silencio_vencida" = a etapa perdeu a vez e não volta).
  */
-export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date }) {
+export async function runFlowJob(job: { id: string; botId: string; telegramUserId: string; payloadJson: string; createdAt: Date; runAt?: Date }) {
   const payload = parseJson<{ stepId?: string; gatilho?: Gatilho; membershipId?: string; expiresAt?: string; teste?: boolean; rapida?: boolean; x1?: X1Ctx }>(
     job.payloadJson,
     {},
@@ -733,7 +759,7 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
     const m = await prisma.membership.findUnique({ where: { id: payload.membershipId } });
     // renovou (data mudou) ou foi removido: não manda
     if (!m || m.expiresAt.toISOString() !== payload.expiresAt) return "skipped" as const;
-    if (payload.gatilho === "vencendo" && m.status !== "active") return "skipped" as const;
+    if (payload.gatilho === "vencendo" && (m.status !== "active" || m.expiresAt.getTime() <= Date.now())) return "skipped" as const;
   }
 
   if (payload.gatilho === "x1") {
@@ -752,15 +778,9 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
     if (lead?.status === "blocked") return "skipped" as const;
   }
 
-  // com PIX valendo, só a recuperação de PIX fala com a pessoa: a sequência volta 10 min depois do vencimento
-  if (!payload.teste && (payload.gatilho === "sem_compra" || payload.gatilho === "apos_start")) {
-    const vence = await pixValendoAte(job.botId, job.telegramUserId);
-    if (vence !== null) {
-      // várias etapas adiadas pelo mesmo PIX não podem voltar juntas
-      const [at] = spaceRunAts([vence + FOLGA_PIX_MS], await takenTimes(job.botId, job.telegramUserId));
-      await prisma.followUp.update({ where: { id: job.id }, data: { status: "pending", runAt: new Date(at) } });
-      return "rescheduled" as const;
-    }
+  // com PIX pendente ou recuperação em andamento, só ela fala: a etapa é pulada e a sequência segue na próxima
+  if (!payload.teste && payload.gatilho && CALA_NA_RECUPERACAO.includes(payload.gatilho)) {
+    if (await recuperacaoNaConversa(job, job.runAt)) return "recuperacao_pix" as const;
   }
 
   // horário de silêncio: reagenda para o fim dele (1 a cada 5 min por lead)
@@ -777,28 +797,18 @@ export async function runFlowJob(job: { id: string; botId: string; telegramUserI
           runAt: { gte: new Date(end), lt: new Date(end + 3 * 3600_000) },
         },
       });
+      const volta = end + queued * QUIET_GAP_MS;
+      if (payload.gatilho === "vencendo" && payload.expiresAt && volta >= Date.parse(payload.expiresAt)) return "silencio_vencida" as const;
       await prisma.followUp.update({
         where: { id: job.id },
-        data: { status: "pending", runAt: new Date(end + queued * QUIET_GAP_MS) },
+        data: { status: "pending", runAt: new Date(volta) },
       });
       return "rescheduled" as const;
     }
   }
 
-  // nunca duas etapas no mesmo minuto para o mesmo lead (as rápidas já foram espaçadas no agendamento)
-  const recent = payload.rapida ? 0 : await prisma.followUp.count({
-    where: {
-      botId: job.botId,
-      telegramUserId: job.telegramUserId,
-      type: FLOW_TYPE,
-      status: "sent",
-      id: { not: job.id },
-      // folga: a anterior pode ter levado alguns segundos para sair
-      updatedAt: { gt: new Date(Date.now() - MIN_GAP_MS + 15_000) },
-      NOT: { payloadJson: { contains: '"rapida":true' } },
-    },
-  });
-  if (recent) return "deferred" as const;
+  // nunca duas mensagens no mesmo minuto para o mesmo lead, venham de onde vierem
+  if (await falouAgoraPouco({ ...job, type: FLOW_TYPE })) return "deferred" as const;
 
   const bot = await prisma.bot.findUnique({ where: { id: job.botId } });
   if (!bot || !bot.isActive) return "skipped" as const;
