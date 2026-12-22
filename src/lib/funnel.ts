@@ -8,6 +8,7 @@ import { confirmarPedido, pedirConferencia } from "./confirmar-pagamento";
 import { deliverPlanAccess, notifySale } from "./delivery";
 import { logMessage } from "./conversations";
 import { atribuicao, registrarEvento, registrarPixPago, registrarReacoes, registrarStart } from "./events";
+import { botoesPix } from "./pix-botao";
 import { isBlockedError } from "./tg-throttle";
 import { depoisDaResposta, pegarTrava, soltarTrava } from "./travas";
 
@@ -276,7 +277,7 @@ type PedidoPix = {
   expiresAt: Date | null;
 };
 
-/** Mensagens do PIX: instrução, copia-e-cola, QR e botões. */
+/** Mensagens do PIX: instrução, QR e, por último, o código uma vez só com os botões de copiar e verificar. */
 async function enviarPix(input: PixInput, tokenEnc: string, planName: string, order: PedidoPix) {
   const pixCfg = await getPixSettings();
   const tg = createTelegramClient(tokenEnc);
@@ -293,14 +294,6 @@ async function enviarPix(input: PixInput, tokenEnc: string, planName: string, or
   const instruction = fillPix(pixCfg.instructionMessage, vars);
   await tg.api.sendMessage(input.chatId, instruction, { parse_mode: "Markdown" });
 
-  if (!pixCfg.humanizedMode) {
-    await tg.api.sendMessage(input.chatId, `${pixCfg.copyLabel}\n\n<pre>${copyPaste}</pre>`, {
-      parse_mode: "HTML",
-    });
-  } else {
-    await tg.api.sendMessage(input.chatId, `<pre>${copyPaste}</pre>`, { parse_mode: "HTML" });
-  }
-
   if (!pixCfg.disableQr && order.pixQrImageUrl) {
     try {
       await tg.api.sendPhoto(input.chatId, order.pixQrImageUrl, { caption: "QR Code PIX" });
@@ -309,12 +302,14 @@ async function enviarPix(input: PixInput, tokenEnc: string, planName: string, or
     }
   }
 
-  const kb = new InlineKeyboard()
-    .text(pixCfg.verifyButton, `verify:${order.id}`)
-    .row()
-    .text(pixCfg.copyButton, `copypix:${order.id}`);
-  await tg.api.sendMessage(input.chatId, pixCfg.expireMessage.replace("{minutes}", minutes), {
-    reply_markup: kb,
+  const partes = [
+    ...(pixCfg.humanizedMode ? [] : [pixCfg.copyLabel]),
+    `<pre>${escaparHtml(copyPaste)}</pre>`,
+    escaparHtml(pixCfg.expireMessage.replace("{minutes}", minutes)),
+  ];
+  await tg.api.sendMessage(input.chatId, partes.filter(Boolean).join("\n\n"), {
+    parse_mode: "HTML",
+    reply_markup: botoesPix(order, { copiar: pixCfg.copyButton, verificar: pixCfg.verifyButton }),
   });
 }
 
@@ -831,6 +826,7 @@ export async function handleBotUpdate(botId: string, update: any) {
       return;
     }
 
+    // botões de mensagens antigas (os novos copiam direto, sem passar por aqui)
     if (data.startsWith("copypix:")) {
       const orderId = data.split(":")[1];
       const order = await prisma.order.findFirst({

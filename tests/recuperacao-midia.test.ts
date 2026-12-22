@@ -31,8 +31,16 @@ describe("spoiler e proteção", () => {
     expect(api.sendPhoto.mock.calls[0][2]).toMatchObject({ caption: "Oi", has_spoiler: true, protect_content: true });
     await enviar({ mediaUrl: "https://a.b/v.mp4", mediaType: "video" });
     expect(api.sendVideo.mock.calls[0][2]).toMatchObject({ has_spoiler: true, protect_content: true });
-    expect(api.sendMessage.mock.calls[0][1]).toContain("000201");
-    expect(api.sendMessage.mock.calls[0][2].protect_content).toBeUndefined();
+    // sem mensagem à parte com o código: o botão copia
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    expect(api.sendPhoto.mock.calls[0][2].reply_markup.inline_keyboard.flat()[0]).toEqual({ text: "📋 Copiar PIX", copy_text: { text: "000201" } });
+  });
+
+  it("código grande demais para o botão: vai por escrito, como antes", async () => {
+    const pixCopyPaste = "0".repeat(257);
+    await enviar(foto, { pixCopyPaste });
+    expect(api.sendPhoto.mock.calls[0][2].reply_markup.inline_keyboard.flat()[0].callback_data).toBe("copypix:o1");
+    expect(api.sendMessage.mock.calls[0][1]).toContain(pixCopyPaste);
   });
 
   it("desligados: não vão no envio", async () => {

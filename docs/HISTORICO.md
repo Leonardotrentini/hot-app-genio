@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-21: código PIX aparece uma vez só e o botão copia na hora
+- **O que mudou:** (1) "Copiar PIX" agora copia o código direto (`copy_text` do Telegram, `src/lib/pix-botao.ts`), sem mandar outra mensagem. (2) Ao gerar o PIX, o código, o prazo e os botões vão numa mensagem só, depois do QR, com "Copiar" em primeiro. (3) Os lembretes não repetem mais o código embaixo. Código com mais de 256 caracteres não cabe no botão e segue o jeito antigo. Botões de mensagens já enviadas continuam mandando o código.
+- **Por quê:** o mesmo código aparecia várias vezes na conversa e os leads se perdiam.
+- **Testes:** 2 novos e 2 ajustados em `tests/pix-pendente.test.ts` e `tests/recuperacao-midia.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo. Falta testar no celular.
+- **Pendente:** aplicativo do Telegram muito antigo pode não ter o botão que copia; nele, o código continua na mensagem do PIX. Sem migração nem variável nova.
+
 ## 2026-12-21: plano vencido não é liberado de novo de graça
 - **O que mudou:** a reentrega automática (`retryMissingDeliveries` em `src/lib/payment-sync.ts`) só refaz a entrega que falhou. Se o acesso já cobriu o tempo comprado, não libera de novo, tenha vencido, saído ou sido removido.
 - **Por quê:** ela olhava pedidos pagos nos últimos 7 dias sem acesso ativo. Quem comprava 3 dias ganhava mais 3 a cada vencimento, e não recebia as etapas de "vencido" na hora certa.

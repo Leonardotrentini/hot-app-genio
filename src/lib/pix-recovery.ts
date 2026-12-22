@@ -5,8 +5,8 @@
  * que reproduz o comportamento antigo (lembretes de 10/20 min + desconto ao vencer).
  */
 import { z } from "zod";
-import { InlineKeyboard } from "grammy";
 import { limitarDesconto, textoPlanosPadrao } from "./botoes";
+import { botoesPix, copiaNoBotao } from "./pix-botao";
 import { prisma } from "./prisma";
 
 export const RECOVERY_TRIGGER = "pix_unpaid";
@@ -226,12 +226,7 @@ export async function sendRecoveryStep(input: {
   });
 
   const pixLive = step.pixButtons && !venceu;
-  const kb = pixLive
-    ? new InlineKeyboard()
-        .text("🔎 Já paguei", `verify:${order.id}`)
-        .row()
-        .text("📋 Copiar PIX", `copypix:${order.id}`)
-    : undefined;
+  const kb = pixLive ? botoesPix(order, { copiar: "📋 Copiar PIX", verificar: "🔎 Já paguei" }) : undefined;
   const extra = { parse_mode: "HTML", ...(kb ? { reply_markup: kb } : {}) };
 
   // Planos sem mídia: o próprio texto vira o cabeçalho da lista de planos.
@@ -270,7 +265,8 @@ export async function sendRecoveryStep(input: {
     await tg.api.sendMessage(chatId, text, extra);
   }
 
-  if (pixLive && order.pixCopyPaste) {
+  // o botão já copia; o código só vai por escrito se não couber nele
+  if (pixLive && order.pixCopyPaste && !copiaNoBotao(order.pixCopyPaste)) {
     await tg.api.sendMessage(chatId, `<pre>${escapeHtml(order.pixCopyPaste)}</pre>`, { parse_mode: "HTML" });
   }
 

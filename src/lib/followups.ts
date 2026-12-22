@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { InlineKeyboard } from "grammy";
+import { botoesPix, copiaNoBotao } from "./pix-botao";
 import { prisma } from "./prisma";
 import { createTelegramClient } from "./telegram";
 import { formatBRL } from "./amplopay";
@@ -126,16 +126,13 @@ async function enviarFollowUp(job: Job): Promise<Resultado> {
       });
     } else if (job.type === "pix_reminder" && job.order) {
       const step = JSON.parse(job.payloadJson || "{}").step || 1;
-      const kb = new InlineKeyboard()
-        .text("🔎 Verificar pagamento", `verify:${job.order.id}`)
-        .row()
-        .text("📋 Copiar PIX", `copypix:${job.order.id}`);
+      const kb = botoesPix(job.order, { copiar: "📋 Copiar PIX", verificar: "🔎 Verificar pagamento" });
       const text =
         step === 1
           ? `⏰ Lembrete: seu PIX de ${formatBRL(job.order.amountCents)} ainda está pendente.\n\nPague agora para liberar o acesso.`
           : `🔥 Última chance! O PIX de ${formatBRL(job.order.amountCents)} expira em breve.\n\nToque em Verificar após pagar.`;
       await tg.api.sendMessage(chatId, text, { reply_markup: kb });
-      if (job.order.pixCopyPaste) {
+      if (job.order.pixCopyPaste && !copiaNoBotao(job.order.pixCopyPaste)) {
         await tg.api.sendMessage(chatId, `<pre>${job.order.pixCopyPaste}</pre>`, {
           parse_mode: "HTML",
         });

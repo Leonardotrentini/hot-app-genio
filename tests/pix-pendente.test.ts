@@ -54,11 +54,22 @@ describe("clique em comprar", () => {
     expect(createPixCharge).not.toHaveBeenCalled();
     expect(db.order.create).not.toHaveBeenCalled();
     expect(textos().join()).toContain("PIX-ANTIGO");
-    expect(textos().at(-1)).toBe("Vence em 25 min");
+    expect(textos().at(-1)).toBe("<pre>PIX-ANTIGO</pre>\n\nVence em 25 min");
     expect(api.sendPhoto.mock.calls[0][1]).toBe("https://qr/1");
     expect(passos).not.toContain("pix_gerado");
     expect(passos).not.toContain("cadencia");
     expect(db.order.findFirst.mock.calls[0][0].where).toMatchObject({ botId: "b1", telegramUserId: "5", planId: "p1", amountCents: 1990, type: "principal", status: "pending" });
+  });
+
+  it("o código aparece uma vez só, por último, com o botão que copia direto", async () => {
+    await clicar();
+    expect(textos().filter((t) => t.includes("PIX-NOVO"))).toHaveLength(1);
+    const [, texto, opts] = api.sendMessage.mock.calls.at(-1)!;
+    expect(texto).toContain("<pre>PIX-NOVO</pre>");
+    expect(opts.reply_markup.inline_keyboard.flat()).toEqual([
+      { text: "Copiar", copy_text: { text: "PIX-NOVO" } },
+      { text: "Já paguei", callback_data: "verify:novo" },
+    ]);
   });
 
   it("só reaproveita com o mesmo valor: com desconto procura o preço menor", async () => {
