@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-22: posts do canal aparecem como no Telegram
+- **O que mudou:** em Canais, a Cadência, o Editar e o Reprogramar mostram o post como ele chega no canal: foto do canal, mídia ou álbum, texto, botões e hora, mudando enquanto a pessoa edita. O histórico ganhou o modo "Telegram", com os posts de um canal em sequência, e "Ver como no Telegram" em cada post da lista. A prévia segue as regras do envio (`src/lib/previa-post.ts`: botões do álbum em mensagem à parte, texto acima de 1024 separado) e avisa quando o Telegram recusaria o texto. Componente em `src/components/telegram-canal.tsx`; foto do canal em `GET /api/channels/[id]/photo`. `ensureBotStartMention` foi para `src/lib/tg-html.ts`, no lugar de `telegramHtmlPreview`, que saiu. Links soltos, @usuario e #hashtag ficam azuis também nas prévias dos bots. A tela de Canais não passa mais da largura do celular.
+- **Por quê:** conferir o post antes de publicar sem abrir o Telegram.
+- **Testes:** 7 novos em `tests/previa-post.test.ts` e `tests/foto-canal.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint só com o erro antigo de `setState` em efeito nessa tela. Tela conferida no navegador com dados falsos, no computador e no celular; falta ver com mídias e foto de canal reais.
+- **Pendente:** o cartão de link do Telegram não é reproduzido, só avisado. Vídeo acima de 20 MB mostra só a capa. Sem migração nem variável nova.
+
 ## 2026-12-22: mensagens do start saem 24 horas por dia
 - **O que mudou:** o horário de silêncio do bot não segura mais as etapas do gatilho `start` (`src/lib/flow-steps.ts`). As outras etapas do fluxo (`sem_compra`, `apos_start`, `apos_compra`, `vencendo`, `vencido`, `x1`) continuam esperando o fim dele. Textos do editor de Cadência e do MCP atualizados.
 - **Por quê:** quem chamava o bot de madrugada recebia só as boas-vindas e só via os planos de manhã.

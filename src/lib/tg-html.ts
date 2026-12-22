@@ -33,23 +33,14 @@ export function placeHiddenLink(message: string, html: string, sel?: { start: nu
   return { message: next, cursor: next.length };
 }
 
-const SIMPLE_TAGS = ["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre"];
-
-/**
- * Converte o texto do post (HTML do Telegram) em HTML seguro para pré-visualizar no painel.
- * Tudo é escapado; só as tags que o Telegram aceita voltam a ser tags.
- */
-export function telegramHtmlPreview(message: string) {
-  let out = escapeHtml(message);
-  for (const tag of SIMPLE_TAGS) {
-    out = out.replace(new RegExp(`&lt;(/?)${tag}&gt;`, "gi"), `<$1${tag}>`);
-  }
-  out = out.replace(
-    /&lt;a href=&quot;(https?:\/\/[^&"<>\s]+)&quot;&gt;([\s\S]*?)&lt;\/a&gt;/gi,
-    (_m, href: string, label: string) =>
-      `<a href="${href}" target="_blank" rel="noreferrer" class="text-sky-400 hover:underline">${label}</a>`,
-  );
-  return out.replace(/\n/g, "<br/>");
+/** Transforma @bot em link clicável que abre o bot com /start */
+export function ensureBotStartMention(message: string, botUsername: string | null | undefined) {
+  const text = message || "";
+  const u = (botUsername || "").replace(/^@/, "").trim();
+  if (!text || !u) return text;
+  if (text.includes(`t.me/${u}`)) return text;
+  const link = `<a href="https://t.me/${u}?start=previa">@${u}</a>`;
+  return text.replace(new RegExp(`@${u}\\b`, "gi"), link);
 }
 
 /**

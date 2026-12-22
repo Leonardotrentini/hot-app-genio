@@ -5,16 +5,9 @@ import { prisma } from "./prisma";
 import { assertSafeExternalUrl } from "./security";
 import { createTelegramClient } from "./telegram";
 import { registrarEvento, tagPostLinks } from "./events";
+import { ensureBotStartMention } from "./tg-html";
 
-/** Transforma @bot em link clicável que abre o bot com /start */
-export function ensureBotStartMention(message: string, botUsername: string | null | undefined) {
-  const text = message || "";
-  const u = (botUsername || "").replace(/^@/, "").trim();
-  if (!text || !u) return text;
-  if (text.includes(`t.me/${u}`)) return text;
-  const link = `<a href="https://t.me/${u}?start=previa">@${u}</a>`;
-  return text.replace(new RegExp(`@${u}\\b`, "gi"), link);
-}
+export { ensureBotStartMention };
 
 // ───────────────────────── Mídia por link ─────────────────────────
 

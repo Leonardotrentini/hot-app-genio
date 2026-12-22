@@ -8,8 +8,15 @@ import { VideoPrevia } from "@/components/video-previa";
 
 const TAGS_OK = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code", "pre", "a", "tg-spoiler", "blockquote"]);
 
+/** O Telegram também deixa azul, sozinho, link solto, @usuario e #hashtag. */
+function comLinks(t: string): ReactNode {
+  const partes = t.split(/((?:https?:\/\/|\bt\.me\/)[^\s<]+|(?<![\w@.])@[A-Za-z]\w{3,31}|(?<![\w#&])#[\p{L}_][\p{L}\p{N}_]*)/u);
+  if (partes.length === 1) return t;
+  return partes.map((x, i) => (i % 2 ? <span key={i} className="text-[#6ab3f3]">{x}</span> : x));
+}
+
 /** Converte o HTML do Telegram em nós React seguros (só as tags que o Telegram aceita). */
-function renderHtml(html: string): ReactNode[] {
+export function renderHtml(html: string): ReactNode[] {
   const out: ReactNode[] = [];
   const stack: { tag: string; href?: string; children: ReactNode[] }[] = [{ tag: "root", children: out }];
   const re = /<\/?([a-z-]+)([^>]*)>|([^<]+)|(<)/gi;
@@ -21,7 +28,8 @@ function renderHtml(html: string): ReactNode[] {
   while ((m = re.exec(html))) {
     const topo = stack[stack.length - 1];
     if (m[3] !== undefined || m[4] !== undefined) {
-      topo.children.push(decode(m[3] ?? m[4]));
+      const t = decode(m[3] ?? m[4]);
+      topo.children.push(stack.some((s) => ["a", "code", "pre"].includes(s.tag)) ? t : comLinks(t));
       continue;
     }
     const tag = m[1].toLowerCase();
@@ -98,7 +106,7 @@ function TextoEscondido({ children }: { children: ReactNode }) {
   );
 }
 
-function MidiaDoChat({ midia, spoiler }: { midia: { id?: string; tipo: string; nome: string }; spoiler?: boolean }) {
+export function MidiaDoChat({ midia, spoiler }: { midia: { id?: string; tipo: string; nome: string }; spoiler?: boolean }) {
   const [revelada, setRevelada] = useState(false);
   const [fotoPronta, setFotoPronta] = useState(false);
   const coberta = spoiler && !revelada && midia.tipo !== "document";

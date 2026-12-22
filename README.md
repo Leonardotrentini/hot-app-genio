@@ -84,6 +84,12 @@ já escrita e o código do clique. Com o bot conectado à conta pelo **Telegram 
 As etapas do x1 param quando a pessoa compra (neste bot ou em outro do funil) ou quando o dono da conta responde à mão.
 Quem escreve sem o código, como um contato antigo, não recebe nada.
 
+## Prévia dos posts como no Telegram
+
+Em Canais, a Cadência, o Editar e o Reprogramar mostram o post como ele vai aparecer no canal, já com mídia e botões.
+No Histórico de envios, o modo **Telegram** mostra os posts de um canal em sequência, enviados e agendados, com Editar,
+Reprogramar e Apagar embaixo de cada um. Na lista, use **Ver como no Telegram**.
+
 ## Botões nos posts de canal
 
 Os posts de canal podem ter botões de link abaixo da mensagem: até 8, um por linha, texto com até 64 caracteres, link

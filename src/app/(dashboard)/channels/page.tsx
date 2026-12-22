@@ -6,13 +6,15 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Card, Input, Label, PageHeader, Select } from "@/components/ui";
 import { ChannelSetupGuide } from "@/components/setup-guide";
 import { usePhotoPicker } from "@/components/photo-button";
-import { hiddenBotLinkHtml, placeHiddenLink, retargetBotLinks, telegramHtmlPreview } from "@/lib/tg-html";
+import { hiddenBotLinkHtml, placeHiddenLink, retargetBotLinks } from "@/lib/tg-html";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
 import { confirmar, pedirTexto, toast } from "@/components/feedback";
 import { FileDrop } from "@/components/file-drop";
 import { ActionMenu, Sheet } from "@/components/overlays";
 import { CalendarClock, Image as ImageIcon, Link2, Pencil, Send, Trash2 } from "lucide-react";
 import { texto } from "@/lib/labels";
+import { TelegramCanal, type PostPrevia } from "@/components/telegram-canal";
+import type { MidiaPrevia } from "@/lib/previa-post";
 import {
   type BotaoUrl,
   type BotoesDoPost,
@@ -116,35 +118,50 @@ function fmtDur(s?: number | null) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** Nome do arquivo + prévia sob demanda (só baixa quando clica, para não puxar 70 vídeos de uma vez). */
-function PostMediaPreview({ p }: { p: PostRow }) {
+/** Mídias do post no formato da prévia do Telegram. */
+function midiasDoPost(p: PostRow): MidiaPrevia[] {
+  if (p.midias?.length) {
+    return p.midias.map((m) =>
+      m.tipo === "none"
+        ? { tipo: "indisponivel", nome: "Apagada da Biblioteca: sem prévia aqui" }
+        : { id: m.id, tipo: m.tipo as MidiaPrevia["tipo"], nome: m.nomeArquivo },
+    );
+  }
+  if (!p.mediaUrl || p.mediaType === "none") return [];
+  if (/^https?:\/\//i.test(p.mediaUrl)) return [midiaDeLink(p.mediaUrl, p.mediaType)];
+  // post reprogramado pelo MCP: a mídia foi recuperada do canal e só existe no Telegram (file_id)
+  return [{ tipo: "indisponivel", nome: "Mídia recuperada do canal: sai igual ao post original, sem prévia aqui" }];
+}
+
+function midiaDeLink(url: string, tipo: string, nome?: string): MidiaPrevia {
+  return {
+    url,
+    tipo: tipo === "video" || tipo === "document" ? tipo : "photo",
+    nome: nome || url.split("/").pop()?.split("?")[0] || url,
+  };
+}
+
+function previaDoPost(p: PostRow, canal: Channel | undefined): PostPrevia {
+  const at = p.sentAt || p.scheduledAt;
+  const fuso = { timeZone: "America/Sao_Paulo" } as const;
+  return {
+    key: p.id,
+    texto: p.message,
+    midias: midiasDoPost(p),
+    botoes: p.botoesQueSaem ?? [],
+    textoBotoesAlbum: canal?.textoBotoesAlbum,
+    botUsername: canal?.bot.username,
+    hora: at ? new Date(at).toLocaleTimeString("pt-BR", { ...fuso, hour: "2-digit", minute: "2-digit" }) : undefined,
+    dia: at ? new Date(at).toLocaleDateString("pt-BR", { ...fuso, day: "numeric", month: "long" }) : "Sem data",
+  };
+}
+
+/** Nomes dos arquivos + o post como no Telegram, sob demanda (só baixa quando clica, para não puxar 70 vídeos de uma vez). */
+function PostPreview({ p, canal }: { p: PostRow; canal: Channel | undefined }) {
   const [open, setOpen] = useState(false);
-  const [failed, setFailed] = useState<Record<string, string>>({});
   const midias = p.midias || [];
-  const urlItem = !midias.length && p.mediaUrl && /^https?:\/\//i.test(p.mediaUrl) ? p.mediaUrl : null;
-  // post reprogramado pelo MCP: a mídia foi recuperada do canal e só existe no Telegram (file_id, sem prévia)
-  const doTelegram = !midias.length && Boolean(p.mediaUrl) && !urlItem;
-  if (doTelegram) {
-    return <p className="mt-2 text-xs text-fg-3">🎞 Mídia recuperada do canal (sai igual ao post original; sem prévia aqui)</p>;
-  }
-  if (!midias.length && !urlItem) return null;
-
-  async function onError(id: string) {
-    // descobre o motivo sem baixar o arquivo de novo: erro vem em JSON, senão é formato que o navegador não toca
-    const ac = new AbortController();
-    const r = await fetch(`/api/media/${id}/preview`, { signal: ac.signal }).catch(() => null);
-    let msg = "Não deu para carregar a prévia";
-    if (r && (r.headers.get("content-type") || "").includes("json")) {
-      msg = (await r.json().catch(() => null))?.error || msg;
-    } else if (r?.ok) {
-      msg = "O navegador não consegue mostrar esse formato";
-    }
-    ac.abort();
-    setFailed((f) => ({ ...f, [id]: msg }));
-  }
-
   return (
-    <div className="mt-2 space-y-1.5">
+    <div className="mt-2 space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-3">
         {midias.map((m) => (
           <span key={m.id} className="min-w-0 truncate" title={[m.pasta, m.nomeArquivo].filter(Boolean).join(" / ")}>
@@ -154,37 +171,11 @@ function PostMediaPreview({ p }: { p: PostRow }) {
             {m.duracaoSeg ? ` · ${fmtDur(m.duracaoSeg)}` : ""}
           </span>
         ))}
-        {urlItem ? <span className="min-w-0 truncate text-fg-2" title={urlItem}>🔗 {urlItem.split("/").pop()?.split("?")[0] || urlItem}</span> : null}
         <button type="button" className="shrink-0 text-accent hover:underline" onClick={() => setOpen((v) => !v)}>
-          {open ? "Esconder prévia" : "Ver prévia"}
+          {open ? "Esconder prévia" : "Ver como no Telegram"}
         </button>
       </div>
-      {open ? (
-        <div className="flex flex-wrap gap-2">
-          {midias.map((m) => {
-            const src = `/api/media/${m.id}/preview`;
-            if (failed[m.id]) return <p key={m.id} className="text-xs text-amber-300">{m.nomeArquivo}: {failed[m.id]}</p>;
-            if (m.tipo === "photo")
-              return <img key={m.id} src={src} alt={m.nomeArquivo} className="max-h-64 max-w-full rounded-lg border border-white/10" onError={() => onError(m.id)} />;
-            if (m.tipo === "video")
-              return (
-                <video key={m.id} src={src} controls preload="metadata" className="max-h-72 max-w-full rounded-lg border border-white/10" onError={() => onError(m.id)} />
-              );
-            if (m.tipo === "none")
-              return <p key={m.id} className="text-xs text-fg-3">Apagada da Biblioteca: sem prévia aqui (no canal o post continua com ela)</p>;
-            return <p key={m.id} className="text-xs text-fg-3">Documento — sem prévia</p>;
-          })}
-          {urlItem ? (
-            p.mediaType === "video" ? (
-              <video src={urlItem} controls preload="metadata" className="max-h-72 max-w-full rounded-lg border border-white/10" />
-            ) : p.mediaType === "photo" ? (
-              <img src={urlItem} alt="" className="max-h-64 max-w-full rounded-lg border border-white/10" />
-            ) : (
-              <a href={urlItem} target="_blank" rel="noreferrer" className="text-xs text-accent hover:underline">Abrir arquivo</a>
-            )
-          ) : null}
-        </div>
-      ) : null}
+      {open ? <TelegramCanal canalId={p.channelId} titulo={p.channel?.title || "Canal"} posts={[previaDoPost(p, canal)]} /> : null}
     </div>
   );
 }
@@ -446,6 +437,8 @@ export default function ChannelsPage() {
     });
   }
 
+  const canalDaCadencia = channels.find((c) => c.id === cadenceChannelId);
+
   return (
     <div>
       <PageHeader
@@ -627,7 +620,7 @@ export default function ChannelsPage() {
         </div>
       </div>
 
-      <div ref={cadenceRef} className="mt-8 grid gap-6 lg:grid-cols-2 scroll-mt-4">
+      <div ref={cadenceRef} className="mt-8 grid gap-6 lg:grid-cols-2 scroll-mt-4 [&>*]:min-w-0">
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -800,18 +793,6 @@ export default function ChannelsPage() {
                           </span>
                         </div>
                       </div>
-
-                      {item.message.trim() ? (
-                        <div className="mt-2">
-                          <div className="mb-1 text-2xs uppercase tracking-wide text-fg-3">
-                            Como vai aparecer no canal
-                          </div>
-                          <div
-                            className="rounded-xl rounded-bl-sm bg-white px-3 py-2 text-sm leading-relaxed text-accent-fg"
-                            dangerouslySetInnerHTML={{ __html: telegramHtmlPreview(item.message) }}
-                          />
-                        </div>
-                      ) : null}
                     </div>
 
                     <div>
@@ -835,20 +816,6 @@ export default function ChannelsPage() {
                       ) : null}
                       {item.mediaUrl ? (
                         <div className="mt-3 space-y-2">
-                          {item.mediaType === "photo" ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={item.mediaUrl}
-                              alt="Prévia"
-                              className="max-h-40 rounded-lg border border-line object-contain"
-                            />
-                          ) : item.mediaType === "video" ? (
-                            <video
-                              src={item.mediaUrl}
-                              controls
-                              className="max-h-40 w-full rounded-lg border border-line"
-                            />
-                          ) : null}
                           <div className="flex items-center justify-between gap-2 text-xs text-fg-3">
                             <span className="truncate">{item.uploadName || item.mediaUrl}</span>
                             <button
@@ -898,7 +865,7 @@ export default function ChannelsPage() {
                       <BotoesDoPostEditor
                         value={item.botoes}
                         onChange={(botoes) => patchCadenceItem(item.key, { botoes })}
-                        padraoDoCanal={botoesPadraoDe(channels.find((c) => c.id === cadenceChannelId))}
+                        padraoDoCanal={botoesPadraoDe(canalDaCadencia)}
                       />
                     </div>
 
@@ -931,6 +898,26 @@ export default function ChannelsPage() {
                         </div>
                       ) : null}
                     </div>
+
+                    {item.message.trim() || item.mediaUrl ? (
+                      <div>
+                        <Label>Como vai aparecer no canal</Label>
+                        <TelegramCanal
+                          canalId={canalDaCadencia?.id}
+                          titulo={canalDaCadencia?.title || "Escolha o canal"}
+                          posts={[
+                            {
+                              key: item.key,
+                              texto: item.message,
+                              midias: item.mediaUrl ? [midiaDeLink(item.mediaUrl, item.mediaType, item.uploadName)] : [],
+                              botoes: item.botoes.modo === "padrao" ? botoesPadraoDe(canalDaCadencia) : (botoesParaApi(item.botoes) ?? []),
+                              botUsername: canalDaCadencia?.bot.username,
+                              hora: item.sendNow ? "agora" : item.scheduledAt.slice(11, 16),
+                            },
+                          ]}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
@@ -998,6 +985,7 @@ function PostHistory({
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [limit, setLimit] = useState(30);
   const [editing, setEditing] = useState<PostRow | null>(null);
+  const [modo, setModo] = useState<"lista" | "telegram">("lista");
 
   const when = (p: PostRow) => new Date(p.sentAt || p.scheduledAt || 0).getTime();
   const inChannel = posts.filter((p) => channelId === "todos" || p.channelId === channelId);
@@ -1005,6 +993,9 @@ function PostHistory({
     .filter((p) => filter === "todos" || p.status === filter)
     .sort((a, b) => when(b) - when(a));
   const shown = list.slice(0, limit);
+  // no modo Telegram a conversa é de um canal só
+  const canalDoChat = channelId === "todos" ? undefined : channels.find((c) => c.id === channelId);
+  const tituloDoChat = canalDoChat?.title || shown[0]?.channel?.title || "Canal";
   const countBy = (st: string) => inChannel.filter((p) => st === "todos" || p.status === st).length;
   const perChannel = (id: string) => posts.filter((p) => p.channelId === id).length;
 
@@ -1058,78 +1049,9 @@ function PostHistory({
     }
   }
 
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-fg-2">Histórico de envios</h3>
-        {selected.size ? (
-          <Button variant="danger" onClick={() => remove([...selected])} disabled={busy}>
-            {busy ? "Apagando…" : `Apagar selecionados (${selected.size})`}
-          </Button>
-        ) : null}
-      </div>
-      <Select
-        value={channelId}
-        onChange={(e) => {
-          setChannelId(e.target.value);
-          setSelected(new Set());
-          setLimit(30);
-        }}
-      >
-        <option value="todos">Todos os canais ({posts.length})</option>
-        {channels
-          .filter((c) => perChannel(c.id) > 0)
-          .map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title} ({perChannel(c.id)})
-            </option>
-          ))}
-      </Select>
-      <div className="flex flex-wrap gap-1">
-        {FILTERS.map((f) => (
-          <button
-            key={f.v}
-            type="button"
-            onClick={() => {
-              setFilter(f.v);
-              setLimit(30);
-            }}
-            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2 hover:bg-white/15"}`}
-          >
-            {f.label} ({countBy(f.v)})
-          </button>
-        ))}
-      </div>
-      {shown.length > 0 ? (
-        <label className="flex items-center gap-2 text-xs text-fg-3">
-          <input
-            type="checkbox"
-            checked={shown.every((p) => selected.has(p.id))}
-            onChange={(e) =>
-              setSelected(e.target.checked ? new Set(shown.filter((p) => p.status !== "processing").map((p) => p.id)) : new Set())
-            }
-          />
-          Selecionar os {shown.length} da lista
-        </label>
-      ) : null}
-      {note ? <p className={`text-xs ${note.ok ? "text-accent" : "text-amber-300"}`}>{note.text}</p> : null}
-      {shown.map((p) => {
-        const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-fg-2" };
-        const at = p.sentAt || p.scheduledAt;
-        return (
-          <Card key={p.id}>
-            <div className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={selected.has(p.id)}
-                disabled={p.status === "processing"}
-                onChange={() => toggle(p.id)}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="truncate text-sm text-white">{p.channel?.title || "Canal"}</div>
-                  <div className="flex shrink-0 items-center gap-3">
+  /** Editar / Reprogramar / Apagar, iguais na lista e no modo Telegram. */
+  const acoes = (p: PostRow) => (
+    <>
                   {p.status === "scheduled" || p.status === "draft" ? (
                     <button
                       type="button"
@@ -1166,6 +1088,120 @@ function PostHistory({
                   >
                     Apagar
                   </button>
+    </>
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-medium text-fg-2">Histórico de envios</h3>
+          <div className="flex rounded-full bg-white/10 p-0.5 text-xs">
+            {(["lista", "telegram"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={modo === m}
+                onClick={() => {
+                  setModo(m);
+                  setSelected(new Set());
+                  if (m === "telegram" && channelId === "todos" && list[0]) setChannelId(list[0].channelId);
+                }}
+                className={`rounded-full px-2.5 py-0.5 ${modo === m ? "bg-accent text-accent-fg" : "text-fg-2 hover:text-fg"}`}
+              >
+                {m === "lista" ? "Lista" : "Telegram"}
+              </button>
+            ))}
+          </div>
+        </div>
+        {selected.size ? (
+          <Button variant="danger" onClick={() => remove([...selected])} disabled={busy}>
+            {busy ? "Apagando…" : `Apagar selecionados (${selected.size})`}
+          </Button>
+        ) : null}
+      </div>
+      <Select
+        value={channelId}
+        onChange={(e) => {
+          setChannelId(e.target.value);
+          setSelected(new Set());
+          setLimit(30);
+        }}
+      >
+        {modo === "telegram" && posts.length ? null : <option value="todos">Todos os canais ({posts.length})</option>}
+        {channels
+          .filter((c) => perChannel(c.id) > 0)
+          .map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title} ({perChannel(c.id)})
+            </option>
+          ))}
+      </Select>
+      <div className="flex flex-wrap gap-1">
+        {FILTERS.map((f) => (
+          <button
+            key={f.v}
+            type="button"
+            onClick={() => {
+              setFilter(f.v);
+              setLimit(30);
+            }}
+            className={`rounded-full px-2.5 py-1 text-xs ${filter === f.v ? "bg-accent text-accent-fg" : "bg-white/10 text-fg-2 hover:bg-white/15"}`}
+          >
+            {f.label} ({countBy(f.v)})
+          </button>
+        ))}
+      </div>
+      {modo === "lista" && shown.length > 0 ? (
+        <label className="flex items-center gap-2 text-xs text-fg-3">
+          <input
+            type="checkbox"
+            checked={shown.every((p) => selected.has(p.id))}
+            onChange={(e) =>
+              setSelected(e.target.checked ? new Set(shown.filter((p) => p.status !== "processing").map((p) => p.id)) : new Set())
+            }
+          />
+          Selecionar os {shown.length} da lista
+        </label>
+      ) : null}
+      {note ? <p className={`text-xs ${note.ok ? "text-accent" : "text-amber-300"}`}>{note.text}</p> : null}
+      {modo === "telegram" && shown.length ? (
+        <TelegramCanal
+          canalId={canalDoChat?.id}
+          titulo={tituloDoChat}
+          altura="75vh"
+          posts={[...shown].reverse().map((p) => {
+            const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-fg-2" };
+            return {
+              ...previaDoPost(p, canalDoChat),
+              rodape: (
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className={`rounded px-1.5 py-0.5 ${st.cls}`}>{st.label}</span>
+                  {acoes(p)}
+                </div>
+              ),
+            };
+          })}
+        />
+      ) : null}
+      {(modo === "lista" ? shown : []).map((p) => {
+        const st = STATUS_LABEL[p.status] || { label: p.status, cls: "bg-white/10 text-fg-2" };
+        const at = p.sentAt || p.scheduledAt;
+        return (
+          <Card key={p.id}>
+            <div className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={selected.has(p.id)}
+                disabled={p.status === "processing"}
+                onChange={() => toggle(p.id)}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="truncate text-sm text-white">{p.channel?.title || "Canal"}</div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    {acoes(p)}
                   </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-3">
@@ -1186,7 +1222,7 @@ function PostHistory({
                 <div className="mt-2 line-clamp-3 whitespace-pre-line text-sm text-fg-2">
                   {p.message.replace(/<[^>]+>/g, "") || "(só mídia)"}
                 </div>
-                <PostMediaPreview p={p} />
+                <PostPreview p={p} canal={channels.find((c) => c.id === p.channelId)} />
                 {p.error ? <div className="mt-1 text-xs text-red-300">{p.error}</div> : null}
               </div>
             </div>
@@ -1335,7 +1371,8 @@ function EditPostSheet({
   const botsComUsername = [
     ...new Map(channels.filter((c) => c.bot.username).map((c) => [c.bot.id, c.bot])).values(),
   ];
-  const botDoCanal = (canalNovo || canalAtual)?.bot.username || "";
+  const canalDestino = canalNovo || canalAtual;
+  const botDoCanal = canalDestino?.bot.username || "";
   const botDoLink = linkBot || botDoCanal;
 
   /** Troca os links de bot do texto para o bot escolhido; sem link no texto, coloca um novo no final. */
@@ -1454,6 +1491,7 @@ function EditPostSheet({
     <Sheet
       open={Boolean(post)}
       onClose={onClose}
+      width={920}
       title={reprogramar ? "Reprogramar post" : "Editar post agendado"}
       description={
         post
@@ -1479,8 +1517,8 @@ function EditPostSheet({
       }
     >
       {post ? (
-        <div className="space-y-4">
-          <PostMediaPreview p={post} />
+        <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="order-2 space-y-4 md:order-1">
           <div className="space-y-1.5">
             <Label>Canal</Label>
             <Select aria-label="Canal" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
@@ -1550,7 +1588,7 @@ function EditPostSheet({
             <BotoesDoPostEditor
               value={botoes}
               onChange={setBotoes}
-              padraoDoCanal={botoesPadraoDe(channels.find((c) => c.id === channelId) || canalAtual)}
+              padraoDoCanal={botoesPadraoDe(canalDestino)}
             />
           </div>
           <div className="space-y-1.5">
@@ -1559,6 +1597,28 @@ function EditPostSheet({
             {reprogramar ? <p className="text-2xs text-fg-3">Ou use “Postar agora”, embaixo, para enviar na hora.</p> : null}
           </div>
           {err ? <p className="text-sm text-red-300">{err}</p> : null}
+        </div>
+        <div className="order-1 md:order-2">
+          <div className="md:sticky md:top-0">
+            <Label>Como vai aparecer no canal</Label>
+            <TelegramCanal
+              canalId={channelId}
+              titulo={canalDestino?.title || post.channel?.title || "Canal"}
+              altura="70vh"
+              posts={[
+                {
+                  key: post.id,
+                  texto: message,
+                  midias: midiasDoPost(post),
+                  botoes: botoes.modo === "padrao" ? botoesPadraoDe(canalDestino) : (botoesParaApi(botoes) ?? []),
+                  textoBotoesAlbum: canalDestino?.textoBotoesAlbum,
+                  botUsername: canalDestino?.bot.username,
+                  hora: when.slice(11, 16),
+                },
+              ]}
+            />
+          </div>
+        </div>
         </div>
       ) : null}
     </Sheet>

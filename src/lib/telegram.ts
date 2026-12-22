@@ -95,6 +95,23 @@ export async function getBotProfilePhoto(tokenEnc: string) {
   };
 }
 
+/** Foto atual do canal, ou null se ele não tem. `id` muda quando a foto muda. */
+export async function getChannelPhoto(tokenEnc: string, chatId: string) {
+  const { api } = createTelegramClient(tokenEnc);
+  const { photo } = await api.getChat(chatId);
+  if (!photo) return null;
+  return {
+    id: photo.small_file_unique_id,
+    baixar: async () => {
+      const { file_path } = await api.getFile(photo.small_file_id);
+      if (!file_path) throw new Error("Telegram não devolveu o arquivo");
+      const r = await fetch(`https://api.telegram.org/file/bot${decrypt(tokenEnc)}/${file_path}`);
+      if (!r.ok) throw new Error(`Telegram respondeu ${r.status} ao baixar a foto`);
+      return r.arrayBuffer();
+    },
+  };
+}
+
 /** Troca o nome de exibição do bot no Telegram (o que aparece no topo da conversa). */
 export async function setBotDisplayName(tokenEnc: string, name: string) {
   const bot = createTelegramClient(tokenEnc);
