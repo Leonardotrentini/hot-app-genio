@@ -84,7 +84,7 @@ describe("cron de 1 minuto", () => {
   it("outro cron já pegou o envio: não manda de novo", async () => {
     db.followUp.findMany.mockResolvedValue([{ id: "f1" }]);
     db.followUp.updateMany.mockResolvedValue({ count: 0 });
-    expect(await processDueFollowUps(40, { semFluxo: true })).toEqual({ due: 1, sent: 0, skipped: 1 });
+    expect(await processDueFollowUps(undefined, { semFluxo: true })).toEqual({ due: 1, sent: 0, skipped: 1 });
     expect(api.sendMessage).not.toHaveBeenCalled();
   });
 

@@ -2,6 +2,8 @@
 
 import { EmojiTextArea } from "@/components/emoji-textarea";
 import { EscolherDesconto } from "@/components/escolher-desconto";
+import { MidiaPicker, type MidiaItem } from "@/components/midia-picker";
+import { corpoDoPainel, daBiblioteca, enviadoDireto, MAX_ETAPAS, tambemUsadaEm } from "@/lib/recuperacao-editor";
 import { useEffect, useState } from "react";
 import { Button, Card, Input, Label, Select } from "@/components/ui";
 import { createClient as createSupabaseBrowser } from "@/utils/supabase/client";
@@ -13,7 +15,7 @@ type Step = {
   text: string;
   mediaUrl?: string | null;
   mediaType?: "photo" | "video" | null;
-  /** mídia da Biblioteca, escolhida pelo MCP */
+  /** mídia da Biblioteca */
   mediaId?: string | null;
   spoiler: boolean;
   protegerConteudo: boolean;
@@ -54,6 +56,10 @@ export function PixRecoveryEditor({
 }) {
   const [config, setConfig] = useState<Config | null>(null);
   const [saved, setSaved] = useState(true);
+  const [versao, setVersao] = useState<string | null>(null);
+  const [midias, setMidias] = useState<MidiaItem[] | null>(null);
+  /** onde o fluxo já usa cada mídia */
+  const [usos, setUsos] = useState<Record<string, string[]>>({});
   const [msg, setMsg] = useState("");
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -66,6 +72,9 @@ export function PixRecoveryEditor({
         if (!alive) return;
         setConfig(d.config);
         setSaved(Boolean(d.saved));
+        setVersao(d.versao ?? null);
+        setMidias(d.midias ?? []);
+        setUsos(d.usos ?? {});
       })
       .catch(() => alive && setMsg("Falha ao carregar"));
     return () => {
@@ -112,8 +121,12 @@ export function PixRecoveryEditor({
     if (!otherId) return;
     const d = await fetch(`/api/bots/${otherId}/recovery`).then((r) => r.json());
     if (!d?.config) return;
-    setConfig({ ...d.config, steps: d.config.steps.map((s: Step) => ({ ...s, id: newId() })) });
-    setMsg("Etapas copiadas. Clique em Salvar para aplicar neste bot.");
+    // a mídia da Biblioteca só vale no bot que a importou
+    const comMidia = d.config.steps.filter((s: Step) => s.mediaId).length;
+    setConfig({ ...d.config, steps: d.config.steps.map((s: Step) => ({ ...s, id: newId(), mediaId: null })) });
+    setMsg(
+      `Etapas copiadas. ${comMidia ? `${comMidia} tinham mídia da Biblioteca do outro bot: escolha a mídia delas aqui. ` : ""}Clique em Salvar para trocar as etapas deste bot por estas.`,
+    );
   }
 
   async function upload(stepId: string, file: File) {
@@ -141,7 +154,7 @@ export function PixRecoveryEditor({
         setMsg(error.message || "Falha ao enviar arquivo");
         return;
       }
-      update(stepId, { mediaUrl: sign.url, mediaType: sign.mediaType === "video" ? "video" : "photo" });
+      update(stepId, enviadoDireto(sign.url, sign.mediaType === "video" ? "video" : "photo"));
     } catch {
       setMsg("Falha no upload");
     } finally {
@@ -156,15 +169,7 @@ export function PixRecoveryEditor({
     const res = await fetch(`/api/bots/${botId}/recovery`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        enabled: config.enabled,
-        steps: config.steps.map((s) => ({
-          ...s,
-          mediaUrl: s.mediaUrl || null,
-          mediaType: s.mediaUrl ? s.mediaType || "photo" : null,
-          discountPct: s.showPlans && s.discountPct ? s.discountPct : null,
-        })),
-      }),
+      body: JSON.stringify(corpoDoPainel(config, versao)),
     });
     const d = await res.json().catch(() => ({}));
     setSaving(false);
@@ -174,6 +179,7 @@ export function PixRecoveryEditor({
     }
     setConfig(d.config);
     setSaved(true);
+    setVersao(d.versao ?? null);
     setMsg("Recuperação salva ✅ Vale para os próximos PIX gerados.");
   }
 
@@ -211,7 +217,7 @@ export function PixRecoveryEditor({
               Fechar
             </Button>
           ) : null}
-          <Button onClick={() => void save()} disabled={saving}>
+          <Button onClick={() => void save()} disabled={saving || uploading !== null}>
             {saving ? "Salvando..." : "Salvar"}
           </Button>
         </div>
@@ -227,6 +233,7 @@ export function PixRecoveryEditor({
       <div className="space-y-3">
         {ordered.map((s, i) => {
           const d = splitDelay(s.delayMinutes);
+          const repetida = tambemUsadaEm(s, ordered, usos);
           return (
             <Card key={s.id} className={config.enabled ? "" : "opacity-60"}>
               <div className="mb-3 flex items-center justify-between gap-2">
@@ -287,33 +294,22 @@ export function PixRecoveryEditor({
                 <EmojiTextArea rows={3} value={s.text} onChange={(e) => update(s.id, { text: e.target.value })} />
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-fg">
-                <label className="cursor-pointer rounded-lg border border-line px-3 py-1.5 hover:bg-white/5">
-                  {uploading === s.id ? "Enviando…" : s.mediaUrl ? "Trocar foto/vídeo" : "＋ Foto ou vídeo"}
-                  <input
-                    type="file"
-                    accept="image/*,video/mp4,video/webm"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = "";
-                      if (f) void upload(s.id, f);
-                    }}
-                  />
-                </label>
-                {s.mediaUrl ? (
-                  <>
-                    <a href={s.mediaUrl} target="_blank" rel="noreferrer" className="text-xs text-sky-400 underline">
-                      ver {s.mediaType === "video" ? "vídeo" : "foto"}
-                    </a>
-                    <button
-                      type="button"
-                      className="text-xs text-fg-3 hover:text-red-300"
-                      onClick={() => update(s.id, { mediaUrl: null, mediaType: null })}
-                    >
-                      remover mídia
-                    </button>
-                  </>
+              <div className="mt-3">
+                <Label>Mídia</Label>
+                <MidiaPicker
+                  botId={botId}
+                  midias={midias}
+                  value={s.mediaId ?? null}
+                  onChange={(id) => update(s.id, daBiblioteca(id))}
+                  direto={{
+                    url: s.mediaUrl ?? null,
+                    tipo: s.mediaType ?? null,
+                    enviando: uploading === s.id,
+                    onArquivo: (f) => void upload(s.id, f),
+                  }}
+                />
+                {repetida.length ? (
+                  <p className="mt-1.5 text-xs text-amber-300/90">Também usada em: {repetida.join("; ")}.</p>
                 ) : null}
               </div>
               {s.mediaUrl || s.mediaId ? (
@@ -379,8 +375,8 @@ export function PixRecoveryEditor({
         })}
       </div>
 
-      <Button variant="secondary" onClick={addStep} disabled={steps.length >= 10}>
-        ＋ Adicionar etapa
+      <Button variant="secondary" onClick={addStep} disabled={steps.length >= MAX_ETAPAS}>
+        ＋ Adicionar etapa ({steps.length} de {MAX_ETAPAS})
       </Button>
     </div>
   );

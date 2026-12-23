@@ -27,10 +27,17 @@ export async function cancelOrderFollowUps(orderId: string, opts?: { keepAfterEx
   });
 }
 
-type Resultado = "sent" | "skipped" | "failed";
+type Resultado = "sent" | "skipped" | "deferred" | "failed";
+
+const ehRecuperacao = (type: string) => type === "pix_recovery" || type === "pix_recovery_late";
 
 /** Outra mensagem está saindo ou acabou de sair para esse lead: tenta de novo no próximo minuto. */
-async function adiar(id: string): Promise<Resultado> {
+async function adiar({ id, type }: { id: string; type: string }): Promise<Resultado> {
+  // a recuperação guarda o horário original: a etapa seguinte não passa na frente e o desconto não volta atrás
+  if (ehRecuperacao(type)) {
+    await prisma.followUp.update({ where: { id }, data: { status: "pending" } });
+    return "deferred";
+  }
   await prisma.followUp.update({ where: { id }, data: { status: "pending", runAt: new Date(Date.now() + INTERVALO_MS) } });
   return "skipped";
 }
@@ -53,7 +60,7 @@ export async function processFollowUp(id: string): Promise<Resultado> {
     },
   });
   if (!job) return "skipped";
-  return (await comVezDoLead(job, () => enviarFollowUp(job))) ?? adiar(id);
+  return (await comVezDoLead(job, () => enviarFollowUp(job))) ?? adiar(job);
 }
 
 type Job = Prisma.FollowUpGetPayload<{ include: { bot: true; order: { include: { plan: true } } } }>;
@@ -71,7 +78,7 @@ async function enviarFollowUp(job: Job): Promise<Resultado> {
         return "skipped";
       }
       // antes de consultar a AmploPay, que limita as consultas (o fluxo confere isto em runFlowJob)
-      if (await falouAgoraPouco(job)) return await adiar(job.id);
+      if (await falouAgoraPouco(job)) return await adiar(job);
       if (job.order.amplopayId && !job.order.amplopayId.startsWith("mock_")) {
         const { confirmarPedido } = await import("./confirmar-pagamento");
         if ((await confirmarPedido(job.order)) === "pago") {
@@ -93,7 +100,7 @@ async function enviarFollowUp(job: Job): Promise<Resultado> {
       if (r === "rescheduled") {
         return "skipped";
       }
-      if (r === "deferred") return await adiar(job.id);
+      if (r === "deferred") return await adiar(job);
       if (ehMotivoPulo(r)) {
         await prisma.followUp.update({ where: { id: job.id }, data: dadosPulado(job.payloadJson, r) });
         return "skipped";
@@ -212,22 +219,53 @@ async function enviarFollowUp(job: Job): Promise<Resultado> {
   return "failed";
 }
 
-/** semFluxo: deixa as etapas flow_v2 para o despacharEtapas, que respeita a distância entre elas. */
-export async function processDueFollowUps(limit = 40, opts: { semFluxo?: boolean } = {}) {
+/** Pessoas atendidas ao mesmo tempo. */
+const PARALELO = 5;
+/** Depois disso não começa envio novo: o cron de 1 minuto continua de onde parou. */
+const PRAZO_MS = 50_000;
+
+/**
+ * Manda o que está na hora, em ordem para cada pessoa e várias pessoas ao mesmo tempo.
+ * Da recuperação de PIX sai no máximo uma mensagem por pessoa a cada rodada: a próxima espera o minuto seguinte.
+ * semFluxo: deixa as etapas flow_v2 para o despacharEtapas, que respeita a distância entre elas.
+ */
+export async function processDueFollowUps(limit = 1000, opts: { semFluxo?: boolean; prazoMs?: number } = {}) {
+  const inicio = Date.now();
   const due = await prisma.followUp.findMany({
-    where: { status: "pending", runAt: { lte: new Date() }, ...(opts.semFluxo ? { type: { not: "flow_v2" } } : {}) },
-    orderBy: { runAt: "asc" },
+    where: { status: "pending", runAt: { lte: new Date(inicio) }, ...(opts.semFluxo ? { type: { not: "flow_v2" } } : {}) },
+    // etapas no mesmo horário saem na ordem em que foram criadas
+    orderBy: [{ runAt: "asc" }, { id: "asc" }],
     take: limit,
-    select: { id: true },
+    select: { id: true, botId: true, telegramUserId: true, type: true },
   });
+  const porLead = new Map<string, typeof due>();
+  for (const r of due) {
+    const k = `${r.botId}:${r.telegramUserId}`;
+    porLead.set(k, [...(porLead.get(k) ?? []), r]);
+  }
 
   let sent = 0;
   let skipped = 0;
-  for (const row of due) {
-    const r = await processFollowUp(row.id);
-    if (r === "sent") sent += 1;
-    else if (r === "skipped") skipped += 1;
-  }
+  const filas = [...porLead.values()];
+  const atender = async () => {
+    for (let fila = filas.shift(); fila; fila = filas.shift()) {
+      let recuperacaoFalou = false;
+      for (const row of fila) {
+        if (Date.now() - inicio > (opts.prazoMs ?? PRAZO_MS)) return;
+        if (recuperacaoFalou && ehRecuperacao(row.type)) continue;
+        try {
+          const r = await processFollowUp(row.id);
+          if (r === "sent") sent += 1;
+          else if (r !== "failed") skipped += 1;
+          if (ehRecuperacao(row.type) && (r === "sent" || r === "deferred")) recuperacaoFalou = true;
+        } catch (e) {
+          // o erro de uma pessoa não para a fila das outras
+          console.error("[followups] envio", row.id, e instanceof Error ? e.message : "erro");
+        }
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: PARALELO }, atender));
 
   return { due: due.length, sent, skipped };
 }

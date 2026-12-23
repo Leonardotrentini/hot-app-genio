@@ -95,7 +95,7 @@ async function cron() {
   const cinco = tique % 5 === 0;
   const p = Promise.all([
     despacharEtapas({ janelaMs: JANELA_CRON_MS }),
-    processDueFollowUps(40, { semFluxo: true }),
+    processDueFollowUps(undefined, { semFluxo: true }),
     cinco ? expirePendingOrdersAndDownsell().then(() => Promise.all([expireDueMemberships(), processDueFollowUps()])) : null,
   ]);
   await vi.advanceTimersByTimeAsync(60_000);
@@ -398,6 +398,67 @@ describe("regras", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect((await p).sort()).toEqual(["sent", "skipped"]);
     expect(nomes()).toHaveLength(1);
+  });
+
+  describe("recuperação com 30 etapas", () => {
+    /** 25 etapas de 1 em 1 min antes de vencer e 5 depois, com o desconto subindo. */
+    const TRINTA = [...Array.from({ length: 25 }, (_, i) => rec("after_pix", i + 1)), ...[0, 1, 2, 3, 4].map((m, i) => rec("after_expiry", m, 10 + i * 5))];
+    const usar = (steps: object[]) => (tab("automation")[0].graphJson = JSON.stringify({ steps }));
+    const ofertas = () => enviadas().map((e) => e.desconto).filter((d) => d !== null);
+
+    it("as 30 saem, em ordem, a 1 min uma da outra e no horário", async () => {
+      montar();
+      usar(TRINTA);
+      await gerarPix(ESPIADINHA);
+      await ate(45);
+      expect(nomes()).toEqual(TRINTA.map((s) => s.text));
+      for (const [i, s] of TRINTA.entries()) {
+        const hora = s.delayMinutes + (s.when === "after_expiry" ? 30 : 0);
+        expect(enviadas()[i].min - hora, s.text).toBeLessThanOrEqual(1);
+      }
+      semRajada();
+      expect(ofertas()).toEqual([10, 15, 20, 25, 30]);
+    });
+
+    it("todas no mesmo horário: uma por minuto, sem trocar a ordem nem baixar o desconto", async () => {
+      montar();
+      usar(Array.from({ length: 30 }, (_, i) => ({ ...rec("after_expiry", 0, i * 3), id: `e${i}`, text: `venceu +0 min etapa ${i}` })));
+      await gerarPix(ESPIADINHA);
+      await ate(30 + 32);
+      expect(nomes()).toEqual(Array.from({ length: 30 }, (_, i) => `venceu +0 min etapa ${i}`));
+      semRajada();
+    });
+
+    it("mensagem de outra fila segura a primeira: as seguintes não passam na frente", async () => {
+      montar();
+      usar([rec("after_expiry", 0, 10), rec("after_expiry", 1, 20), rec("after_expiry", 2, 30)]);
+      await gerarPix(ESPIADINHA);
+      await ate(29);
+      tab("flowStep").push(etapa("apos_compra", 1, { texto: "sem_compra fingida", planIdsJson: "[]" }));
+      tab("followUp").push({ id: "x", botId: "b1", telegramUserId: U, type: "flow_v2", status: "pending", runAt: new Date(T0 + 29.6 * 60_000), createdAt: new Date(), updatedAt: new Date(0), payloadJson: JSON.stringify({ stepId: "apos_compra-1", gatilho: "apos_compra" }) });
+      await ate(40);
+      expect(nomes()).toEqual(["sem_compra fingida", "venceu +0 min", "venceu +1 min", "venceu +2 min"]);
+      expect(ofertas()).toEqual([10, 20, 30]);
+      expect(enviadas().at(-1)!.min).toBeLessThanOrEqual(34);
+      semRajada();
+    });
+
+    it("60 pessoas com PIX ao mesmo tempo: ninguém acumula", async () => {
+      montar();
+      usar(TRINTA);
+      const chats = Array.from({ length: 60 }, (_, i) => 1000 + i);
+      for (const chatId of chats) {
+        tab("lead").push({ id: `l${chatId}`, botId: "b1", telegramUserId: String(chatId), status: "active", firstName: "Ana" });
+        await comEspera(createAndSendPix({ botId: "b1", planId: ESPIADINHA, chatId, type: "principal" }));
+      }
+      saidas.length = 0;
+      await ate(12);
+      for (const c of chats) {
+        const min = saidas.filter((s) => s.chat === c && s.texto.startsWith("PIX +")).map((s) => s.min);
+        expect(min).toHaveLength(11);
+        min.forEach((m, i) => expect(m - (i + 1)).toBeLessThanOrEqual(1));
+      }
+    }, 20_000);
   });
 
   it("R9: compra cancela sem_compra, apos_start e recuperação em todos os bots do funil", async () => {

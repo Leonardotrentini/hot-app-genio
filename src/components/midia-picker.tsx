@@ -3,32 +3,53 @@
 /** Escolha de mídia da Biblioteca (guardada no canal-cofre) e opções de proteção dela. */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, FileText, Film, Image as ImageIcon, Lock, Plus, Search, Sparkles, Timer, Upload, X } from "lucide-react";
+import { Check, FileText, Film, Image as ImageIcon, Lock, Play, Plus, Search, Sparkles, Timer, Upload, X } from "lucide-react";
 import { Button, EmptyState, Input, Spinner } from "@/components/ui";
 import { toast } from "@/components/feedback";
+import { dentroDaPasta, pastasDaGrade } from "@/lib/media/pastas";
 import { enviarUmaMidia, type FaseEnvio } from "@/lib/media/enviar-um";
 import { Sheet } from "@/components/overlays";
 import { usePreviaFlutuante } from "@/components/previa-flutuante";
 
-export type MidiaItem = { id: string; pasta: string; nome: string; tipo: string; ordem: number };
+export type MidiaItem = { id: string; pasta: string; nome: string; tipo: string; ordem: number; duracaoSeg?: number | null };
 
 /** Quantas miniaturas aparecem por vez: cada foto é baixada do Telegram. */
 const POR_VEZ = 24;
 
-function Miniatura({ midia }: { midia: { id: string; tipo: string } }) {
+const duracao = (seg: number | null | undefined) => (seg ? `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, "0")}` : "");
+
+/** capa: mostra um quadro do vídeo. Na grade não, porque a 1ª capa de cada vídeo passa pelo canal-cofre. */
+function Miniatura({ midia, capa }: { midia: { id: string; tipo: string; duracaoSeg?: number | null }; capa?: boolean }) {
   const [falhou, setFalhou] = useState(false);
-  const Icone = midia.tipo === "video" ? Film : midia.tipo === "photo" ? ImageIcon : FileText;
-  // vídeo fica só com o ícone: a prévia baixaria o arquivo inteiro
-  if (midia.tipo !== "photo" || falhou) {
-    return (
-      <span className="flex h-full w-full items-center justify-center bg-white/[0.04] text-fg-4">
-        <Icone className="h-5 w-5" strokeWidth={1.5} />
-      </span>
-    );
-  }
+  const video = midia.tipo === "video";
+  const Icone = video ? Film : midia.tipo === "photo" ? ImageIcon : FileText;
+  const comImagem = !falhou && (midia.tipo === "photo" || (video && capa));
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/api/media/${midia.id}/preview`} alt="" loading="lazy" onError={() => setFalhou(true)} className="h-full w-full object-cover" />
+    <span className="relative block h-full w-full">
+      {comImagem ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={`/api/media/${midia.id}/${video ? "miniatura" : "preview"}`}
+          alt=""
+          loading="lazy"
+          onError={() => setFalhou(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <span className="flex h-full w-full items-center justify-center bg-white/[0.04] text-fg-4">
+          <Icone className="h-5 w-5" strokeWidth={1.5} />
+        </span>
+      )}
+      {video ? <SeloVideo seg={midia.duracaoSeg} /> : null}
+    </span>
+  );
+}
+
+function SeloVideo({ seg }: { seg?: number | null }) {
+  return (
+    <span className="absolute right-0.5 bottom-0.5 flex items-center gap-0.5 rounded bg-black/70 px-1 py-px text-2xs leading-tight text-white tabular-nums">
+      <Play className="h-2 w-2 fill-current" aria-label="Vídeo" /> {duracao(seg)}
+    </span>
   );
 }
 
@@ -88,20 +109,57 @@ function Andamento({ texto }: { texto: string }) {
   );
 }
 
+const CAIXA = "flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line-strong bg-field p-2";
+const QUADRO = "h-16 w-16 shrink-0 overflow-hidden rounded-md";
+const nomeComPasta = (m: MidiaItem) => (m.pasta ? `${m.pasta} · ${m.nome}` : m.nome);
+
+/** Arquivo enviado direto pelo painel, fora da Biblioteca. */
+export type ArquivoDireto = {
+  url: string | null;
+  tipo: "photo" | "video" | null;
+  enviando: boolean;
+  onArquivo: (f: File) => void;
+};
+
+function EscolhidaDireta({ url, tipo, children }: { url: string; tipo: ArquivoDireto["tipo"]; children: React.ReactNode }) {
+  return (
+    <div className={CAIXA}>
+      <a href={url} target="_blank" rel="noreferrer" className={`relative ${QUADRO}`} aria-label="Abrir o arquivo">
+        {tipo === "video" ? (
+          <>
+            <video src={url} preload="metadata" muted className="h-full w-full object-cover" />
+            <SeloVideo />
+          </>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />
+        )}
+      </a>
+      <div className="min-w-[8rem] flex-1">
+        <div className="text-sm text-fg">Arquivo enviado pelo painel</div>
+        <div className="text-xs text-fg-3">{tipo === "video" ? "Vídeo" : "Foto"} · fora da Biblioteca</div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function Escolhida({ id, midias, children }: { id: string; midias: MidiaItem[] | null; children: React.ReactNode }) {
   const atual = midias?.find((m) => m.id === id);
   const { eventos, previa } = usePreviaFlutuante();
   const tipo = atual?.tipo === "video" ? "Vídeo" : atual?.tipo === "photo" ? "Foto" : "Documento";
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border border-line-strong bg-field p-2">
+    <div className={CAIXA}>
       {previa}
-      <span {...eventos(atual)} className="h-12 w-12 shrink-0 overflow-hidden rounded-md">
-        <Miniatura key={atual?.id ?? "sem"} midia={atual ?? { id, tipo: "none" }} />
+      <span {...eventos(atual)} className={QUADRO}>
+        <Miniatura capa key={atual?.id ?? "sem"} midia={atual ?? { id, tipo: "none" }} />
       </span>
       <div className="min-w-[8rem] flex-1">
-        <div className="truncate text-sm text-fg">{atual?.nome ?? (midias ? "Mídia indisponível" : "Carregando…")}</div>
+        <div className="truncate text-sm text-fg" title={atual ? nomeComPasta(atual) : undefined}>
+          {atual ? nomeComPasta(atual) : midias ? "Mídia indisponível" : "Carregando…"}
+        </div>
         <div className="truncate text-xs text-fg-3">
-          {atual ? `${tipo} · ${atual.pasta || "sem pasta"}` : midias ? "Não está pronta na Biblioteca deste bot" : ""}
+          {atual ? [tipo, duracao(atual.duracaoSeg)].filter(Boolean).join(" · ") : midias ? "Não está pronta na Biblioteca deste bot" : ""}
         </div>
       </div>
       {children}
@@ -109,11 +167,11 @@ function Escolhida({ id, midias, children }: { id: string; midias: MidiaItem[] |
   );
 }
 
-function Opcoes({ onCofre, onComputador }: { onCofre: () => void; onComputador: () => void }) {
+function Opcoes({ onCofre, onComputador, rotulo = "Escolher do cofre" }: { onCofre: () => void; onComputador: () => void; rotulo?: string }) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <button type="button" onClick={onCofre} className={OPCAO}>
-        <Plus className="h-4 w-4" /> Escolher do cofre
+        <Plus className="h-4 w-4" /> {rotulo}
       </button>
       <button type="button" onClick={onComputador} className={OPCAO}>
         <Upload className="h-4 w-4" /> Enviar do computador
@@ -128,6 +186,7 @@ export function MidiaPicker({
   value,
   onChange,
   onEnviada,
+  direto,
 }: {
   botId: string;
   /** mídias prontas do bot; null = carregando */
@@ -135,11 +194,27 @@ export function MidiaPicker({
   value: string | null;
   onChange: (id: string | null) => void;
   /** arquivo novo pronto no cofre: acrescente em `midias` */
-  onEnviada: (m: MidiaItem) => void;
+  onEnviada?: (m: MidiaItem) => void;
+  /** o arquivo do computador é enviado por quem usa, sem passar pela Biblioteca */
+  direto?: ArquivoDireto;
 }) {
-  const { andamento, enviar } = useEnvio(botId, { onEnviada, pronta: (m) => onChange(m.id) });
+  const { andamento, enviar } = useEnvio(botId, { onEnviada: (m) => onEnviada?.(m), pronta: (m) => onChange(m.id) });
   const arquivo = useRef<HTMLInputElement>(null);
   const [aberto, setAberto] = useState(false);
+  const espera = direto?.enviando ? "Enviando o arquivo…" : andamento;
+  const acoes = (
+    <>
+      <Button type="button" size="sm" variant="secondary" onClick={() => setAberto(true)}>
+        {value || !direto ? "Trocar" : "Escolher da Biblioteca"}
+      </Button>
+      <Button type="button" size="sm" variant="secondary" onClick={() => arquivo.current?.click()}>
+        <Upload className="h-3.5 w-3.5" /> {direto ? "Enviar arquivo" : "Enviar outra"}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)} aria-label="Remover mídia">
+        <X className="h-3.5 w-3.5" /> {direto ? "Remover" : null}
+      </Button>
+    </>
+  );
 
   return (
     <>
@@ -151,25 +226,23 @@ export function MidiaPicker({
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = "";
-          if (f) void enviar([f]);
+          if (!f) return;
+          if (direto) direto.onArquivo(f);
+          else void enviar([f]);
         }}
       />
-      {andamento ? (
-        <Andamento texto={andamento} />
+      {espera ? (
+        <Andamento texto={espera} />
       ) : value ? (
         <Escolhida id={value} midias={midias}>
-          <Button type="button" size="sm" variant="secondary" onClick={() => setAberto(true)}>
-            Trocar
-          </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => arquivo.current?.click()}>
-            <Upload className="h-3.5 w-3.5" /> Enviar outra
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => onChange(null)} aria-label="Remover mídia">
-            <X className="h-3.5 w-3.5" />
-          </Button>
+          {acoes}
         </Escolhida>
+      ) : direto?.url ? (
+        <EscolhidaDireta url={direto.url} tipo={direto.tipo}>
+          {acoes}
+        </EscolhidaDireta>
       ) : (
-        <Opcoes onCofre={() => setAberto(true)} onComputador={() => arquivo.current?.click()} />
+        <Opcoes onCofre={() => setAberto(true)} onComputador={() => arquivo.current?.click()} rotulo={direto ? "Escolher da Biblioteca" : undefined} />
       )}
       <Sheet
         open={aberto}
@@ -303,12 +376,10 @@ function Grade({
   const [limite, setLimite] = useState(POR_VEZ);
   const { eventos, previa } = usePreviaFlutuante();
   const pastas = useMemo(() => {
-    const c = new Map<string, number>();
-    for (const m of midias ?? []) c.set(m.pasta, (c.get(m.pasta) ?? 0) + 1);
-    return [...c];
+    return pastasDaGrade(midias ?? []);
   }, [midias]);
   const q = busca.trim().toLowerCase();
-  const lista = (midias ?? []).filter((m) => (pasta === null || m.pasta === pasta) && (!q || m.nome.toLowerCase().includes(q)));
+  const lista = (midias ?? []).filter((m) => (pasta === null || dentroDaPasta(m.pasta, pasta)) && (!q || m.nome.toLowerCase().includes(q)));
 
   if (!midias) return <p className="py-10 text-center text-sm text-fg-3">Carregando mídias…</p>;
   if (!midias.length) {

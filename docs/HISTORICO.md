@@ -14,6 +14,14 @@ Formato:
 
 ---
 
+## 2026-12-23: recuperação de PIX com 30 etapas e mídia da Biblioteca no editor
+- **O que mudou:** a recuperação aceita até 30 etapas (era 10) no painel, na API e no MCP (1.20.0); o limite é `MAX_ETAPAS` em `src/lib/recuperacao-editor.ts`. No editor, cada etapa mostra a miniatura da mídia (no vídeo, um quadro com ▶ e a duração), a pasta e o nome, com "Escolher da Biblioteca", "Trocar", "Enviar arquivo" e "Remover", e avisa "Também usada em: …" quando a mídia se repete na recuperação, no fluxo ou no /start. O seletor é o `midia-picker` das outras telas, que também ganhou a miniatura e o filtro por pasta de cima ("previas" mostra "previas/start").
+- **Cron de 1 minuto:** atendia 40 envios por rodada, um de cada vez. No teste com 60 pessoas gerando PIX juntas, cada uma recebia 18 das 25 mensagens antes de vencer. Agora atende 5 pessoas ao mesmo tempo, por até 50 s por rodada (`src/lib/followups.ts`). A mensagem adiada guarda o horário original, para a seguinte não passar na frente e o desconto não voltar atrás. O cron de 5 minutos faz só um reforço de 15 s. O resto não mudou: uma conversa por pessoa e 1 min entre mensagens.
+- **Salvar não apaga mídia:** só "Remover", "Trocar" ou "Enviar arquivo" tiram a mídia de uma etapa. Se a recuperação mudou no MCP ou em outra aba depois que a tela abriu, o salvar é recusado e pede para recarregar. "Copiar de outro bot" não traz a mídia da Biblioteca, que só vale no bot de origem.
+- **Por quê:** a etapa com mídia escolhida pelo MCP aparecia como se não tivesse nenhuma.
+- **Testes:** `tests/recuperacao-editor.test.ts` (12 novos) e 4 em `tests/conversa-unica.test.ts`; `npm test`, `npx tsc --noEmit` e `next build` sem erros; lint sem erro novo. Tela conferida no navegador com imagens de teste, no computador e no celular.
+- **Pendente:** nada. Sem migração nem variável nova. Enquanto a recuperação tiver etapa por sair, o fluxo `sem_compra` fica calado para a pessoa (regra que já existia): sequência mais longa, silêncio mais longo.
+
 ## 2026-12-22: rastreamento sem testes e sem PIX repetido
 - **O que mudou:** contas de teste (`INSIGHTS_TEST_IDS`, a mesma lista de "Excluir testes") não geram evento nenhum, nem na API de Conversões nem no webhook. O InitiateCheckout sai no máximo uma vez a cada 24 h por lead e bot. Purchase continua um por pedido pago. O que não sai fica em "Últimos disparos" como "Ignorado: teste" ou "Ignorado: repetido" (`destino` = `ignorado` em `tracking_logs`). O IP vai como veio do clique, IPv4 ou IPv6, e é descartado se não for um IP válido; clique de outra pessoa não empresta IP, navegador nem anúncio. Código em `src/lib/tracking.ts`, `src/lib/contas-teste.ts` e `src/app/go/[slug]/route.ts`.
 - **Regras:** a janela de 24 h conta do último InitiateCheckout aceito pelo Meta; o ignorado não a renova e a recusa não a abre. Na tabela por anúncio, a coluna PIX continua contando todos os pedidos, menos os de teste.

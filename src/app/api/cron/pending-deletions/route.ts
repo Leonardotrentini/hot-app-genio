@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   const [apagadas, etapas, recuperacao, avisados] = await Promise.all([
     processarApagamentosVencidos().catch(erro),
     despacharEtapas({ janelaMs: JANELA_CRON_MS }).catch(erro),
-    pagamentos.then(() => processDueFollowUps(40, { semFluxo: true })).catch(erro),
+    pagamentos.then(() => processDueFollowUps(undefined, { semFluxo: true })).catch(erro),
     pagamentos,
   ]);
   const ok = ![apagadas, etapas, recuperacao, avisados].some((r) => "error" in r);

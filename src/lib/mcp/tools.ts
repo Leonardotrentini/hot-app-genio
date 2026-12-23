@@ -28,6 +28,7 @@ import { listDetectedChats, setVaultChannel, vaultInfo, verifyAllVaults } from "
 import { setFunnel, setQuietHours } from "@/lib/funnels";
 import { MAX_CARENCIA_H } from "@/lib/quiet-hours";
 import { getRecovery, recoveryConfigSchema, saveRecovery } from "@/lib/pix-recovery";
+import { MAX_ETAPAS } from "@/lib/recuperacao-editor";
 import { cancelChannelPost, scheduleFolderBatch } from "@/lib/media/batch";
 import { reschedulePost } from "@/lib/channel-posts";
 import { parseBrazilLocalDateTime } from "@/lib/security";
@@ -1590,7 +1591,7 @@ export const tools: McpTool[] = [
   tool({
     name: "salvar_recuperacao_pix",
     description:
-      "Substitui a recuperação de PIX do bot (até 10 etapas). quando: apos_gerar_pix (cancelada se pagar ou o PIX vencer) " +
+      `Substitui a recuperação de PIX do bot (até ${MAX_ETAPAS} etapas). quando: apos_gerar_pix (cancelada se pagar ou o PIX vencer) ` +
       "ou apos_vencer_pix. Texto aceita {nome}, {plano} e {valor}. botoesPix = botões Já paguei/Copiar PIX (só antes de vencer). " +
       "mostrarPlanos + descontoPct = lista de planos com desconto. midiaId = mídia pronta da Biblioteca do bot; ela sai com spoiler e protegerConteudo, a não ser que venham false. " +
       "Vale para os próximos PIX gerados.",
@@ -1611,7 +1612,7 @@ export const tools: McpTool[] = [
             descontoPct: z.number().int().min(0).max(90).nullable().optional(),
           }),
         )
-        .max(10),
+        .max(MAX_ETAPAS),
     }),
     annotations: { idempotentHint: true },
     run: async ({ botId, ativo, etapas }) => {

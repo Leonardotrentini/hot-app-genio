@@ -42,7 +42,7 @@ async function escreve(texto: string, extra: object = {}, chat: object = {}) {
 }
 async function minutos(n: number) {
   for (let i = 0; i < n; i += 1) {
-    const p = Promise.all([despacharEtapas({ janelaMs: JANELA_CRON_MS }), processDueFollowUps(40, { semFluxo: true })]);
+    const p = Promise.all([despacharEtapas({ janelaMs: JANELA_CRON_MS }), processDueFollowUps(undefined, { semFluxo: true })]);
     await correr(60);
     await p;
   }

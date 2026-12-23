@@ -6,6 +6,8 @@
  */
 import { z } from "zod";
 import { limitarDesconto, textoPlanosPadrao } from "./botoes";
+import { atrasoTxt } from "./flow-jornada";
+import { MAX_ETAPAS } from "./recuperacao-editor";
 import { botoesPix, copiaNoBotao } from "./pix-botao";
 import { prisma } from "./prisma";
 
@@ -35,7 +37,7 @@ export const recoveryStepSchema = z.object({
 
 export const recoveryConfigSchema = z.object({
   enabled: z.boolean(),
-  steps: z.array(recoveryStepSchema).max(10),
+  steps: z.array(recoveryStepSchema).max(MAX_ETAPAS),
 });
 
 export type RecoveryStep = z.infer<typeof recoveryStepSchema>;
@@ -85,7 +87,7 @@ export async function getRecovery(botId: string) {
     where: { botId, triggerType: RECOVERY_TRIGGER },
     orderBy: { createdAt: "asc" },
   });
-  if (!row) return { config: DEFAULT_RECOVERY, saved: false as const };
+  if (!row) return { config: DEFAULT_RECOVERY, saved: false as const, versao: null };
   let parsed: unknown = null;
   try {
     parsed = JSON.parse(row.graphJson || "{}");
@@ -96,7 +98,48 @@ export async function getRecovery(botId: string) {
   return {
     config: { enabled: row.isActive, steps: steps.success ? steps.data : DEFAULT_RECOVERY.steps },
     saved: true as const,
+    /** muda a cada salvar: o painel usa para não gravar por cima do que não viu */
+    versao: row.updatedAt?.toISOString() ?? null,
   };
+}
+
+const NOME_GATILHO: Record<string, string> = {
+  start: "no /start",
+  apos_start: "depois do /start",
+  sem_compra: "sem compra",
+  apos_compra: "depois da compra",
+  vencendo: "acesso vencendo",
+  vencido: "acesso vencido",
+  x1: "no x1",
+};
+
+/** Onde o fluxo do bot usa cada mídia (etapas, rascunhos, teste A/B e a mensagem do /start). */
+export async function midiasNoFluxo(botId: string) {
+  const [bot, etapas] = await Promise.all([
+    prisma.bot.findUnique({ where: { id: botId }, select: { startMediaId: true } }),
+    prisma.flowStep.findMany({
+      where: { botId },
+      orderBy: [{ gatilho: "asc" }, { atrasoMinutos: "asc" }, { atrasoSegundos: "asc" }],
+      select: { gatilho: true, atrasoMinutos: true, atrasoSegundos: true, midiaId: true, rascunhoJson: true, abJson: true },
+    }),
+  ]);
+  const usos: Record<string, string[]> = {};
+  const usar = (id: string | null | undefined, onde: string) => {
+    if (id) (usos[id] ??= []).push(onde);
+  };
+  const midiaDe = (json: string | null) => {
+    try {
+      return (JSON.parse(json || "{}") as { midiaId?: string | null } | null)?.midiaId;
+    } catch {
+      return null;
+    }
+  };
+  usar(bot?.startMediaId, "mensagem do /start");
+  for (const e of etapas) {
+    const onde = `fluxo ${NOME_GATILHO[e.gatilho] ?? e.gatilho}, ${atrasoTxt(e)}`;
+    for (const id of new Set([e.midiaId, midiaDe(e.rascunhoJson), midiaDe(e.abJson)])) usar(id, onde);
+  }
+  return usos;
 }
 
 export async function saveRecovery(botId: string, config: RecoveryConfig) {

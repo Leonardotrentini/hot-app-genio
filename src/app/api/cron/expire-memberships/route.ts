@@ -39,7 +39,8 @@ export async function GET(req: Request) {
   const [memberships, posts, followUps, mailings] = await Promise.all([
     expireDueMemberships(),
     processDueChannelPosts(),
-    processDueFollowUps(),
+    // só reforço do cron de 1 minuto: este aqui tem 60 s para tudo
+    processDueFollowUps(undefined, { prazoMs: 15_000 }),
     processDueMailings(),
   ]);
 

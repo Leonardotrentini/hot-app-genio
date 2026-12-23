@@ -36,7 +36,8 @@ const RELACOES: Record<string, Record<string, [string, string]>> = {
 };
 const PADRAO: Record<string, Linha> = { followUp: { status: "pending", payloadJson: "{}", orderId: null } };
 
-type Args = { where?: Where; data?: Linha | Linha[]; include?: Record<string, unknown>; orderBy?: Record<string, "asc" | "desc">; take?: number; create?: Linha };
+type Ordem = Record<string, "asc" | "desc">;
+type Args = { where?: Where; data?: Linha | Linha[]; include?: Record<string, unknown>; orderBy?: Ordem | Ordem[]; take?: number; create?: Linha };
 
 export function bancoMemoria() {
   const tabelas: Record<string, Linha[]> = {};
@@ -55,12 +56,13 @@ export function bancoMemoria() {
   const modelo = (m: string) => {
     const achar = (a: Args = {}) => {
       let r = tab(m).filter((l) => casa(l, a.where));
-      const [campo, dir] = Object.entries(a.orderBy ?? {})[0] ?? [];
-      if (campo) r = [...r].sort((x, y) => ((n(x[campo]) as number) - (n(y[campo]) as number)) * (dir === "desc" ? -1 : 1));
+      const chaves = [a.orderBy ?? {}].flat().flatMap((o) => Object.entries(o));
+      const comparar = (x: unknown, y: unknown) => (n(x) > n(y) ? 1 : n(x) < n(y) ? -1 : 0);
+      if (chaves.length) r = [...r].sort((x, y) => chaves.reduce((d, [c, dir]) => d || comparar(x[c], y[c]) * (dir === "desc" ? -1 : 1), 0));
       return a.take ? r.slice(0, a.take) : r;
     };
     const criar = (d: Linha) => {
-      const l = { id: `${m}${(seq += 1)}`, createdAt: new Date(), updatedAt: new Date(), ...PADRAO[m], ...d };
+      const l = { id: `${m}${String((seq += 1)).padStart(6, "0")}`, createdAt: new Date(), updatedAt: new Date(), ...PADRAO[m], ...d };
       tab(m).push(l);
       return l;
     };

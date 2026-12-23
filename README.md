@@ -62,6 +62,7 @@ A exclusão fica gravada em `pending_deletions`. Até 40 s ela é feita logo dep
 `/api/cron/pending-deletions`, que roda a cada minuto, apaga o que tiver sobrado. Ela não respeita o horário de silêncio.
 O mesmo cron manda as etapas do fluxo no horário; as com atraso em segundos (até 90 s) saem por um `after()` logo depois do /start.
 A recuperação de PIX também sai por ele, com até cerca de 1 min de atraso.
+Cada bot aceita até 30 etapas de recuperação. Sai uma por minuto para cada pessoa, na ordem, e várias pessoas são atendidas ao mesmo tempo.
 Para testar só o cron, defina `APAGAR_SO_PELO_CRON=1`.
 
 ## Rastreamento de anúncios (Meta)
