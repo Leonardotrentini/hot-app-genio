@@ -14,6 +14,12 @@ Formato:
 
 ---
 
+## 2026-12-23: senha de exemplo fora do repositório
+- **O que mudou:** o README não mostra mais uma senha de login, e `scripts/smoke-e2e.ts` exige `ADMIN_PASSWORD` em vez de usar uma padrão. Comando novo `scripts/trocar-senha.ts`: troca a senha de um usuário do painel, digitada na hora e sem aparecer na tela.
+- **Por quê:** a senha de exemplo do README, que é público, funcionava no banco de produção.
+- **Testes:** comando testado num PostgreSQL local (troca certa, senhas diferentes, senha curta, e-mail que não existe); `npm test` e `npx tsc --noEmit` sem erros.
+- **Pendente:** trocar a senha em produção com o comando novo. A antiga continua no histórico do Git, então só a troca resolve. O `ADMIN_PASSWORD` do `.env` de cada PC também precisa mudar: `db:seed` grava essa senha no banco. Sessões abertas valem por até 7 dias, a menos que o `AUTH_SECRET` seja trocado.
+
 ## 2026-12-23: Radar, a biblioteca de operações do mercado
 - **O que mudou:** área nova em Visão geral → Radar, com galeria, filtros, kanban por status e ficha (links, funil, planos, dois scores com o motivo de cada nota, histórico, análise e prints). Regras em `src/lib/radar`, rotas em `/api/radar`, telas em `src/app/(dashboard)/radar` e `src/components/radar`. MCP 1.21.0: `radar_listar`, `radar_ver`, `radar_criar`, `radar_atualizar` e `radar_registrar_medicao`. Foto e prints num bucket privado novo (`radar`), com links temporários.
 - **Regras:** pesos e faixas do score só em `src/lib/radar/config.ts`. Crescimento compara a última medição com a mais próxima de 30 dias antes (mínimo de 7), cada rede com ela mesma. Campo vazio usa o último valor conhecido; no engajamento, todos os números são da mesma medição. Com anúncios ativos em zero, os dias no ar de medições anteriores não contam. Critério com dado parcial mantém o peso no score e reduz a confiança. Link repetido em outra operação só avisa. Medição errada é desconsiderada, nunca apagada, e operação só se arquiva. O servidor não acessa os links.

@@ -16,7 +16,8 @@ function encrypt(plain: string): string {
 
 async function login(): Promise<string> {
   const email = process.env.ADMIN_EMAIL || "admin@local.dev";
-  const password = process.env.ADMIN_PASSWORD || "admin123";
+  const password = process.env.ADMIN_PASSWORD;
+  if (!password) throw new Error("Defina ADMIN_PASSWORD no .env");
   const res = await fetch(`${BASE}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

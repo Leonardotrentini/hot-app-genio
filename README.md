@@ -17,7 +17,13 @@ npm run dev
 ```
 
 http://localhost:3000  
-Login: `admin@local.dev` / `admin123`
+Login: o `ADMIN_EMAIL` e o `ADMIN_PASSWORD` do seu `.env` (o `db:setup` cria esse usuário). Nunca escreva a senha aqui: o repositório é público.
+
+Para trocar a senha de um usuário (pergunta a senha nova sem mostrar na tela, e vale para o banco do `.env`):
+
+```bash
+npx tsx --env-file=.env scripts/trocar-senha.ts email@do.painel
+```
 
 ## Fluxo do bot (modo guiado)
 
