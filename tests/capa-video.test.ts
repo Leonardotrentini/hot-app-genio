@@ -39,6 +39,23 @@ it("vídeo sem capa: devolve null e mesmo assim apaga a mensagem", async () => {
   expect(api.deleteMessage).toHaveBeenCalledWith("-100", 8);
 });
 
+it("vídeo do Drive: usa a miniatura do Drive e não manda nada ao cofre", async () => {
+  vi.stubEnv("GOOGLE_DRIVE_API_KEY", "k");
+  db.media.findUnique.mockResolvedValue({ tipo: "video", telegramFileId: "f", source: "gdrive", sourceRef: "arq", bot: { tokenEnc: "t", vaultChatId: "-100" } });
+  const http = vi.fn(async (u: string | URL) =>
+    String(u).includes("/drive/v3/files/arq") ? Response.json({ thumbnailLink: "https://lh3.googleusercontent.com/x=s220" }) : new Response("jpg", { headers: { "content-type": "image/jpeg" } }));
+  vi.stubGlobal("fetch", http);
+  expect(await capaDoVideo("m1")).toBe("https://s/m1.jpg");
+  expect(String(http.mock.calls[1][0])).toBe("https://lh3.googleusercontent.com/x=s480");
+  expect(api.sendVideo).not.toHaveBeenCalled();
+  // Drive sem miniatura: tenta a do Telegram, como antes
+  guardados.clear();
+  http.mockImplementation(async () => Response.json({}));
+  await capaDoVideo("m1");
+  expect(api.sendVideo).toHaveBeenCalledTimes(1);
+  vi.unstubAllEnvs();
+});
+
 it("foto ou bot sem cofre: não manda nada ao Telegram", async () => {
   db.media.findUnique.mockResolvedValueOnce({ tipo: "photo", telegramFileId: "f", bot: { tokenEnc: "t", vaultChatId: "-100" } });
   expect(await capaDoVideo("m2")).toBeNull();

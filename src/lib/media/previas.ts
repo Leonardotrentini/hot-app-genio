@@ -50,7 +50,8 @@ export async function removerPrevias(mediaIds: string[]) {
 const caminhoCapa = (mediaId: string) => `${mediaId}.jpg`;
 
 /**
- * Link temporário da capa do vídeo, ou null se o Telegram não tem uma.
+ * Link temporário da capa do vídeo, ou null se não há uma.
+ * Vídeo importado do Drive usa a miniatura do Drive: o Telegram não faz capa dos que chegam pela Bot API.
  * O Telegram só mostra a capa numa mensagem: na 1ª vez o vídeo é reenviado ao cofre (sem aviso), a mensagem é
  * apagada em seguida e a capa fica guardada no bucket privado.
  */
@@ -63,9 +64,25 @@ export async function capaDoVideo(mediaId: string): Promise<string | null> {
   const { prisma } = await import("@/lib/prisma");
   const media = await prisma.media.findUnique({
     where: { id: mediaId },
-    select: { tipo: true, telegramFileId: true, bot: { select: { tokenEnc: true, vaultChatId: true } } },
+    select: { tipo: true, telegramFileId: true, source: true, sourceRef: true, bot: { select: { tokenEnc: true, vaultChatId: true } } },
   });
-  if (media?.tipo !== "video" || !media.telegramFileId || !media.bot.vaultChatId) return null;
+  if (media?.tipo !== "video") return null;
+
+  const guardar = async (jpg: ArrayBuffer) => {
+    await garantirBucket();
+    const { error } = await bucket.upload(caminhoCapa(mediaId), jpg, { contentType: "image/jpeg", upsert: true });
+    if (error) throw new Error(`Supabase: ${error.message}`);
+    return guardada();
+  };
+  if (media.source === "gdrive") {
+    const { miniaturaDrive } = await import("./sources");
+    const jpg = await miniaturaDrive(media.sourceRef).catch((e) => {
+      console.error("[capa] Drive", mediaId, e instanceof Error ? e.message : "erro");
+      return null;
+    });
+    if (jpg) return guardar(jpg);
+  }
+  if (!media.telegramFileId || !media.bot.vaultChatId) return null;
 
   const { createTelegramClient } = await import("@/lib/telegram");
   const { decrypt } = await import("@/lib/crypto");
@@ -79,8 +96,5 @@ export async function capaDoVideo(mediaId: string): Promise<string | null> {
   const { file_path } = await api.getFile(capa.file_id);
   const res = await fetch(`https://api.telegram.org/file/bot${decrypt(media.bot.tokenEnc)}/${file_path}`);
   if (!res.ok) throw new Error(`Telegram: capa ${res.status}`);
-  await garantirBucket();
-  const { error } = await bucket.upload(caminhoCapa(mediaId), await res.arrayBuffer(), { contentType: "image/jpeg", upsert: true });
-  if (error) throw new Error(`Supabase: ${error.message}`);
-  return guardada();
+  return guardar(await res.arrayBuffer());
 }

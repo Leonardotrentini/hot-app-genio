@@ -260,6 +260,15 @@ async function listDriveFolder(
   return out;
 }
 
+/** Miniatura que o próprio Drive faz do vídeo, ou null se ele não tem. */
+export async function miniaturaDrive(fileId: string, fetchImpl: FetchLike = fetch): Promise<ArrayBuffer | null> {
+  const res = await driveGet(`files/${encodeURIComponent(fileId)}`, { fields: "thumbnailLink", supportsAllDrives: "true" }, fetchImpl);
+  const { thumbnailLink } = (await res.json()) as { thumbnailLink?: string };
+  if (!thumbnailLink || !new URL(thumbnailLink).hostname.endsWith(".googleusercontent.com")) return null;
+  const img = await fetchImpl(thumbnailLink.replace(/=s\d+$/, "=s480"), { signal: AbortSignal.timeout(10_000) });
+  return img.ok && img.headers.get("content-type")?.startsWith("image/") ? img.arrayBuffer() : null;
+}
+
 export async function downloadDrive(fileId: string, fetchImpl: FetchLike = fetch) {
   return driveGet(`files/${fileId}`, { alt: "media", supportsAllDrives: "true" }, fetchImpl);
 }

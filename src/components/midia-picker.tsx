@@ -21,6 +21,7 @@ const duracao = (seg: number | null | undefined) => (seg ? `${Math.floor(seg / 6
 /** capa: mostra um quadro do vídeo. Na grade não, porque a 1ª capa de cada vídeo passa pelo canal-cofre. */
 function Miniatura({ midia, capa }: { midia: { id: string; tipo: string; duracaoSeg?: number | null }; capa?: boolean }) {
   const [falhou, setFalhou] = useState(false);
+  const [semVideo, setSemVideo] = useState(false);
   const video = midia.tipo === "video";
   const Icone = video ? Film : midia.tipo === "photo" ? ImageIcon : FileText;
   const comImagem = !falhou && (midia.tipo === "photo" || (video && capa));
@@ -35,6 +36,9 @@ function Miniatura({ midia, capa }: { midia: { id: string; tipo: string; duracao
           onError={() => setFalhou(true)}
           className="h-full w-full object-cover"
         />
+      ) : video && capa && !semVideo ? (
+        // sem capa guardada: o navegador mostra o 1º quadro (o Telegram só entrega vídeo de até 20 MB)
+        <video src={`/api/media/${midia.id}/preview#t=0.5`} preload="metadata" muted playsInline onError={() => setSemVideo(true)} className="h-full w-full object-cover" />
       ) : (
         <span className="flex h-full w-full items-center justify-center bg-white/[0.04] text-fg-4">
           <Icone className="h-5 w-5" strokeWidth={1.5} />
