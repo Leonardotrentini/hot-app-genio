@@ -23,6 +23,7 @@ import {
   Menu,
   MessageSquare,
   PackageCheck,
+  Radar,
   Radio,
   Receipt,
   Store,
@@ -43,6 +44,7 @@ const groups: { title: string; links: Item[] }[] = [
     links: [
       { href: "/", label: "Dashboard", icon: LayoutDashboard },
       { href: "/modelos", label: "Modelos", icon: UserSquare2 },
+      { href: "/radar", label: "Radar", icon: Radar },
       { href: "/relatorio", label: "Relatório", icon: FileText },
       { href: "/statistics", label: "Estatísticas", icon: BarChart3 },
       { href: "/fluxo-insights", label: "Insights do fluxo", icon: Activity },

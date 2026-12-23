@@ -53,6 +53,7 @@ import { AUTO_RESPOSTA_PIX_PADRAO, MAX_AUTO_RESPOSTA } from "@/lib/auto-resposta
 import { botoesDoStart, EFEITO_IDS, MAX_BOTOES, type Botao } from "@/lib/botoes";
 import { bonusSchema } from "@/lib/bonus-entrega";
 import { listOrdersForDelivery, markOrderDelivered } from "@/lib/manual-delivery";
+import { radarTools } from "./radar-tools";
 
 import * as statsRoute from "@/app/api/stats/route";
 import * as botsRoute from "@/app/api/bots/route";
@@ -1668,4 +1669,7 @@ export const tools: McpTool[] = [
     annotations: { idempotentHint: true },
     run: ({ orderId }) => markOrderDelivered(orderId),
   }),
+
+  // ───────────── RADAR (operações do mercado) ─────────────
+  ...radarTools,
 ];

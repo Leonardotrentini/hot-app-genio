@@ -781,3 +781,99 @@ model Trava {
   @@index([expiresAt])
   @@map("travas")
 }
+
+/// RADAR: biblioteca de operações do mercado (só dados públicos e comerciais). Nada aqui se liga aos bots,
+/// planos ou mídias do painel. Valores aceitos e pesos do score em src/lib/radar/config.ts.
+model RadarOperacao {
+  id        String   @id @default(cuid())
+  nome      String
+  nicho     String?
+  tags      String[] @default([])
+  /// MODELAR_OFERTA | PARCERIA
+  objetivo  String   @default("MODELAR_OFERTA")
+  /// ACHADA | ANALISANDO | MODELAR_ABORDAR | TESTANDO | ARQUIVADA
+  status    String   @default("ACHADA")
+  /// Caminhos no bucket privado "radar" (nunca URL pública)
+  fotoPath  String?
+  prints    String[] @default([])
+
+  /// Checklist do funil: SIM | NAO | NAO_VERIFICADO
+  temLp             String @default("NAO_VERIFICADO")
+  temBotCheckout    String @default("NAO_VERIFICADO")
+  temPrevias        String @default("NAO_VERIFICADO")
+  temDoisPlanos     String @default("NAO_VERIFICADO")
+  temOrderBump      String @default("NAO_VERIFICADO")
+  temDownsell       String @default("NAO_VERIFICADO")
+  temRecuperacaoPix String @default("NAO_VERIFICADO")
+
+  gancho      String?
+  modelar     String?
+  evitar      String?
+  vamosTestar String?
+  observacoes String?
+
+  /// "Perfil público, de pessoa adulta, sem sinal de conteúdo vazado": sem isso a operação não é criada
+  confirmadoEm  DateTime
+  confirmadoPor String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  links    RadarLink[]
+  planos   RadarPlano[]
+  medicoes RadarMedicao[]
+
+  @@index([status])
+  @@map("radar_operacoes")
+}
+
+model RadarLink {
+  id         String        @id @default(cuid())
+  operacaoId String
+  operacao   RadarOperacao @relation(fields: [operacaoId], references: [id], onDelete: Cascade)
+  /// INSTAGRAM | TIKTOK | X | OUTRA_REDE | LP | CANAL_TELEGRAM | BOT | PAGINA_ANUNCIOS | CHECKOUT | OUTRO
+  tipo       String
+  url        String
+  /// URL normalizada (sem www, UTM etc.), para achar o mesmo link em outra operação
+  chave      String
+  observacao String?
+  ordem      Int           @default(0)
+
+  @@index([operacaoId])
+  @@index([chave])
+  @@map("radar_links")
+}
+
+model RadarPlano {
+  id          String        @id @default(cuid())
+  operacaoId  String
+  operacao    RadarOperacao @relation(fields: [operacaoId], references: [id], onDelete: Cascade)
+  nome        String
+  precoCents  Int
+  /// null = vitalício
+  duracaoDias Int?
+  ordem       Int           @default(0)
+
+  @@index([operacaoId])
+  @@map("radar_planos")
+}
+
+/// Histórico: cada medição é uma linha nova. Campo null = "não sei", nunca zero.
+model RadarMedicao {
+  id              String        @id @default(cuid())
+  operacaoId      String
+  operacao        RadarOperacao @relation(fields: [operacaoId], references: [id], onDelete: Cascade)
+  medidoEm        DateTime
+  /// [{ rede, seguidores, curtidas, comentarios, views, postsSemana }], ver src/lib/radar/regras.ts
+  redes           Json          @default("[]")
+  canalMembros    Int?
+  canalViews      Float?
+  anunciosAtivos  Int?
+  anuncioDiasNoAr Int?
+  /// Preenchido = fora do score e do gráfico, mas continua no histórico
+  desconsideradaEm DateTime?
+  criadoPor       String
+  createdAt       DateTime      @default(now())
+
+  @@index([operacaoId, medidoEm])
+  @@map("radar_medicoes")
+}

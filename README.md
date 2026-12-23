@@ -49,6 +49,21 @@ Auto-resposta, ou no MCP (`atualizar_bot`: `textoAutoResposta` e `textoAutoRespo
 Sai no máximo uma a cada 30 minutos por lead e não mexe na sequência do fluxo: se outra mensagem automática saiu há menos
 de 1 minuto ou vai sair no próximo, a resposta espera a vez dela (até 10 minutos).
 
+## Radar (operações do mercado)
+
+Em Visão geral → Radar fica a biblioteca das operações que mineramos: quem modelar e com quem fazer parceria. Não tem ligação
+com os bots nem com a Biblioteca de mídias, e o seletor de modelo do menu não filtra esta tela.
+
+1. **Nova operação:** nome, um link e a confirmação obrigatória. O resto se completa na ficha.
+2. **Nova medição:** preencha só o que souber. Vazio é "não sei", nunca zero. Cada medição é guardada; a digitada errada pode ser
+   desconsiderada, mas não apagada. O crescimento aparece com duas medições separadas por 7 dias ou mais.
+3. **Score (0 a 100):** um para Modelar oferta e outro para Parceria, com a nota e o motivo de cada critério. Confiança abaixo de
+   50% aparece como "Provisório". É só sugestão: o status nunca muda sozinho. Pesos e faixas em `src/lib/radar/config.ts`.
+4. **Testando** exige a resposta de "O que vamos testar a partir disso?".
+
+Registre só dados públicos e comerciais. O painel não acessa os links cadastrados. Foto e prints ficam no bucket privado `radar`
+do Supabase, criado no primeiro envio. No MCP: `radar_listar`, `radar_ver`, `radar_criar`, `radar_atualizar` e `radar_registrar_medicao`.
+
 ## Mídia protegida nas etapas (Cadência)
 
 Na etapa com mídia, o editor de Cadência mostra três opções (também no MCP). A mensagem padrão do /start tem as mesmas opções, em Configurações ou no topo do Fluxo do bot (no MCP, `atualizar_bot`):

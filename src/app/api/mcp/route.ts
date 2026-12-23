@@ -15,7 +15,7 @@ export const maxDuration = 60;
 
 const server = createMcpServer({
   name: "hot-ops",
-  version: "1.20.0",
+  version: "1.21.0",
   instructions:
     "HOT Ops: painel de bots do Telegram que vendem acesso a canais via PIX. " +
     "Use listar_* para descobrir ids antes de alterar algo. Preços sempre em centavos (R$ 15,90 = 1590). " +
@@ -37,7 +37,9 @@ const server = createMcpServer({
     "Bot sem planos: atualizar_bot botaoPlanosAtivo:false ou urlBotao. Plano sem canal: deliveryMessage é enviada após o pagamento; " +
     "order bump: mensagemEntrega em criar_oferta/atualizar_oferta. Recuperação de PIX: listar_recuperacao_pix / salvar_recuperacao_pix. " +
     "Envios imediatos a clientes (enviarAgora, testar_fluxo, marcar_pedido_pago, liberar_acesso com convite) exigem confirmar: true; " +
-    "chame primeiro sem confirmar, mostre a prévia ao usuário e só confirme com o OK dele. Confirme também antes de remover membro ou excluir algo (excluir_fluxo_bot só com OK explícito).",
+    "chame primeiro sem confirmar, mostre a prévia ao usuário e só confirme com o OK dele. Confirme também antes de remover membro ou excluir algo (excluir_fluxo_bot só com OK explícito). " +
+    "RADAR (radar_*): biblioteca de operações do mercado, separada dos bots e da Biblioteca de mídias. Só dados públicos e comerciais, " +
+    "sem nome civil, endereço, cidade, família ou telefone pessoal. Em medições, deixe vazio o que não souber: vazio é \"não sei\", nunca zero.",
   tools,
 });
 
